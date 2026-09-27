@@ -1,14 +1,14 @@
 import { realpathSync, statSync, type Stats } from 'node:fs';
-import { mkdir, open, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { cp, mkdir, open, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { dirname, extname, join, relative, resolve, sep } from 'node:path';
 import { tool, type AnyTool, type ToolContext } from '../types.ts';
 
 // ---------------------------------------------------------------------------
-// Workspace tools
+// File tools
 //
 // Nothing here is wired in by default: what an agent may touch is a deployment
 // decision, not a runtime one, so a host that wants filesystem access asks for
-// it by calling `workspaceTools` and handing the result to a project. What the
+// it by calling `fileTools` and handing the result to a project. What the
 // library does provide is the containment, once — every tool below resolves
 // through `within`, so there is a single place where a path is allowed to
 // become real.
@@ -900,7 +900,7 @@ function patchLines(
 /** The family name config selects the whole set by: `tools: [files:*]` (or legacy `workspace:*`). */
 const GROUP = 'files';
 
-export function workspaceTools<TCtx = unknown>(opts: WorkspaceOptions): AnyTool<TCtx>[] {
+export function fileTools<TCtx = unknown>(opts: WorkspaceOptions): AnyTool<TCtx>[] {
     const ws = new Workspace(opts);
 
     // What the model is told about naming a file. The long form goes in
@@ -1223,6 +1223,80 @@ export function workspaceTools<TCtx = unknown>(opts: WorkspaceOptions): AnyTool<
         },
     });
 
+    // The one mutating tool whose source may sit in a read-only tree, and the
+    // reason it earns its place: reaching a mounted file otherwise means
+    // reading it into the context and writing it back out, which costs a turn,
+    // truncates past the read cap and cannot carry a binary at all.
+    const copyPath = tool<
+        { from: string; to: string; overwrite?: boolean; recursive?: boolean },
+        TCtx
+    >({
+        name: 'copy_file',
+        group: GROUP,
+        description:
+            'Copies a file, making the destination parent directories as needed. The source ' +
+            'may be in a read-only tree, so this is how something mounted for reference is ' +
+            'brought into the workspace; the destination must be writable. The bytes are ' +
+            'copied directly and are not read into the conversation, so size is no object ' +
+            'and a binary copies as faithfully as text. Refuses to clobber an existing ' +
+            'destination unless overwrite is set, and only copies a directory, with ' +
+            'everything in it, when recursive is set.',
+        parameters: {
+            type: 'object',
+            properties: {
+                from: { type: 'string', description: `What to copy. ${inside}` },
+                to: { type: 'string', description: `Where the copy should land. ${inside}` },
+                overwrite: {
+                    type: 'boolean',
+                    description: 'Replace the destination if it exists.',
+                },
+                recursive: {
+                    type: 'boolean',
+                    description: 'Required to copy a directory and its contents.',
+                },
+            },
+            required: ['from', 'to'],
+            additionalProperties: false,
+        },
+        execute: async ({ from, to, overwrite, recursive }) => {
+            ws.mutable();
+            const source = ws.within(from);
+            const target = ws.within(to, { write: true });
+            if (ws.isRoot(target)) {
+                return { error: 'refusing to overwrite the workspace root' };
+            }
+            if (source === target) {
+                return { error: 'the source and the destination are the same path' };
+            }
+            const info = await stat(source); // ENOENT here is the honest error
+            if (info.isDirectory()) {
+                if (!recursive) {
+                    return {
+                        error: `${ws.show(source)} is a directory`,
+                        hint: 'pass recursive to copy it and everything in it',
+                    };
+                }
+                if (target.startsWith(source + sep)) {
+                    return { error: `cannot copy ${ws.show(source)} into itself` };
+                }
+            }
+            if (await statOrNull(target)) {
+                if (!overwrite) {
+                    return {
+                        error: `${ws.show(target)} already exists`,
+                        hint: 'pass overwrite to replace it',
+                    };
+                }
+                // cp() will not replace a directory with a file, or the reverse.
+                await rm(target, { recursive: true, force: true });
+            }
+            await mkdir(dirname(target), { recursive: true });
+            await cp(source, target, { recursive: recursive === true });
+            const out = { from: ws.show(source), to: ws.show(target), copied: true };
+            return info.isDirectory() ? { ...out, directory: true } : { ...out, bytes: info.size };
+        },
+    });
+
     const deleteFile = tool<{ path: string; recursive?: boolean }, TCtx>({
         name: 'delete_file',
         group: GROUP,
@@ -1320,9 +1394,21 @@ export function workspaceTools<TCtx = unknown>(opts: WorkspaceOptions): AnyTool<
         ws,
         opts.readOnly
             ? [readFileTool, listDir, findFiles]
-            : [readFileTool, listDir, findFiles, writeFileTool, applyPatch, movePath, deleteFile],
+            : [
+                  readFileTool,
+                  listDir,
+                  findFiles,
+                  writeFileTool,
+                  applyPatch,
+                  copyPath,
+                  movePath,
+                  deleteFile,
+              ],
     );
 }
+
+/** @deprecated The group has been `files` for a while; this is the old spelling. */
+export const workspaceTools = fileTools;
 
 /** What each errno means, said the way the rest of these tools say things. */
 const ERRNO: Record<string, string> = {
