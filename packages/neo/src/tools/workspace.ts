@@ -1,5 +1,5 @@
 import { realpathSync, statSync, type Stats } from 'node:fs';
-import { mkdir, open, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { cp, mkdir, open, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { dirname, extname, join, relative, resolve, sep } from 'node:path';
 import { tool, type AnyTool, type ToolContext } from '../types.ts';
 
@@ -1223,6 +1223,80 @@ export function workspaceTools<TCtx = unknown>(opts: WorkspaceOptions): AnyTool<
         },
     });
 
+    // The one mutating tool whose source may sit in a read-only tree, and the
+    // reason it earns its place: reaching a mounted file otherwise means
+    // reading it into the context and writing it back out, which costs a turn,
+    // truncates past the read cap and cannot carry a binary at all.
+    const copyPath = tool<
+        { from: string; to: string; overwrite?: boolean; recursive?: boolean },
+        TCtx
+    >({
+        name: 'copy_file',
+        group: GROUP,
+        description:
+            'Copies a file, making the destination parent directories as needed. The source ' +
+            'may be in a read-only tree, so this is how something mounted for reference is ' +
+            'brought into the workspace; the destination must be writable. The bytes are ' +
+            'copied directly and are not read into the conversation, so size is no object ' +
+            'and a binary copies as faithfully as text. Refuses to clobber an existing ' +
+            'destination unless overwrite is set, and only copies a directory, with ' +
+            'everything in it, when recursive is set.',
+        parameters: {
+            type: 'object',
+            properties: {
+                from: { type: 'string', description: `What to copy. ${inside}` },
+                to: { type: 'string', description: `Where the copy should land. ${inside}` },
+                overwrite: {
+                    type: 'boolean',
+                    description: 'Replace the destination if it exists.',
+                },
+                recursive: {
+                    type: 'boolean',
+                    description: 'Required to copy a directory and its contents.',
+                },
+            },
+            required: ['from', 'to'],
+            additionalProperties: false,
+        },
+        execute: async ({ from, to, overwrite, recursive }) => {
+            ws.mutable();
+            const source = ws.within(from);
+            const target = ws.within(to, { write: true });
+            if (ws.isRoot(target)) {
+                return { error: 'refusing to overwrite the workspace root' };
+            }
+            if (source === target) {
+                return { error: 'the source and the destination are the same path' };
+            }
+            const info = await stat(source); // ENOENT here is the honest error
+            if (info.isDirectory()) {
+                if (!recursive) {
+                    return {
+                        error: `${ws.show(source)} is a directory`,
+                        hint: 'pass recursive to copy it and everything in it',
+                    };
+                }
+                if (target.startsWith(source + sep)) {
+                    return { error: `cannot copy ${ws.show(source)} into itself` };
+                }
+            }
+            if (await statOrNull(target)) {
+                if (!overwrite) {
+                    return {
+                        error: `${ws.show(target)} already exists`,
+                        hint: 'pass overwrite to replace it',
+                    };
+                }
+                // cp() will not replace a directory with a file, or the reverse.
+                await rm(target, { recursive: true, force: true });
+            }
+            await mkdir(dirname(target), { recursive: true });
+            await cp(source, target, { recursive: recursive === true });
+            const out = { from: ws.show(source), to: ws.show(target), copied: true };
+            return info.isDirectory() ? { ...out, directory: true } : { ...out, bytes: info.size };
+        },
+    });
+
     const deleteFile = tool<{ path: string; recursive?: boolean }, TCtx>({
         name: 'delete_file',
         group: GROUP,
@@ -1320,7 +1394,16 @@ export function workspaceTools<TCtx = unknown>(opts: WorkspaceOptions): AnyTool<
         ws,
         opts.readOnly
             ? [readFileTool, listDir, findFiles]
-            : [readFileTool, listDir, findFiles, writeFileTool, applyPatch, movePath, deleteFile],
+            : [
+                  readFileTool,
+                  listDir,
+                  findFiles,
+                  writeFileTool,
+                  applyPatch,
+                  copyPath,
+                  movePath,
+                  deleteFile,
+              ],
     );
 }
 
