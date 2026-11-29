@@ -356,6 +356,31 @@ describe('a turn', () => {
         expect(body.events.some((e) => e.type === EventType.RUN_FINISHED)).toBe(true);
     });
 
+    it("gives the run's commands the browser the caller named, and only a ws(s) URL", async () => {
+        const seen: (Record<string, string> | undefined)[] = [];
+        const sandbox: SandboxFactory = (opts) => {
+            seen.push(opts.execEnv);
+            return fakeSandbox(opts);
+        };
+        const { url } = await start({ sandbox });
+        const send = async (browser: string) => {
+            const thread = randomUUID();
+            const res = await call(`${url}/api/sessions/${thread}/runs`, {
+                method: 'POST',
+                headers: { 'content-type': 'application/json', 'x-zenera-browser-url': browser },
+                body: JSON.stringify({ messages: [{ id: 'm1', role: 'user', content: 'hi' }] }),
+            });
+            await events(res);
+            for (let i = 0; i < 50 && (await activity(url)); i++) {
+                await new Promise((r) => setTimeout(r, 20));
+            }
+        };
+        await send('ws://browser.pool:3000/?token=t1');
+        await send('file:///etc/passwd');
+        expect(seen[0]).toMatchObject({ ZEN_BROWSER_URL: 'ws://browser.pool:3000/?token=t1' });
+        expect(seen[1]).not.toHaveProperty('ZEN_BROWSER_URL');
+    });
+
     describe('session listing', () => {
         it('lists only real sessions belonging to the caller, newest first, with metadata', async () => {
             const { url, serverRoot } = await start();

@@ -158,3 +158,49 @@ describe.runIf(browser && hasPython)('zen page in a browser', { timeout: 60_000 
         }
     });
 });
+
+describe.skipIf(!browser)('a remote browser that refuses', () => {
+    /** A pool that answers every websocket with `status`, counting the tries. */
+    async function pool(status: number, body: string) {
+        const { createServer } = await import('node:http');
+        let tries = 0;
+        const server = createServer();
+        server.on('upgrade', (_req, socket) => {
+            tries++;
+            socket.end(
+                `HTTP/1.1 ${status} Refused\r\nContent-Length: ${body.length}\r\n\r\n${body}`,
+            );
+        });
+        await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+        const { port } = server.address() as { port: number };
+        return { url: `ws://127.0.0.1:${port}/?token=secret-token`, tries: () => tries, server };
+    }
+
+    async function opened(status: number, body: string) {
+        const p = await pool(status, body);
+        const warned: string[] = [];
+        process.env.ZEN_BROWSER_URL = p.url;
+        try {
+            const b = await openBrowser({ warn: (m) => warned.push(m) });
+            await b.close();
+            return { tries: p.tries(), warned };
+        } finally {
+            delete process.env.ZEN_BROWSER_URL;
+            p.server.close();
+        }
+    }
+
+    it('tries a full one again, then uses the local browser, saying why without the token', async () => {
+        const { tries, warned } = await opened(503, 'all 8 browsers of this pod are in use');
+        expect(tries).toBe(3);
+        expect(warned).toHaveLength(1);
+        expect(warned[0]).toMatch(/503 .*all 8 browsers .*using a local one/);
+        expect(warned[0]).not.toContain('secret-token');
+    }, 20_000);
+
+    it('does not ask again when it refuses who is asking', async () => {
+        const { tries, warned } = await opened(401, 'the token is expired');
+        expect(tries).toBe(1);
+        expect(warned[0]).toMatch(/401 .*the token is expired; using a local one$/);
+    });
+});

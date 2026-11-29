@@ -220,8 +220,8 @@ Run `zen --help` or `zen <command> --help` for details and options.
 reports its errors, failed function calls and sideways scrolling, with screenshots; `open` keeps a
 tab that `snapshot`, `click`, `fill`, `screenshot` and `console` drive one command at a time.
 Local pages are served as the chat serves them. The browser is `ZEN_BROWSER_URL`'s when set (a
-Playwright `run-server` at `ws://…`, or a DevTools endpoint at `http://…`), else a local one:
-`zen page install` fetches it; the sandbox base image has it. Widths go by where the chat shows a
+Playwright `run-server` at `ws://…`, or a DevTools endpoint at `http://…`; one that is full or
+down is tried again, then the local one is used), else a local one: `zen page install` fetches it; the sandbox base image has it. Widths go by where the chat shows a
 page: `panel` (400 px), `wide-panel` (640), `tab` (1280). Agents learn it from the `browser`
 skill.
 

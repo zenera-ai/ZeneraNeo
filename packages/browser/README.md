@@ -29,7 +29,7 @@ tools will run on.
   `ProcessSandbox`. No port: an in-process server on a private Unix socket.
 - **`PageSession`** is one tab: in a remote browser when `ZEN_BROWSER_URL` names one (a Playwright
   `run-server` at `ws://…`, or a DevTools endpoint at `http://…`), else in a local headless
-  Chromium. It routes the page's requests (its own files, three CDNs, nothing else), waits for
+  Chromium; a remote one that is full or down is tried twice more, then the local one is used. It routes the page's requests (its own files, three CDNs, nothing else), waits for
   the page to settle, collects what went wrong, and takes snapshots with refs and screenshots.
 - **`checkPage`** loads a page once and reports errors, failed function calls and sideways
   scrolling, with screenshots at the chat panel's width, a wide one and dark.

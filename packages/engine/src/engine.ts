@@ -154,6 +154,13 @@ export interface EngineOptions {
      */
     user?: RunIdentity | null;
     /**
+     * Variables the host sets on every sandbox command for this run, beside `ZEN_USER_*`
+     * (which win on a clash): what the run was given rather than what the machine is, such
+     * as the browser it may use (`ZEN_BROWSER_URL`, `zen page`). Plain values on the
+     * command's environment, so only what the run's own commands may read goes here.
+     */
+    commandEnv?: Record<string, string>;
+    /**
      * Tools the host brings — see `ZenPlugin`. Each plugin is asked once, here,
      * so its tools can hold what this run needs (who it is for, a credential
      * the host minted for it). Config selects them like any other tool, and a
@@ -288,6 +295,7 @@ export async function openEngine(opts: EngineOptions): Promise<Engine> {
             env: env?.names,
             mounts,
             identity: user,
+            ...(opts.commandEnv ? { commandEnv: opts.commandEnv } : {}),
             newSandbox: opts.newSandbox ?? chosen?.provider.newSandbox,
             provider: opts.newSandbox ? 'the host' : chosen?.provider.describe,
             ...(opts.disposable ? { persist: false } : {}),

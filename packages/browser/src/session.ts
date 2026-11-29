@@ -10,7 +10,8 @@ import { WIDTH_PRESETS } from './widths.ts';
 //
 // One browser, one context, one tab. The browser is a remote one when ZEN_BROWSER_URL names it
 // (a Playwright run-server `ws://…`, or a Chrome DevTools endpoint `http://…`), else a local
-// headless Chromium. Either way a local page's requests are answered by this process
+// headless Chromium; a remote one that is full or down is tried again briefly, then this
+// machine's own is used if it has one. Either way a local page's requests are answered by this process
 // (route → PageHost → serveViewPath), so a remote browser never needs to reach the files.
 //
 // A local page may load from itself and VIEW_CDNS only, as under its CSP: anything else is
@@ -117,12 +118,81 @@ const IN_PAGE = {
 };
 
 /** The browser ZEN_BROWSER_URL names, else a local headless Chromium. */
-export async function openBrowser(): Promise<Browser> {
+export async function openBrowser(
+    opts: { warn?: (message: string) => void } = {},
+): Promise<Browser> {
     const { chromium } = await import('playwright-core');
     const remote = process.env.ZEN_BROWSER_URL;
-    if (remote) {
-        return /^wss?:/i.test(remote) ? chromium.connect(remote) : chromium.connectOverCDP(remote);
+    if (!remote) return launchLocal(chromium);
+    let why: string;
+    try {
+        return await connectRemote(chromium, remote);
+    } catch (err) {
+        why = remoteFailure(err);
     }
+    // A pool that is full, down or of another Playwright version: this machine's own, if it has one.
+    try {
+        const local = await launchLocal(chromium);
+        (opts.warn ?? ((m) => process.stderr.write(`${m}\n`)))(
+            `zen page: the remote browser (ZEN_BROWSER_URL) failed: ${why}; using a local one`,
+        );
+        return local;
+    } catch (err) {
+        if (err instanceof BrowserMissing) {
+            throw new Error(
+                `the remote browser (ZEN_BROWSER_URL) failed: ${why}; and no browser is installed here`,
+                { cause: err },
+            );
+        }
+        throw err;
+    }
+}
+
+type Chromium = typeof import('playwright-core').chromium;
+
+const CONNECT_TIMEOUT_MS = 15_000;
+/** waits before each try again: a full pool takes its pods out of the Service, so another answers */
+const CONNECT_RETRIES_MS = [1000, 2000];
+
+async function connectRemote(chromium: Chromium, url: string): Promise<Browser> {
+    const connect = () =>
+        /^wss?:/i.test(url)
+            ? chromium.connect(url, { timeout: CONNECT_TIMEOUT_MS })
+            : chromium.connectOverCDP(url, { timeout: CONNECT_TIMEOUT_MS });
+    for (const wait of CONNECT_RETRIES_MS) {
+        try {
+            return await connect();
+        } catch (err) {
+            // Refused for who or what this is (token, version): asking again changes nothing.
+            if (!busy(err)) throw err;
+            await new Promise((r) => setTimeout(r, wait));
+        }
+    }
+    return connect();
+}
+
+const statusOf = (err: unknown) =>
+    Number(/ (\d{3}) [A-Z][\w ]*/.exec(String((err as Error)?.message ?? err))?.[1] ?? 0);
+
+/** full (429, 503), or the connection itself failed: worth another try */
+function busy(err: unknown): boolean {
+    const status = statusOf(err);
+    return status === 0 || status === 429 || status === 502 || status === 503;
+}
+
+/** One line on why: the status and the pool's own sentence (it never holds the token). */
+function remoteFailure(err: unknown): string {
+    const message = String((err as Error)?.message ?? err)
+        .replace(/^.*?WebSocket error: /s, '')
+        .replace(/\s*(Call log:|=+ logs =+)[\s\S]*$/, '');
+    const lines = message
+        .split('\n')
+        .map((l) => l.replace(/[║╔╗╚╝═]/g, '').trim())
+        .filter(Boolean);
+    return lines.slice(0, 3).join(' ').slice(0, 300) || 'no answer';
+}
+
+async function launchLocal(chromium: Chromium): Promise<Browser> {
     try {
         return await chromium.launch({
             headless: true,

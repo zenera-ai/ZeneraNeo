@@ -18,7 +18,9 @@
 //   ChatStore, ChatThread       - the contract (a host may serve other chats with it: the Test tab)
 //   usesMemory                  - whether any agent remembers, so the memory explorer has a graph
 //   openEngineFor               - the project wired to a session, memory and the user the run acts
-//                                 for, its env file applied
+//                                 for, its env file applied, with what the caller gave the run
+//   runHost                     - what the caller gave a run, from its request: the MCP broker
+//                                 token, the browser its commands may use (ZEN_BROWSER_URL)
 //   serverSandbox               - the sandbox factory the server's sessions get (bwrap, a host's,
 //                                 or none for podman), shared by turns and page calls (appCalls.ts)
 //   errorMessage, asHttpError   - what an EngineError says, and means to an HTTP caller
@@ -257,6 +259,8 @@ export async function openEngineFor(
     user: RunIdentity | null,
     // The run's MCP broker token from zenera-app, if it gave one.
     mcpToken: string | null = null,
+    // The browser the run's commands may use (ZEN_BROWSER_URL, `zen page`), if the caller gave one.
+    browserUrl: string | null = null,
 ): Promise<Engine> {
     const s = settings();
     applyProjectEnv();
@@ -266,6 +270,7 @@ export async function openEngineFor(
         session,
         memoryDir,
         user,
+        ...(browserUrl ? { commandEnv: { ZEN_BROWSER_URL: browserUrl } } : {}),
         quiet: true,
         yes: true,
         // Each turn's sandbox goes away; the sandbox HOME is in the session folder and stays.

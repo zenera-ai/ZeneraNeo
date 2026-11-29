@@ -149,6 +149,23 @@ describe('the sandbox a run gets', () => {
     it('has no user at all when the run has none', () => {
         expect((setup().sandbox as PodmanSandbox).spec.execEnv).toEqual({});
     });
+
+    it("sets the host's run variables on every command, the user's winning a clash", () => {
+        const root = scratch();
+        const box = buildSandbox({
+            config: parseConfig('agents:\n  - name: solo\n', 'agents.yaml'),
+            session: createSessionAt(join(root, 'session'), join(root, 'ws')),
+            workspace: join(root, 'ws'),
+            root,
+            identity: ANN,
+            commandEnv: { ZEN_BROWSER_URL: 'ws://pool/?token=t', ZEN_USER_ID: 'mallory' },
+        }).sandbox as PodmanSandbox;
+        expect(box.spec.execEnv).toMatchObject({
+            ZEN_BROWSER_URL: 'ws://pool/?token=t',
+            ZEN_USER_ID: 'u-1',
+        });
+        expect(Object.keys(box.spec.env)).not.toContain('ZEN_BROWSER_URL');
+    });
 });
 
 describe('the zenera libraries', () => {

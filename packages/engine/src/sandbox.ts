@@ -158,6 +158,8 @@ export interface SandboxInputs {
      * on the container — see `execEnv` in the library for why.
      */
     identity?: RunIdentity;
+    /** the host's per-run variables for every command (`EngineOptions.commandEnv`) */
+    commandEnv?: Record<string, string>;
     /** opens the sandbox; podman on this machine when unset */
     newSandbox?: SandboxFactory;
     /** what to call whatever `newSandbox` opens */
@@ -200,7 +202,7 @@ export function buildSandbox(opts: SandboxInputs): SandboxSetup {
         key: opts.session.id,
         readOnly: opts.readOnly,
         mounts,
-        execEnv: identityEnv(opts.identity),
+        execEnv: { ...opts.commandEnv, ...identityEnv(opts.identity) },
         execPaths: RUNTIME_PATHS,
     });
 

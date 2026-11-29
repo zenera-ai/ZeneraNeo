@@ -13,6 +13,8 @@
 //                           DELETE /:tid (the thread, its session and its run logs), and the
 //                           thread's file uploads (uploads.ts); a message may name uploaded files,
 //                           moved into the workspace as its run takes the thread
+//                           (the caller may give the run a browser: x-zenera-browser-url, a ws(s)
+//                           URL its commands get as ZEN_BROWSER_URL)
 //   runDebugRouter(store) - GET /:tid/runs, /:tid/runs/:runId, /:tid/runs/:runId/report: the
 //                           recorded runs, for the Test tab's Debug panel
 //   activeRuns   - how many runs are going; currentRun - the one on a thread, if any
@@ -39,7 +41,7 @@ import {
     type UploadedFile,
 } from '@zenera/engine';
 import { turns, type AgentEvent } from '@zenera/neo';
-import { Router, type Response } from 'express';
+import { Router, type Request, type Response } from 'express';
 import { randomUUID } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { AguiTranslator, errorCode, MODEL_UNAVAILABLE } from './agui.ts';
@@ -145,6 +147,16 @@ interface UserMessage {
     uploads: string[];
     /** those files, once the run moved them into the workspace */
     files?: UploadedFile[];
+}
+
+// The browser the caller gave the run (zenera-app's browser pool, with a token for this run), as
+// its commands get it in ZEN_BROWSER_URL; anything but a plain ws(s) URL is not one.
+function browserUrlOf(req: Request): string | null {
+    const value = req.get('x-zenera-browser-url');
+    if (!value) return null;
+    if (/^wss?:\/\/[^\s]+$/i.test(value) && URL.canParse(value)) return value;
+    console.warn(`run: x-zenera-browser-url is not a ws(s) URL; the run uses no remote browser`);
+    return null;
 }
 
 // The newest user message of an AG-UI RunAgentInput; the thread's history is the runtime's own.
@@ -388,6 +400,7 @@ async function execute(
     memory: boolean,
     user: RunIdentity | null,
     mcpToken: string | null,
+    browserUrl: string | null,
 ): Promise<void> {
     const { runId, log, controller } = run;
     let engine: Engine | undefined;
@@ -448,6 +461,7 @@ async function execute(
             memory ? await store.engineMemoryDir(t) : undefined,
             user,
             mcpToken,
+            browserUrl,
         );
         const before = {
             usage: engine.state?.usage,
@@ -632,7 +646,7 @@ export function runsRouter(store: ChatStore): Router {
         // The caller's token for this run's MCP tools (zenera-app's broker, mcp/broker.ts there);
         // whatever stands in front of the server decides who may send one.
         const mcpToken = req.get('x-zenera-mcp-token') || null;
-        run.done = execute(store, t, run, turn, memory, runUser(req), mcpToken);
+        run.done = execute(store, t, run, turn, memory, runUser(req), mcpToken, browserUrlOf(req));
         follow(res, run.log);
     });
 
