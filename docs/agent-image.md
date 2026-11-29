@@ -105,6 +105,9 @@ limits… })`; `listen({ port, host = '127.0.0.1' })`.
 - `GET /api/status`: versions, auth mode, sandbox, image identity, root (`dir`, `version`, error),
   memory seed. Debug routes only with `debug`.
 - Per-run plugins: `envRunPlugins()` (the MCP plugin, given the run's `x-zenera-mcp-token`).
+- A run's browser: `x-zenera-browser-url` (a `ws(s)://` URL, e.g. zenera-app's browser pool with a
+  token for the run) reaches the run's commands as `ZEN_BROWSER_URL` (`openEngine` `commandEnv`),
+  which `zen page` connects to.
 - Shutdown: the listener closes, new runs get 503, running ones end as interrupted (they save).
 
 ### N5. `zen server` — done
@@ -208,7 +211,7 @@ stale_lease`; a store's `StaleGenerationError` drops the local copy and stops it
   `email`, `name`; short-lived. It keeps the private key; every pod gets only the public key
   (`ZEN_SERVER_JWT_PUBLIC_KEY`).
 - One pod per project (or several, sharded by user) serves every user; login and project access stay
-  in zenera-app. It forwards the run's `x-zenera-mcp-token` too.
+  in zenera-app. It forwards the run's `x-zenera-mcp-token` too, and `x-zenera-browser-url`.
 - NetworkPolicy: only zenera-app → the pod's port.
 
 ### N6. `zenera/runtime` image (published per zen release, per arch)

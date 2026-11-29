@@ -95,7 +95,10 @@ It is also not part of the container's name, so a different user does not mean a
 new container.
 
 The values are plain variables on podman's command line, not secrets. Don't put
-tokens there.
+tokens there - with one kind of exception: a host's `commandEnv` (`openEngine`), the run's own
+values that its commands must read, such as `ZEN_BROWSER_URL` with a browser token (zen server
+takes it from `x-zenera-browser-url`). Such a token must be good for that run's user only, short,
+and for nothing a command could not do anyway.
 
 ## What a project cannot do
 
