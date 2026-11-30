@@ -42,6 +42,40 @@ Two rules the tooling exists to enforce:
   workspace and leaves every dependent pointing at the old version. That is the whole
   reason [scripts/release.mjs](scripts/release.mjs) exists.
 
+## The path from `npm run release` to npm
+
+```mermaid
+flowchart TD
+    A["npm run release -- patch<br/>(scripts/release.mjs)"] --> B{"clean tree, lockstep,<br/>tag not taken?"}
+    B -- no --> B1["release: ... (exit 1)<br/>nothing written"]
+    B -- yes --> C["write version + internal ^ranges<br/>into every package.json"]
+    C --> D["npm install --package-lock-only"]
+    D --> E["commit 'release: vX.Y.Z'<br/>annotated tag vX.Y.Z"]
+    E --> F["git push --follow-tags<br/>(make patch: push HEAD + the one tag)"]
+    F --> G["Release workflow on tag v*.*.*<br/>(or workflow_dispatch with a tag)"]
+
+    subgraph publish["job: publish (concurrency group: release)"]
+        G --> H["checkout the tag, npm ci"]
+        H --> I{"release.mjs verify tag"}
+        I -- mismatch --> I1["fail: nothing published"]
+        I -- ok --> J["format:check, typecheck,<br/>vitest --exclude live-*"]
+        J --> K["npm pack --dry-run, every package"]
+        K --> L["for each package in dependency order:<br/>npm view name@version?"]
+        L -- already on npm --> L1["skip"]
+        L -- not on npm --> L2["npm publish -w dir<br/>(trusted publishing, OIDC)"]
+        L1 -- next package --> L
+        L2 -- next package --> L
+        L -- all done --> M["gh release create tag"]
+    end
+
+    subgraph images["job: images (needs: publish, one per image)"]
+        M --> N["wait until npm serves each tarball"]
+        N --> O{"image:version already on ghcr?"}
+        O -- yes --> O1["skip"]
+        O -- no --> P["docker buildx amd64 + arm64,<br/>push to ghcr.io"]
+    end
+```
+
 ## Cutting a release
 
 ```bash
