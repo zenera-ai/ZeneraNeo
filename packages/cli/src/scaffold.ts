@@ -17,6 +17,7 @@ import { dirname, join, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { editorFiles } from './editor.ts';
 import { splitRef } from './modelref.ts';
+import { recordSkills } from './skills.ts';
 
 // ---------------------------------------------------------------------------
 // Scaffolding
@@ -426,6 +427,10 @@ export function scaffold(opts: ScaffoldOptions): Scaffolded {
     // `baseline/manifest.txt`, never the directory itself.
     mkdirSync(join(opts.dir, '.spec-sync', 'baseline'), { recursive: true });
     mkdirSync(join(opts.dir, '.spec-sync', 'history'), { recursive: true });
+
+    // Which built-in skill files hold this zen's bytes, so `zen check --fix` can later tell a
+    // copy to bring up to date from one someone edited.
+    recordSkills(opts.dir);
 
     // The project directory is what `zen open` opens, so this is where the
     // editor actually reads them.

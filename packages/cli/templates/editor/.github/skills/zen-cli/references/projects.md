@@ -63,7 +63,9 @@ gets its own file rather than another section of `agents/instructions.md`.
 Memory's are not written from scratch: `agents/memory-instructions.md` is
 shipped by `zen`, so a copy that was lost or went stale is restored rather than
 rewritten - `zen check` reports it (`memory.uninstructed`, `rules.stale`) and
-`zen check --fix` writes it back.
+`zen check --fix` writes it back. The built-in skills under `agents/skills/` likewise:
+`skills.builtin-missing` and `skills.builtin-stale` are fixed by `zen check --fix`, which keeps a
+skill file the project changed (`skills.builtin-edited`).
 
 The project's own files are never overwritten - `--force` is what allows
 writing into an occupied directory, and the files already there stay. The

@@ -63,6 +63,14 @@ and a `.github/` tree with the brief, prompts and skills a coding agent needs to
 keep the project matching its specification; `zen check --fix` refreshes them
 after an upgrade and touches nothing that describes your project.
 
+The built-in skills under `agents/skills/` (`html-page`, `browser`, `data-analysis`, `a2ui`, ...)
+are copied by `zen init` too, and `agents/.zen-skills.json` records the bytes it wrote. After an
+upgrade `zen check` reports the ones missing (`skills.builtin-missing`) or from an older `zen`
+(`skills.builtin-stale`), and `zen check --fix` adds and updates them. A file you changed since
+`zen` wrote it is kept (`skills.builtin-edited`, a note); a skill you deleted is not added back. In
+a project from before the record, a differing file is copied to `.tmp/zen-check/skills/<time>/`
+before it is replaced.
+
 The config file is found by looking for these names, in order:
 
 1. `agents.yaml`

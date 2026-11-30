@@ -56,6 +56,7 @@ import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'nod
 import { probeModels, type ModelTarget } from './liveness.ts';
 import { BuildError, ensurePodmanReady } from './podman.ts';
 import { ownVersion, staleShared } from './scaffold.ts';
+import { skillsStatus } from './skills.ts';
 
 // ---------------------------------------------------------------------------
 // The project check
@@ -798,6 +799,43 @@ export async function validateProject(opts: ValidateOptions): Promise<Report> {
                 'or was edited in place, and either way it describes behaviour that may no ' +
                 'longer be the behaviour',
             fix: 'zen check --fix, which replaces it; rules of your own belong in a topic file beside it',
+        });
+    }
+
+    // The built-in skills the same way: copied once by `zen init`, so a project from an older
+    // `zen` has old ones (scripts and tools that have since moved) and none added since.
+    const builtIn = skillsStatus(root);
+    if (builtIn?.missing.length) {
+        add({
+            severity: 'warning',
+            code: 'skills.builtin-missing',
+            where: 'agents/skills',
+            message:
+                `built-in skills this \`zen\` ships are not in the project: ` +
+                `${builtIn.missing.join(', ')} — its agents do not know how to do what they cover`,
+            fix: 'zen check --fix, which adds them',
+        });
+    }
+    if (builtIn?.outdated.length) {
+        add({
+            severity: 'warning',
+            code: 'skills.builtin-stale',
+            where: 'agents/skills',
+            message:
+                `built-in skills are from an older \`zen\`: ${builtIn.outdated.join(', ')} — ` +
+                'they may describe scripts and commands that have since changed',
+            fix: 'zen check --fix, which updates them; a file you changed is kept',
+        });
+    }
+    for (const rel of builtIn?.edited ?? []) {
+        add({
+            severity: 'note',
+            code: 'skills.builtin-edited',
+            where: rel,
+            message:
+                'a built-in skill file changed since `zen` wrote it: `zen check --fix` keeps it, ' +
+                'so it will not get later versions',
+            fix: 'to take this zen\u2019s copy, delete the file and run zen check --fix',
         });
     }
 

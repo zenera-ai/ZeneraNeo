@@ -6,6 +6,7 @@ import type { Command } from '../command.ts';
 import { duration } from '../narrate.ts';
 import { project as resolveProject } from '../resolve.ts';
 import { refreshShared } from '../scaffold.ts';
+import { refreshSkills } from '../skills.ts';
 import {
     bold,
     count,
@@ -96,6 +97,10 @@ export const check: Command = {
         'replaced whether or not they were edited, and the report that follows is',
         'of the project as repaired. It also pins the @zenera/* installs in the',
         'sandbox Dockerfile to this zen\u2019s version, changing nothing else in it.',
+        'The built-in skills under agents/skills/ (html-page, browser, ...) are',
+        'added when missing and brought to this zen\u2019s copy, except a file',
+        'changed since zen wrote it, which is kept; a project older than that',
+        'record has its differing copies saved under .tmp/zen-check/ first.',
         'Nothing else is touched: agents.yaml, the prompts, the specification and',
         'agents/instructions.md are yours.',
         '',
@@ -133,7 +138,10 @@ export const check: Command = {
         // the files that are there now and the exit code answers the repaired
         // project. A fix that left an error behind in the output would be read
         // as a fix that failed.
-        const fixed = values.fix ? [...refreshShared(dir), ...repinDockerfile(dir)] : [];
+        const skills = values.fix ? refreshSkills(dir) : { written: [] };
+        const fixed = values.fix
+            ? [...refreshShared(dir), ...skills.written, ...repinDockerfile(dir)]
+            : [];
 
         // Materialised first, so the credential verdicts are the ones a run
         // would reach: a key in the environment and a key in the keyring are
@@ -162,13 +170,13 @@ export const check: Command = {
         bar.done();
 
         if (ctx.json) {
-            json({ ...report, fixed });
+            json({ ...report, fixed, ...(skills.backup ? { skillsBackup: skills.backup } : {}) });
         } else if (values.quiet) {
-            writeAll(fixedLines(fixed));
+            writeAll(fixedLines(fixed, skills.backup));
             writeAll(findingLines(report.findings));
             write(verdict(report, Boolean(values.strict)));
         } else {
-            writeAll(fixedLines(fixed));
+            writeAll(fixedLines(fixed, skills.backup));
             writeAll(render(report));
         }
 
@@ -420,13 +428,14 @@ function agentBlock(agent: AgentReport): string[] {
  * they happened. Silent when nothing was asked for, so the only difference
  * between `zen check` and `zen check --fix` on a healthy project is these lines.
  */
-function fixedLines(fixed: readonly string[]): string[] {
+function fixedLines(fixed: readonly string[], backup?: string): string[] {
     if (fixed.length === 0) {
         return [];
     }
     return [
         `${bold('Fixed')} ${dim(count(fixed.length, 'file'))}`,
         ...fixed.map((f) => `  ${green('wrote')} ${f}`),
+        ...(backup ? [`  ${dim(`the skill files it replaced are in ${backup}`)}`] : []),
         '',
     ];
 }
