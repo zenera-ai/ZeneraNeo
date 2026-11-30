@@ -54,6 +54,7 @@ import { settings, type ServerSettings } from './config.ts';
 import { HttpError } from './http.ts';
 import { identify, type Identity } from './identity.ts';
 import { applyProjectEnv } from './projectEnv.ts';
+import { RUN_LOG_DIR } from './runLog.ts';
 import { userStates } from './userState.ts';
 
 export interface ChatThread {
@@ -174,7 +175,7 @@ export const privateStore: ChatStore = {
         const dir = sessionDir(t);
         return this.existingSession(t) ?? createSessionAt(dir, join(dir, 'workspace'));
     },
-    runsDir: (t) => join(sessionDir(t), 'agui'),
+    runsDir: (t) => join(sessionDir(t), RUN_LOG_DIR),
     memoryDir: (t) => memoryDir(t.owner),
     engineMemoryDir: (t) => userMemory(t.owner),
     async removeThread(t) {

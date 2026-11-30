@@ -53,7 +53,30 @@ export { filesRouter } from './files.ts';
 export { traceRouter, openTrace, stepParam } from './trace.ts';
 export { memoryRouter } from './memory.ts';
 export { AguiTranslator, clip } from './agui.ts';
-export { RunLog, compact, readRunLog, threadRunLogs } from './runLog.ts';
+export {
+    RunLog,
+    RUN_LOG_DIR,
+    compact,
+    parseRunLog,
+    readRunLog,
+    runLogName,
+    threadRunLogs,
+} from './runLog.ts';
+export {
+    pageText,
+    readSessionForIndex,
+    sessionFilesAt,
+    SESSION_INDEX_VERSION,
+    type IndexedFile,
+    type IndexedMessage,
+    type IndexedPage,
+    type IndexedRun,
+    type IndexedRunStatus,
+    type SessionFile,
+    type SessionFiles,
+    type SessionIndex,
+    type SessionIndexOptions,
+} from './sessionIndex.ts';
 export * from './runRecords.ts';
 export { applyProjectEnv, withoutProjectEnv } from './projectEnv.ts';
 export { HttpError, errorHandler, notFound } from './http.ts';

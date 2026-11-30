@@ -4,6 +4,8 @@
 //   RunLog          - a run being written: append, follow (all so far, then live), end
 //   compact         - the deltas of each message merged into one event, which is what a replay sends
 //   threadRunLogs   - a thread's run files, oldest first
+//   runLogName      - a run file's name read back: when its run started and its id
+//   parseRunLog     - a run file's text as compacted events, as far as it got
 //   readRunLog      - one file's events, ended as interrupted if the run never finished
 import { EventType, type AGUIEvent } from '@ag-ui/core';
 import { createWriteStream, mkdirSync, type WriteStream } from 'node:fs';
@@ -11,6 +13,9 @@ import { readdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 const FILE = /^(\d+)-([\w-]+)\.ndjson$/;
+
+/** A private chat's run logs: this folder inside its session folder. */
+export const RUN_LOG_DIR = 'agui';
 
 function deltaKey(e: AGUIEvent): string | undefined {
     switch (e.type) {
@@ -141,10 +146,16 @@ export async function threadRunLogs(dir: string): Promise<{ runId: string; file:
         .map((m) => ({ runId: m[2], file: join(dir, m[0]) }));
 }
 
-/** Only for a run no longer going: one without an end was cut off by a restart. */
-export async function readRunLog(file: string): Promise<AGUIEvent[]> {
+/** `<started ms>-<run id>.ndjson` read back; null for any other name. */
+export function runLogName(name: string): { runId: string; startedAt: string } | null {
+    const m = FILE.exec(name);
+    return m ? { runId: m[2], startedAt: new Date(Number(m[1])).toISOString() } : null;
+}
+
+/** A run file's events, compacted; a run still going (or cut off) simply has no end yet. */
+export function parseRunLog(text: string): AGUIEvent[] {
     const events: AGUIEvent[] = [];
-    for (const line of (await readFile(file, 'utf8')).split('\n')) {
+    for (const line of text.split('\n')) {
         if (!line) continue;
         try {
             events.push(JSON.parse(line) as AGUIEvent);
@@ -152,7 +163,12 @@ export async function readRunLog(file: string): Promise<AGUIEvent[]> {
             // the torn last line of a run cut off mid-write
         }
     }
-    const out = compact(events);
+    return compact(events);
+}
+
+/** Only for a run no longer going: one without an end was cut off by a restart. */
+export async function readRunLog(file: string): Promise<AGUIEvent[]> {
+    const out = parseRunLog(await readFile(file, 'utf8'));
     if (!isEnd(out.at(-1))) {
         out.push({
             type: EventType.RUN_ERROR,

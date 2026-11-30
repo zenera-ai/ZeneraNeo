@@ -201,6 +201,24 @@ pod a termination grace period longer than it, to leave time to save.
 These are soft. Hard limits come from the pod: CPU, memory, and a fixed-size
 volume for `/state`.
 
+### Indexing saved chats
+
+A host that searches its users' chats reads the copies the store saved, never a
+running server (pods may be asleep). `readSessionForIndex(files, { want })` turns
+one chat's files into plain text, versioned by `SESSION_INDEX_VERSION`, so the host
+never parses the layout itself:
+
+- `meta`: title, created, last run, last failure;
+- `runs`: per run log, its status (`finished`, `waiting` on an interrupt,
+  `cancelled`, `failed`, `open`) and the user's and main agent's messages;
+- `pages`: each workspace HTML page's title, description, `og:image` and visible text;
+- `files`: every workspace file, by the agent's path (`/workspace/...`);
+- `problems`: files that could not be read; the rest is still returned.
+
+`files` lists and reads the chat folder's files by relative path:
+`sessionFilesAt(dir)` on this disk, or the host's own reader over a store's copy.
+`want(path)` skips files the host has indexed already, such as unchanged runs.
+
 ## HTTP API
 
 Session routes operate only on the JWT subject's own sessions.
