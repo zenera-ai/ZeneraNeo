@@ -210,7 +210,8 @@ never parses the layout itself:
 
 - `meta`: title, created, last run, last failure;
 - `runs`: per run log, its status (`finished`, `waiting` on an interrupt,
-  `cancelled`, `failed`, `open`) and the user's and main agent's messages;
+  `cancelled`, `failed`, `open`) and the user's and main agent's messages, each
+  with the time it was written (`at`; logs from before events were stamped have none);
 - `pages`: each workspace HTML page's title, description, `og:image` and visible text;
 - `files`: every workspace file, by the agent's path (`/workspace/...`);
 - `problems`: files that could not be read; the rest is still returned.

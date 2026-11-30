@@ -95,7 +95,7 @@ test('a log without an end reads as interrupted, a torn last line is skipped', a
 
 test('past the size cap deltas are dropped, the rest is kept', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'runlog-'));
-    const log = RunLog.open(dir, 'r1', 300);
+    const log = RunLog.open(dir, 'r1', 360);
     log.append([started, text('x'.repeat(150)), text('y'), finished]);
     await log.end();
     const events = await readRunLog(log.file);

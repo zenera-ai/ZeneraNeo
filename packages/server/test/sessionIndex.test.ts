@@ -65,6 +65,7 @@ const finished = (stopReason: string, state: Record<string, unknown> = {}) =>
     ev({ type: 'run_finished', state, result: { stopReason, agent: 'intake', usage, state } });
 
 test('reads a session: metadata, each run with its status and messages, pages and files', async () => {
+    const before = Date.now();
     const dir = mkdtempSync(join(tmpdir(), 'session-index-'));
     put(
         dir,
@@ -130,7 +131,11 @@ test('reads a session: metadata, each run with its status and messages, pages an
             ['r3', 'finished'],
         ],
     );
-    assert.deepEqual(index.runs[0].messages, [
+    const stamped = index.runs[0].messages.map(({ at, ...m }) => {
+        assert.ok(at && Date.parse(at) >= before && Date.parse(at) <= Date.now(), `at ${at}`);
+        return m;
+    });
+    assert.deepEqual(stamped, [
         {
             id: 'u1',
             role: 'user',
@@ -168,10 +173,16 @@ test('reads a session: metadata, each run with its status and messages, pages an
 
 test('a run without an end is open; a broken file is a problem, not a failure', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'session-index-'));
+    // Written before events had times: the message has none either.
     put(
         dir,
         `${RUN_LOG_DIR}/1000-r1.ndjson`,
-        '{"type":"RUN_STARTED","threadId":"t","runId":"r1"}\n{"type":"TEXT_',
+        [
+            '{"type":"RUN_STARTED","threadId":"t","runId":"r1"}',
+            '{"type":"TEXT_MESSAGE_START","messageId":"m1","role":"assistant"}',
+            '{"type":"TEXT_MESSAGE_CONTENT","messageId":"m1","delta":"partial"}',
+            '{"type":"TEXT_',
+        ].join('\n'),
     );
     put(dir, '.data/session.json', '{ not json');
     const index = await readSessionForIndex(sessionFilesAt(dir));
@@ -179,6 +190,7 @@ test('a run without an end is open; a broken file is a problem, not a failure', 
         index.runs.map((r) => r.status),
         ['open'],
     );
+    assert.deepEqual(index.runs[0].messages, [{ id: 'm1', role: 'assistant', text: 'partial' }]);
     assert.equal(index.meta, null);
     assert.deepEqual(
         index.problems.map((p) => p.source),

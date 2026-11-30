@@ -1,8 +1,10 @@
 // A run's AG-UI events, kept on disk with the user's chats, so whoever comes back to a thread -
 // after a reload, a lost connection or hours later with the pod restarted - sees the whole run.
 // One file per run: /data/users/<user>/runs/<thread>/<started ms>-<run id>.ndjson, one event a line.
-//   RunLog          - a run being written: append, follow (all so far, then live), end
-//   compact         - the deltas of each message merged into one event, which is what a replay sends
+//   RunLog          - a run being written: append (stamping each event's time), follow (all so
+//                     far, then live), end
+//   compact         - the deltas of each message merged into one event (the first one's time),
+//                     which is what a replay sends
 //   threadRunLogs   - a thread's run files, oldest first
 //   runLogName      - a run file's name read back: when its run started and its id
 //   parseRunLog     - a run file's text as compacted events, as far as it got
@@ -89,9 +91,14 @@ export class RunLog {
         return this.#ended;
     }
 
+    /** Events without a `timestamp` get one (ms), so a replay and an index know when each was. */
     append(events: AGUIEvent[]): void {
         if (this.#ended || events.length === 0) return;
-        for (const e of events) {
+        const now = Date.now();
+        const stamped = events.map((e) =>
+            e.timestamp === undefined ? { ...e, timestamp: now } : e,
+        );
+        for (const e of stamped) {
             const line = `${JSON.stringify(e)}\n`;
             // Past the cap a runaway run keeps its structure and loses its deltas.
             if (this.#bytes + line.length > this.#maxBytes && deltaKey(e)) continue;
@@ -99,7 +106,7 @@ export class RunLog {
             this.#events.push(e);
             this.#out.write(line);
         }
-        for (const f of this.#followers) f.events(events);
+        for (const f of this.#followers) f.events(stamped);
     }
 
     /** Everything so far at once, then each batch as it comes; returns the unfollow. */

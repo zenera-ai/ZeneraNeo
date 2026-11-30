@@ -63,7 +63,7 @@ export interface IndexedMessage {
     text: string;
     /** what the user attached: names and the agent's paths */
     files?: { name: string; path: string }[];
-    /** when it was written, where known (old chats); otherwise its run's `startedAt` */
+    /** when it was written; missing in logs from before events had times: use its run's `startedAt` */
     at?: string;
 }
 
@@ -282,6 +282,9 @@ function runStatus(last: AGUIEvent | undefined): Pick<IndexedRun, 'status' | 'er
 function runMessages(events: AGUIEvent[]): IndexedMessage[] {
     const out: IndexedMessage[] = [];
     const texts = new Map<string, IndexedMessage>();
+    // Logs written before RunLog stamped events have no times: their messages take the run's.
+    const at = (e: AGUIEvent) =>
+        typeof e.timestamp === 'number' ? { at: new Date(e.timestamp).toISOString() } : {};
     for (const e of events) {
         if (e.type === EventType.RUN_STARTED) {
             const input = (e as { input?: { messages?: unknown[] } }).input;
@@ -295,6 +298,7 @@ function runMessages(events: AGUIEvent[]): IndexedMessage[] {
                         role: 'user',
                         text,
                         ...(files.length ? { files } : {}),
+                        ...at(e),
                     });
                 }
             }
@@ -306,6 +310,7 @@ function runMessages(events: AGUIEvent[]): IndexedMessage[] {
                 role: 'assistant',
                 ...(s.name ? { agent: s.name } : {}),
                 text: '',
+                ...at(e),
             };
             texts.set(s.messageId, msg);
             out.push(msg);
