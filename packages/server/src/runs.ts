@@ -16,7 +16,8 @@
 //                           (the caller may give the run a browser: x-zenera-browser-url, a ws(s)
 //                           URL its commands get as ZEN_BROWSER_URL)
 //   runDebugRouter(store) - GET /:tid/runs, /:tid/runs/:runId, /:tid/runs/:runId/report: the
-//                           recorded runs, for the Test tab's Debug panel
+//                           recorded runs, for the Test tab's Debug panel; a run's report is
+//                           built from its state when asked (runs write no report.html)
 //   activeRuns   - how many runs are going; currentRun - the one on a thread, if any
 //   ownerRuns, stopOwnerRuns - one user's runs, and ending them (moved away, over quota)
 //   stopAllRuns  - end every run as interrupted, for a process shutting down
@@ -730,6 +731,7 @@ export function runDebugRouter(store: ChatStore): Router {
             store.runsDir(t),
             store.existingSession(t),
             String(req.params.runId),
+            settings().projectId,
         );
         res.setHeader('Cache-Control', 'no-store');
         res.json({ html });

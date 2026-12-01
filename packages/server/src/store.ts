@@ -274,6 +274,8 @@ export async function openEngineFor(
         ...(browserUrl ? { commandEnv: { ZEN_BROWSER_URL: browserUrl } } : {}),
         quiet: true,
         yes: true,
+        // A report per turn holds the chat's whole history again; the run debug route builds one.
+        report: false,
         // Each turn's sandbox goes away; the sandbox HOME is in the session folder and stays.
         disposable: true,
         logger: { warn: (message) => console.warn(`[engine] ${message}`) },

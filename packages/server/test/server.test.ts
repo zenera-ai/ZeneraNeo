@@ -648,6 +648,34 @@ describe('a turn', () => {
         expect((await call(`${url}/api/sessions/${thread}/runs`)).status).toBe(200);
     });
 
+    it('writes no report.html per turn, drops old ones, and builds the report when asked', async () => {
+        const { url, serverRoot } = await start({ debug: true });
+        const thread = randomUUID();
+        await turn(url, thread);
+        const runsDir = join(serverRoot, 'users', ANN, 'sessions', thread, 'runs');
+        const reports = () =>
+            readdirSync(runsDir).filter((id) => existsSync(join(runsDir, id, 'report.html')));
+        const [first] = readdirSync(runsDir);
+        expect(reports()).toEqual([]);
+
+        // A session from before reports were turned off.
+        writeFileSync(join(runsDir, first, 'report.html'), '<html>old</html>');
+        await turn(url, thread);
+        expect(readdirSync(runsDir)).toHaveLength(2);
+        expect(reports()).toEqual([]);
+
+        const listed = (await (await call(`${url}/api/sessions/${thread}/runs`)).json()) as {
+            runs: { runId: string; reportAvailable: boolean }[];
+        };
+        expect(listed.runs.map((r) => r.reportAvailable)).toEqual([true, true]);
+        const res = await call(`${url}/api/sessions/${thread}/runs/${listed.runs[0].runId}/report`);
+        expect(res.status).toBe(200);
+        const { html } = (await res.json()) as { html: string };
+        expect(html).toContain('id="run-data"');
+        expect(html).toContain(PROJECT);
+        expect(reports()).toEqual([]);
+    });
+
     describe('attached files', () => {
         async function upload(url: string, thread: string, name: string, body: string) {
             const res = await call(

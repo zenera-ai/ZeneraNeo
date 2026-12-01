@@ -1,7 +1,7 @@
 import { createSessionAt, runPaths, type RunOutcome } from '@zenera/engine';
 import type { AgentState, LlmCallNode } from '@zenera/neo';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test, onTestFinished } from 'vitest';
@@ -24,7 +24,7 @@ function fixture() {
     return { session, dir };
 }
 
-test('maps chat ids to engine ids durably and reads only that report', async () => {
+test('maps chat ids to engine ids durably and builds only that report', async () => {
     const { session, dir } = fixture();
     const record = startRecord(dir, 'chat-run');
     record.engineRunId = '20261027-120000-abcd';
@@ -33,14 +33,27 @@ test('maps chat ids to engine ids durably and reads only that report', async () 
     saveRecord(dir, record);
     const engine = runPaths(session, record.engineRunId);
     mkdirSync(engine.dir, { recursive: true });
-    writeFileSync(engine.report, '<html>correct report</html>');
+    const state: AgentState = {
+        version: 1,
+        runId: 'session-run',
+        spec: { startAgent: 'assistant', forkDepth: 0, maxForkDepth: 4 },
+        agentName: 'assistant',
+        phase: 'done',
+        trajectory: [],
+        pendingToolCalls: [],
+        usage: { inputTokens: 0, cachedInputTokens: 0, outputTokens: 0, reasoningTokens: 0 },
+    };
+    writeFileSync(engine.state, JSON.stringify(state));
 
     const records = await listRunRecords(dir, session);
     assert.equal(records[0].engineRunId, record.engineRunId);
     assert.equal(records[0].recording, 'available');
     assert.equal(records[0].reportAvailable, true);
     assert.equal(records[0].status, 'finished');
-    assert.equal(await recordedReport(dir, session, 'chat-run'), '<html>correct report</html>');
+    const html = await recordedReport(dir, session, 'chat-run', 'my-project');
+    assert.match(html, /id="run-data"/);
+    assert.match(html, /my-project · 20261027-120000-abcd/);
+    assert.equal(existsSync(engine.report), false);
     await assert.rejects(recordedReport(dir, session, 'other-run'), /no recording/);
     await assert.rejects(recordedReport(dir, null, 'chat-run'), /unavailable/);
     await assert.rejects(recordedReport(dir, session, '../../outside'), /invalid run id/);

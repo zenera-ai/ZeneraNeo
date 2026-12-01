@@ -55,6 +55,7 @@ import {
     type ZenPlugin,
 } from './plugins.ts';
 import { projectMounts, type Project } from './projects.ts';
+import { dropRunReports } from './report.ts';
 import {
     buildSandbox,
     prepareHome,
@@ -142,6 +143,13 @@ export interface EngineOptions {
     /** draws each finished run as `graph.mmd`; no graph when unset */
     graph?: GraphRenderer;
     /**
+     * false: no `report.html` is written beside each run. A report embeds the
+     * session's whole trajectory, so a long chat leaves one copy of it per turn;
+     * a server that keeps chats against a quota builds one when asked instead
+     * (`renderRunReport`). Written when unset, as `zen run` does.
+     */
+    report?: boolean;
+    /**
      * Who the run is acting for — the person the host authenticated, not the
      * project's author and not the owner of the keys. `current_user` answers with it and
      * every sandbox command sees it as `ZEN_USER_*`.
@@ -199,6 +207,8 @@ export interface Engine {
     sandbox: SandboxSetup;
     lock: Held;
     graph?: GraphRenderer;
+    /** whether each finished run writes `report.html` (`EngineOptions.report`) */
+    report: boolean;
     /** who the run is acting for, when anyone */
     user?: RunIdentity;
     close(): Promise<void>;
@@ -401,6 +411,7 @@ export async function openEngine(opts: EngineOptions): Promise<Engine> {
         sandbox: setup,
         lock,
         graph: opts.graph,
+        report: opts.report !== false,
         user,
         close: async () => {
             await teardown(setup, logger);
@@ -669,24 +680,31 @@ async function record(
     writeJson(run.state, result.state, 0o644);
 
     let report: string | undefined;
-    try {
-        const built = await buildRunReport(result.state, engine.runner.services.payloads, {
-            title: `${engine.name} · ${run.id}`,
-            architecture: await engine.runner.describe(),
-            memory: engine.runner.services.memory?.store,
-            // Links to the trees on this machine — the ones the tools reach.
-            mounts: mounts(engine)
-                .filter(
-                    (m) =>
-                        m.at === engine.workspaceMount ||
-                        engine.files.mounts.some((f) => f.at === m.at),
-                )
-                .map((m) => ({ at: m.at, href: pathToFileURL(m.host).href })),
-        });
-        await writeFile(run.report, renderReportHtml(built), 'utf8');
-        report = run.report;
-    } catch {
-        // A report is a convenience. Losing it must not lose the run.
+    if (engine.report) {
+        try {
+            const built = await buildRunReport(result.state, engine.runner.services.payloads, {
+                title: `${engine.name} · ${run.id}`,
+                architecture: await engine.runner.describe(),
+                memory: engine.runner.services.memory?.store,
+                // Links to the trees on this machine — the ones the tools reach.
+                mounts: mounts(engine)
+                    .filter(
+                        (m) =>
+                            m.at === engine.workspaceMount ||
+                            engine.files.mounts.some((f) => f.at === m.at),
+                    )
+                    .map((m) => ({ at: m.at, href: pathToFileURL(m.host).href })),
+            });
+            await writeFile(run.report, renderReportHtml(built), 'utf8');
+            report = run.report;
+        } catch {
+            // A report is a convenience. Losing it must not lose the run.
+        }
+    } else {
+        // Sessions from before the host turned reports off still hold one per turn.
+        await dropRunReports(session).catch((err) =>
+            console.warn(`record ${session.id}: removing old run reports failed; they stay`, err),
+        );
     }
 
     // The same trajectory for the other reader. `report.html` is for a person;

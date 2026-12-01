@@ -32,6 +32,11 @@ runnable on a machine: the keyring and the project's `.env`, the sandbox (image,
 credentials), a session directory that persists the conversation, and the record every turn leaves
 behind (`state.json`, `report.html`, run metadata).
 
+Pass `report: false` to leave `report.html` out of that record. Each report embeds the session's
+whole history, so a long chat would otherwise keep one copy of it per turn; with it off, recording
+a turn also removes the reports earlier turns wrote. `renderRunReport(session, run)` builds the same
+page from the run's `state.json` when someone asks for it.
+
 It never prints and never prompts. Warnings go to the `Logger` you pass, errors are `EngineError`s
 with a code, and installing a container engine is a `preflight` the host supplies.
 

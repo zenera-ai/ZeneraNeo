@@ -1,4 +1,11 @@
-import { isStamp, runPaths, type RunOutcome, type SessionPaths } from '@zenera/engine';
+import {
+    isStamp,
+    renderRunReport,
+    runPaths,
+    runReportAvailable,
+    type RunOutcome,
+    type SessionPaths,
+} from '@zenera/engine';
 import { turns, type TokenUsage } from '@zenera/neo';
 import {
     existsSync,
@@ -8,7 +15,7 @@ import {
     renameSync,
     writeFileSync,
 } from 'node:fs';
-import { readFile, readdir, stat } from 'node:fs/promises';
+import { readdir } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import { HttpError } from './http.ts';
 import { threadRunLogs } from './runLog.ts';
@@ -105,14 +112,10 @@ function readRecord(dir: string, runId: string): RunRecord {
     return record;
 }
 
-async function reportExists(session: SessionPaths | null, record: RunRecord): Promise<boolean> {
+// Built from the run's state when asked (renderRunReport): runs do not write report.html.
+function reportExists(session: SessionPaths | null, record: RunRecord): boolean {
     if (!session || !record.engineRunId) return false;
-    try {
-        return (await stat(runPaths(session, record.engineRunId).report)).isFile();
-    } catch (err) {
-        if ((err as NodeJS.ErrnoException).code === 'ENOENT') return false;
-        throw err;
-    }
+    return runReportAvailable(runPaths(session, record.engineRunId));
 }
 
 export async function listRunRecords(
@@ -162,7 +165,7 @@ export async function listRunRecords(
                         : active
                           ? 'pending'
                           : 'unavailable',
-                    reportAvailable: await reportExists(session, record),
+                    reportAvailable: reportExists(session, record),
                 };
             }),
     );
@@ -172,14 +175,16 @@ export async function recordedReport(
     dir: string,
     session: SessionPaths | null,
     runId: string,
+    title?: string,
 ): Promise<string> {
     const file = recordFile(dir, runId);
     if (!existsSync(file)) throw new HttpError(404, 'no recording for this run');
     const record = readRecord(dir, runId);
-    if (!(await reportExists(session, record)) || !session || !record.engineRunId) {
+    if (!reportExists(session, record) || !session || !record.engineRunId) {
         throw new HttpError(404, 'the inspector report is unavailable for this run');
     }
-    return readFile(runPaths(session, record.engineRunId).report, 'utf8');
+    const run = runPaths(session, record.engineRunId);
+    return renderRunReport(session, run, { title: title ? `${title} · ${run.id}` : run.id });
 }
 
 /** The run's record and its recorded engine state file, or 404 when it was never recorded. */
