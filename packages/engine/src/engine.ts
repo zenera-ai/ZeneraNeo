@@ -30,7 +30,7 @@ import {
     type RunResult,
     type SandboxFactory,
 } from '@zenera/neo';
-import { existsSync } from 'node:fs';
+import { existsSync, mkdirSync } from 'node:fs';
 import { writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -247,6 +247,9 @@ export async function openEngine(opts: EngineOptions): Promise<Engine> {
 
     const meta = await readSessionMeta(opts.session);
     const workspace = resolve(meta.workspace);
+    // Made when the session was; a state store that keeps files only, or a cleanup, can lose it
+    // while empty, and sandboxes mount it as is (bwrap refuses a missing source).
+    mkdirSync(workspace, { recursive: true });
 
     const payloads = new FilePayloadStore({ dir: opts.session.blobs, id: 'file' });
 

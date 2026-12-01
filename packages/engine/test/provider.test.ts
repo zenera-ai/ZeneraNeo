@@ -9,7 +9,7 @@ import {
     type Sandbox,
     type SandboxOptions,
 } from '@zenera/neo';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -155,6 +155,18 @@ describe('where the sandbox comes from', () => {
             await engine.close();
         }
         expect(svc.closed).toBe(1);
+    });
+
+    it('gets a session workspace that went missing back, empty', async () => {
+        const svc = provider('svc');
+        const p = project();
+        rmSync(join(p.dir, 'ws'), { recursive: true });
+        const engine = await open(p, { plugins: [svc] });
+        try {
+            expect(existsSync(join(p.dir, 'ws'))).toBe(true);
+        } finally {
+            await engine.close();
+        }
     });
 
     it('is podman when no plugin answers', async () => {
