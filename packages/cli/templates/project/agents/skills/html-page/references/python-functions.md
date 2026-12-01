@@ -100,13 +100,14 @@ The rules:
 Every call runs as the signed-in user who opened the page, as the chat's own
 commands do. `zenera.identity()` says who that is:
 
-| Field     | What it is                                                                               |
-| --------- | ---------------------------------------------------------------------------------------- |
-| `.id`     | the user's id: stable, the one to store                                                  |
-| `.email`  | their email, or `None`                                                                   |
-| `.name`   | their display name, or `None`                                                            |
-| `.role`   | `owner`, `editor`, `viewer` or `admin` in this project, or `None`                        |
-| `.source` | `"host"` when the app signed them in; `"local"` on a test server (anyone could claim it) |
+| Field        | What it is                                                                               |
+| ------------ | ---------------------------------------------------------------------------------------- |
+| `.id`        | the user's id: stable, the one to store                                                  |
+| `.email`     | their email, or `None`                                                                   |
+| `.name`      | their display name, or `None`                                                            |
+| `.role`      | `owner`, `editor`, `viewer` or `admin` in this project, or `None`                        |
+| `.source`    | `"host"` when the app signed them in; `"local"` on a test server (anyone could claim it) |
+| `.app_owner` | set only for someone the page was shared with: the id of the user it belongs to          |
 
 `zenera.identity()` is `None` when nobody is signed in.
 
@@ -153,13 +154,58 @@ def delete_note(id: int):
   in the page is not a check.
 - In the page: `const me = useCall(() => users.me(), [])`, then show
   `me.data?.name` in the header, and hide what `me.data?.role` may not do.
-- When it matters: a page in a chat's workspace already belongs to one user
-  (each has their own copy and `.data`). Identity matters for data shared
-  between users: an external database, or a page published in the project's
-  assets.
+- When it matters: always. A page in a chat's workspace belongs to the chat's
+  user, but they may share it, and then everyone they shared it with uses
+  the same page and the same `.data` as themselves (below). Data in an
+  external database, or a page published in the project's assets, is shared
+  between users too.
 - Testing from the shell: your commands already run as the chat's user. To
   try another one, set the variables for one command:
   `ZEN_USER_ID=u2 ZEN_USER_ROLE=viewer python3 -m zenera.api api/notes.api.py my_notes`.
+
+## Shared with others
+
+The user can share a page of their chat with other people (by address or
+domain). Each of them opens the same page, and its functions run on the same
+data, in the same chat - but `zenera.identity()` is whoever is calling, and
+`.app_owner` is set to the sharing user's id. A time sheet everyone fills in,
+or a report everyone reads, works with no extra code if the functions are
+written for it:
+
+- **Many users at once.** Calls of different people run at the same time.
+  Write in a transaction (`with db:`), never read-then-write outside one;
+  `connect()` turns WAL on, so readers never wait.
+- **Record who did what.** A shared row stores `identity().id` (and the name
+  to show) of who added it: `owner`, `created_by`.
+- **The owner decides.** Settings, clearing data or deleting other people's
+  rows: allow them only when `identity().app_owner` is `None` (the page's
+  own user), else `HttpError(403, ...)`.
+
+```python
+def _is_owner(u) -> bool:
+    return u.app_owner is None              # not a visitor of someone else's page
+
+def delete_entry(id: int):
+    u = _user()
+    db = _db()
+    with db:
+        cur = db.execute(
+            "DELETE FROM entries WHERE id = ? AND (owner = ? OR ?)", (id, u.id, _is_owner(u))
+        )
+    if cur.rowcount == 0:
+        raise HttpError(404, f"no entry {id} of yours")
+    return {"removed": id}
+```
+
+- **Every function is a door.** Anyone who can open the page can call any
+  public function with any arguments - not only the ones its buttons send.
+  So never let the arguments pick a command (`subprocess`, `os.system`,
+  `eval`), the text of SQL (`f"... {table}"` - use `?` and pick names from
+  a fixed set), or a file (`open(path)` - pick from a fixed set of names);
+  never return `os.environ` or a key from it. `zen page check` reports each
+  of these; fix them before you link the page.
+- What the page sends is the user's to change: check every argument, and
+  check permissions in the function, not by hiding a button.
 
 ## Calling them from the page
 

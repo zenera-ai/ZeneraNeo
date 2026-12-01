@@ -12,6 +12,9 @@ reads them, so code an agent writes can depend on who is asking::
 
     me = zenera.require_identity()  # raises when no one is signed in
 
+    if me.app_owner:                # a visitor of someone else's shared app
+        ...                         # (app_owner: the id of the user whose app it is)
+
 ``source`` is ``"host"`` when the application authenticated the user and
 ``"local"`` when it was only stated on the machine running the project.
 Standard library only, so it works in any image with a Python 3.
@@ -32,6 +35,8 @@ class Identity(NamedTuple):
     # Last, so code that built one positionally before these existed still does.
     time_zone: Optional[str] = None
     picture: Optional[str] = None
+    # Set only on a page's call by a visitor of someone else's shared app: whose app it is.
+    app_owner: Optional[str] = None
 
 
 class NoIdentityError(RuntimeError):
@@ -56,6 +61,7 @@ def identity() -> Optional[Identity]:
         source=_get("ZEN_USER_SOURCE") or "local",
         time_zone=_get("ZEN_USER_TIME_ZONE"),
         picture=_get("ZEN_USER_PICTURE"),
+        app_owner=_get("ZEN_USER_APP_OWNER"),
     )
 
 

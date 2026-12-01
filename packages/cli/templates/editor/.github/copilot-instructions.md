@@ -1188,6 +1188,9 @@ agent can read it and cannot change it.
   `import zenera; zenera.require_identity()` in Python,
   `require('zenera').requireIdentity()` in Node. Scripts read it from there and
   never take the asker as an argument - `zen-code-python` holds that rule.
+  A page's function called by someone its user shared the page with also sees
+  `ZEN_USER_APP_OWNER` (`identity().app_owner`): the id of the user whose page
+  and data it is; the caller is still the visitor.
 - **`source`** is `host` when the application authenticated the user, `local`
   when it was only stated on the machine (`zen run --as`). Anything that grants
   access on the strength of the identity checks for `host`.

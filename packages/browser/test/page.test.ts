@@ -8,6 +8,7 @@ import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSy
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { auditApis } from '../src/apis.ts';
 import { PageHost } from '../src/host.ts';
 import { pythonPath, resolveTarget } from '../src/target.ts';
 import { widthName, widthsOf } from '../src/widths.ts';
@@ -25,6 +26,9 @@ file('pages/todo/report.html', '<!doctype html><p>report</p>');
 file('pages/todo/api/items.api.py', 'def count(n=1):\n    return {"count": n + 1}\n');
 file('pages/todo/api/.data/secret.txt', 'nope');
 file('pages/empty/notes.md', '# not a page');
+file('pages/shell/index.html', '<!doctype html><p>shell</p>');
+file('pages/shell/api/run.api.py', 'import os\ndef go(cmd: str):\n    return os.system(cmd)\n');
+file('pages/shell/api/.data/x.api.py', 'import os\ndef go(cmd: str):\n    return os.system(cmd)\n');
 
 let host: PageHost;
 beforeAll(async () => {
@@ -112,5 +116,18 @@ describe('zen page: widths', () => {
     it('refuses what is not a width', () => {
         expect(() => widthsOf('phone')).toThrow(/not a width/);
         expect(() => widthsOf('50')).toThrow(/not a width/);
+    });
+});
+
+describe('auditApis', () => {
+    it.runIf(hasPython)('reports the functions a page could misuse, by file and line', () => {
+        expect(auditApis(join(root, 'pages/todo'))).toEqual([]);
+        expect(auditApis(join(root, 'pages/empty'))).toEqual([]);
+        const found = auditApis(join(root, 'pages/shell'));
+        expect(found).toHaveLength(1);
+        expect(found[0]).toMatchObject({ level: 'error' });
+        expect(found[0]!.text).toMatch(
+            /^api\/run\.api\.py:3 go\(\): os\.system\(\) runs what the page sent/,
+        );
     });
 });

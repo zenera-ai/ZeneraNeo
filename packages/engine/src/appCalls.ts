@@ -1,4 +1,5 @@
 import {
+    identityEnv,
     readProjectConfig,
     type RunIdentity,
     type Sandbox,
@@ -37,18 +38,24 @@ import { readSessionMeta, type SessionPaths } from './session.ts';
 // Main functions:
 //   serveViewPath      - one request for a path under a page's view URL: the file (GET|HEAD), or
 //                        a call of a function; what both zen server and zenera-project serve
-//   AppCalls           - a host's calls: a sandbox kept per thread, a limit per user, the body
-//                        read with a cap, the answer sent (marked X-Zenera-Call)
+//   AppCalls           - a host's calls: a sandbox kept per thread, each call acting for its own
+//                        user (ZEN_USER_* on its command, not on the sandbox), a limit per owner
+//                        and per shared app, the body read with a cap, the answer sent (marked
+//                        X-Zenera-Call)
 //   ViewError          - what serveViewPath throws: an HTTP status and message for the host
 //   resolveAppCall     - a path under /v/ -> the .api.py and the function it names, or null
 //   isAppApiFile       - whether a path is an .api.py (never sent as a file through /v/)
 //   appCallCommand     - the shell script one call runs as (request in a here-document)
-//   runAppCall         - runs a call in a sandbox and maps the outcome to an HTTP answer
+//   runAppCall         - runs a call in a sandbox (with the call's own variables) and maps the
+//                        outcome to an HTTP answer
+//   appCallEnv         - the variables a call acts for its user with: ZEN_USER_*, and
+//                        ZEN_USER_APP_OWNER for a visitor of a shared app
 //   openSessionSandbox - a session's sandbox without a turn: the mounts, environment, user
 //                        and limits a turn's commands get, so a call sees no more than they do
 //
 // Used by: @zenera/server views.ts and appCalls.ts (zen server's /v/ route and, in jwt mode,
-// /api/sessions/:tid/view/*), ZeneraLite's zenera-project (the Test tab's view route).
+// /api/sessions/:tid/view/* and a shared app's /api/sessions/:tid/view-as/*), ZeneraLite's
+// zenera-project (the Test tab's view route).
 // ---------------------------------------------------------------------------
 
 export const APP_API_SUFFIX = '.api.py';
@@ -214,12 +221,16 @@ export function appAnswer(result: Awaited<ReturnType<Sandbox['exec']>>, file: st
     return { status, headers, body: JSON.stringify(e.body ?? null) };
 }
 
-/** Runs one call in the sandbox; never throws for what the call did, only for the sandbox. */
+/**
+ * Runs one call in the sandbox; never throws for what the call did, only for the sandbox.
+ * `env`: the call's own variables (appCallEnv), over the sandbox's.
+ */
 export async function runAppCall(
     sandbox: Sandbox,
     call: AppCall,
     req: Omit<AppRequest, 'fn'>,
     signal?: AbortSignal,
+    env?: Record<string, string>,
 ): Promise<AppAnswer> {
     if (Buffer.byteLength(req.body) > MAX_APP_REQUEST_BYTES) {
         return failed(413, `the arguments are larger than ${MAX_APP_REQUEST_BYTES} bytes`);
@@ -229,8 +240,27 @@ export async function runAppCall(
         timeout: APP_CALL_TIMEOUT_SECONDS,
         maxBytes: MAX_APP_ANSWER_BYTES,
         ...(signal ? { signal } : {}),
+        ...(env && Object.keys(env).length ? { env } : {}),
     });
     return appAnswer(result, call.file.path);
+}
+
+/** Set on a visitor's call of a shared app: the id of the user whose app (and chat) it is. */
+export const APP_OWNER_ENV = 'ZEN_USER_APP_OWNER';
+
+/**
+ * The variables a call acts for `user` with: `ZEN_USER_*` (nothing for no user), and for a
+ * visitor of someone else's app, `ZEN_USER_APP_OWNER`. Validated as a run's user is.
+ */
+export function appCallEnv(user: RunIdentity | null, appOwner?: string): Record<string, string> {
+    const env = identityEnv(resolveUser(user));
+    if (appOwner) {
+        if (!appOwner.trim() || /[\0\r\n]/.test(appOwner)) {
+            throw new ViewError(400, 'the app owner is not a user id');
+        }
+        env[APP_OWNER_ENV] = appOwner;
+    }
+    return env;
 }
 
 export interface SessionSandboxOptions {
@@ -290,6 +320,8 @@ export const APP_CALL_HEADER = 'X-Zenera-Call';
 export const APP_SANDBOX_IDLE_MS = 2 * 60_000;
 /** Calls one owner may have running at once; more answer 429. */
 export const MAX_OWNER_APP_CALLS = 4;
+/** Visitors' calls one shared app may have running at once, unless the host says otherwise. */
+export const DEFAULT_SHARED_APP_CALLS = 10;
 
 /** A thread whose page calls: whose it is, and its session. */
 export interface AppCallThread {
@@ -299,10 +331,26 @@ export interface AppCallThread {
     session: SessionPaths;
 }
 
+/** How one call is run besides its user: for a visitor of a shared app. */
+export interface AppCallContext {
+    /**
+     * The call is a visitor's of someone else's app: that owner's user id, which the call sees
+     * as ZEN_USER_APP_OWNER. Unset: the caller's own thread (or a host without sharing).
+     */
+    appOwner?: string;
+    /**
+     * Counted here instead of against the owner's MAX_OWNER_APP_CALLS: at most `max` calls at
+     * once under `key` (a shared app's visitors), so they never take the owner's own calls.
+     */
+    pool?: { key: string; max: number };
+}
+
 export interface AppCallsOptions {
     /**
      * opens the thread's sandbox, ready to run (image checked): openSessionSandbox and a
-     * preflight; or, for code already inside one (`zen page`), a ProcessSandbox
+     * preflight; or, for code already inside one (`zen page`), a ProcessSandbox. `user` is
+     * always null: one kept sandbox serves every user of the thread, so who a call acts for
+     * goes with each call (appCallEnv), never on the sandbox.
      */
     open(t: AppCallThread, user: RunIdentity | null): Promise<Pick<SandboxSetup, 'sandbox'>>;
     /** after a call that may have changed the thread's files (any but GET|HEAD) */
@@ -397,11 +445,11 @@ export class AppCalls {
         this.#opts = opts;
     }
 
-    #sandbox(t: AppCallThread, user: RunIdentity | null): { key: string; entry: Kept } {
+    #sandbox(t: AppCallThread): { key: string; entry: Kept } {
         const key = `${t.owner}/${t.id}`;
         let entry = this.#kept.get(key);
         if (!entry) {
-            const fresh: Kept = { calls: 0, setup: this.#opts.open(t, user) };
+            const fresh: Kept = { calls: 0, setup: this.#opts.open(t, null) };
             // Not kept when it did not open, so the next call tries again; the call that
             // awaits it answers with the reason.
             fresh.setup.catch(() => {
@@ -430,10 +478,14 @@ export class AppCalls {
         t: AppCallThread,
         call: AppCall,
         user: RunIdentity | null,
+        ctx: AppCallContext = {},
     ): Promise<void> {
+        const env = appCallEnv(user, ctx.appOwner);
         const body = await readBody(req);
-        const busy = this.#running.get(t.owner) ?? 0;
-        if (busy >= MAX_OWNER_APP_CALLS) {
+        const counter = ctx.pool ? `pool:${ctx.pool.key}` : t.owner;
+        const max = ctx.pool ? Math.max(1, Math.floor(ctx.pool.max)) : MAX_OWNER_APP_CALLS;
+        const busy = this.#running.get(counter) ?? 0;
+        if (busy >= max) {
             answerWith(
                 res,
                 429,
@@ -444,8 +496,8 @@ export class AppCalls {
             );
             return;
         }
-        this.#running.set(t.owner, busy + 1);
-        const { key, entry } = this.#sandbox(t, user);
+        this.#running.set(counter, busy + 1);
+        const { key, entry } = this.#sandbox(t);
         entry.calls++;
         const left = new AbortController();
         res.on('close', () => left.abort());
@@ -477,6 +529,7 @@ export class AppCalls {
                     body,
                 },
                 left.signal,
+                env,
             );
             if (answer.status >= 500) {
                 this.#opts.warn?.(
@@ -487,9 +540,9 @@ export class AppCalls {
             if (!READS.has(method)) this.#opts.changed?.(t);
             answerWith(res, answer.status, answer.body, answer.headers);
         } finally {
-            const left = (this.#running.get(t.owner) ?? 1) - 1;
-            if (left > 0) this.#running.set(t.owner, left);
-            else this.#running.delete(t.owner);
+            const left = (this.#running.get(counter) ?? 1) - 1;
+            if (left > 0) this.#running.set(counter, left);
+            else this.#running.delete(counter);
             entry.calls--;
             if (entry.calls === 0 && this.#kept.get(key) === entry) {
                 entry.timer = setTimeout(() => this.#close(key, entry), APP_SANDBOX_IDLE_MS);
@@ -532,8 +585,16 @@ export interface ServeViewOptions {
     /** the agent path asked for: `/workspace/pages/todo/api/items/add` */
     path: string;
     trees: FileTrees;
-    /** the thread's calls; none: the path is a file or nothing (a host without calls) */
-    calls?: { calls: AppCalls; thread: AppCallThread; user: RunIdentity | null };
+    /**
+     * the thread's calls, acting for `user` (with `context` for a visitor of a shared app);
+     * none: the path is a file or nothing (a host without calls)
+     */
+    calls?: {
+        calls: AppCalls;
+        thread: AppCallThread;
+        user: RunIdentity | null;
+        context?: AppCallContext;
+    };
     /** who may frame a page (viewCsp); `'self'` by default */
     frameAncestors?: readonly string[];
 }
@@ -577,7 +638,14 @@ export async function serveViewPath(
                 'missing',
             );
         }
-        await opts.calls.calls.serve(req, res, opts.calls.thread, call, opts.calls.user);
+        await opts.calls.calls.serve(
+            req,
+            res,
+            opts.calls.thread,
+            call,
+            opts.calls.user,
+            opts.calls.context,
+        );
     } catch (err) {
         if (err instanceof AgentFileError) {
             throw new ViewError(agentFileStatus(err.code), err.message, err.code);

@@ -1,6 +1,7 @@
 import { isAbsolute, resolve } from 'node:path';
 import {
     SandboxError,
+    checkVarNames,
     type ExecOptions,
     type ExecResult,
     type JobOutput,
@@ -72,7 +73,7 @@ export class ProcessSandbox implements Sandbox {
                 MAX_TIMEOUT_MS,
             ),
             signal,
-            env: this.#env(),
+            env: this.#env(opts.env),
             group: true,
             ...(opts.maxBytes !== undefined ? { maxBytes: opts.maxBytes } : {}),
         });
@@ -86,8 +87,9 @@ export class ProcessSandbox implements Sandbox {
         };
     }
 
-    #env(): NodeJS.ProcessEnv {
-        const env = { ...(this.#opts.env ?? process.env) };
+    #env(call?: Record<string, string>): NodeJS.ProcessEnv {
+        if (call) checkVarNames(Object.keys(call));
+        const env = { ...(this.#opts.env ?? process.env), ...call };
         for (const [name, dirs] of Object.entries(this.#opts.execPaths ?? {})) {
             if (dirs.length) env[name] = [...dirs, env[name]].filter(Boolean).join(':');
         }

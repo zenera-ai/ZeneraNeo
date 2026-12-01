@@ -10,6 +10,11 @@ export interface Identity {
     picture?: string;
     /** `host`: the application authenticated them; `local`: only stated on this machine */
     source: 'host' | 'local' | string;
+    /**
+     * Set only on a page's call by a visitor of someone else's shared app: the id of the user
+     * whose app (and data) it is. Unset: the user is the app's owner.
+     */
+    appOwner?: string;
 }
 
 /** The user this run acts for, or `null` when there is none. */

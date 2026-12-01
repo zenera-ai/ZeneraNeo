@@ -253,6 +253,17 @@ describe('BwrapSandbox', () => {
             PYTHONPATH: '/home/agent/.zenera/python',
         });
         expect(call.args).toContain('/workspace/sub');
+
+        // One command's own variables win over the sandbox's, for that command only.
+        await box.exec('true', { env: { ZEN_USER_ID: 'u2', ZEN_USER_EMAIL: 'b@x.io' } });
+        expect(calls.at(-1)!.opts?.env).toMatchObject({
+            ZEN_USER_ID: 'u2',
+            ZEN_USER_EMAIL: 'b@x.io',
+        });
+        await box.exec('true');
+        expect(calls.at(-1)!.opts?.env?.ZEN_USER_ID).toBe('u1');
+        expect(calls.at(-1)!.opts?.env).not.toHaveProperty('ZEN_USER_EMAIL');
+        await expect(box.exec('true', { env: { 'A=B': 'x' } })).rejects.toThrow(/variable name/);
         await box.close();
     });
 

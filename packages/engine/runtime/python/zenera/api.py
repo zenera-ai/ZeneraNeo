@@ -36,9 +36,17 @@ functions print goes to stderr, the log. To try a file from a shell::
     python3 -m zenera.api api/orders.api.py                      # its functions
     python3 -m zenera.api api/orders.api.py list_orders '{"status": "open"}'
 
+What a page sends, anyone who can open it can send - every visitor of an app
+shared with others too. ``--audit`` reads files (never runs them) and lists
+public functions that let a page pick the command, the SQL text or the file,
+or that return the environment; ``zen page check`` reports them::
+
+    python3 -m zenera.api --audit api/orders.api.py              # JSON findings
+
 Standard library only, so it works in any image with a Python 3.8 or later.
 """
 
+import ast
 import asyncio
 import dataclasses
 import datetime
@@ -372,10 +380,175 @@ def _try(file: str, name: Optional[str], raw: Optional[str]) -> int:
     return 0
 
 
+# Calls that run a command or code; anything the page sent in them is a command of its choosing.
+_RUNS = {
+    "eval", "exec", "compile", "os.system", "os.popen", "os.spawnl", "os.spawnlp", "os.spawnv",
+    "os.spawnvp", "os.execl", "os.execlp", "os.execv", "os.execvp", "os.execvpe",
+    "subprocess.run", "subprocess.call", "subprocess.check_call", "subprocess.check_output",
+    "subprocess.Popen", "subprocess.getoutput", "subprocess.getstatusoutput",
+}
+# Calls that open, list, move or delete a file by name.
+_FILES = {
+    "open", "io.open", "os.open", "os.remove", "os.unlink", "os.rmdir", "os.removedirs",
+    "os.listdir", "os.scandir", "os.walk", "os.rename", "os.replace", "os.makedirs", "os.mkdir",
+    "shutil.rmtree", "shutil.copy", "shutil.copy2", "shutil.copyfile", "shutil.copytree",
+    "shutil.move", "Path", "pathlib.Path", "glob.glob",
+}
+_SQL = {"execute", "executemany", "executescript"}
+
+
+def _dotted(node: ast.AST) -> str:
+    parts = []
+    while isinstance(node, ast.Attribute):
+        parts.append(node.attr)
+        node = node.value
+    parts.append(node.id if isinstance(node, ast.Name) else "?")
+    return ".".join(reversed(parts))
+
+
+def _names(node: ast.AST) -> set:
+    return {n.id for n in ast.walk(node) if isinstance(n, ast.Name)}
+
+
+def _uses(node: ast.AST, tainted: set) -> bool:
+    """Whether what the page sent reaches ``node``'s value. ``table[arg]`` does not when the
+    table itself is not the page's: a value picked from a fixed set is the function's own."""
+    if isinstance(node, ast.Subscript) and not _uses(node.value, tainted):
+        return False
+    if isinstance(node, ast.Name):
+        return node.id in tainted
+    return any(_uses(c, tainted) for c in ast.iter_child_nodes(node))
+
+
+def _built(node: ast.AST, tainted: set) -> bool:
+    """Text made with what the page sent: the value itself, an f-string, %, + or .format()."""
+    if isinstance(node, ast.Name):
+        return node.id in tainted
+    if isinstance(node, (ast.JoinedStr, ast.BinOp)) or (
+        isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Attribute)
+        and node.func.attr == "format"
+    ):
+        return _uses(node, tainted)
+    return False
+
+
+def _environ(node: ast.AST) -> Optional[str]:
+    """'all' when ``node`` uses the whole environment, 'one' for a variable of it, else None."""
+    parents = {c: p for p in ast.walk(node) for c in ast.iter_child_nodes(p)}
+    found = None
+    for n in ast.walk(node):
+        if isinstance(n, ast.Call) and _dotted(n.func) == "os.getenv":
+            found = "one"
+        if isinstance(n, ast.Attribute) and _dotted(n) == "os.environ":
+            up = parents.get(n)
+            if not (isinstance(up, ast.Subscript) or (isinstance(up, ast.Attribute) and up.attr == "get")):
+                return "all"
+            found = "one"
+    return found
+
+
+def _tainted(fn: ast.AST) -> set:
+    """The arguments, and every local variable made from them (assignments, loops, with)."""
+    a = fn.args  # type: ignore[attr-defined]
+    names = {x.arg for x in a.posonlyargs + a.args + a.kwonlyargs}
+    names |= {x.arg for x in (a.vararg, a.kwarg) if x}
+    for _ in range(3):
+        for n in ast.walk(fn):
+            if isinstance(n, ast.Assign):
+                pairs = [(t, n.value) for t in n.targets]
+            elif isinstance(n, (ast.AugAssign, ast.AnnAssign)) and n.value is not None:
+                pairs = [(n.target, n.value)]
+            elif isinstance(n, (ast.For, ast.AsyncFor)):
+                pairs = [(n.target, n.iter)]
+            elif isinstance(n, ast.withitem) and n.optional_vars is not None:
+                pairs = [(n.optional_vars, n.context_expr)]
+            else:
+                continue
+            for target, value in pairs:
+                if _uses(value, names):
+                    names |= _names(target)
+    return names
+
+
+def audit(path: str) -> list:
+    """What a page could make the public functions of ``path`` do that it should not."""
+    with open(path, encoding="utf-8") as f:
+        tree = ast.parse(f.read(), filename=path)
+    found = []
+
+    def flag(fn: ast.AST, node: ast.AST, level: str, text: str) -> None:
+        found.append({
+            "file": path,
+            "line": getattr(node, "lineno", 0),
+            "function": fn.name,  # type: ignore[attr-defined]
+            "level": level,
+            "text": text,
+        })
+
+    for fn in tree.body:
+        if not isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef)) or fn.name.startswith("_"):
+            continue
+        tainted = _tainted(fn)
+        for node in ast.walk(fn):
+            if isinstance(node, ast.Call):
+                name = _dotted(node.func)
+                given = list(node.args) + [k.value for k in node.keywords]
+                if name in _RUNS and any(_uses(g, tainted) for g in given):
+                    command = node.args[0] if node.args else next(
+                        (k.value for k in node.keywords if k.arg == "args"), None)
+                    shell = any(k.arg == "shell" and not (isinstance(k.value, ast.Constant)
+                                                          and k.value.value is False)
+                                for k in node.keywords)
+                    if (name.startswith("subprocess.") and not shell
+                            and isinstance(command, (ast.List, ast.Tuple))
+                            and not (command.elts and _uses(command.elts[0], tainted))):
+                        flag(fn, node, "warning",
+                             f"{name}() passes what the page sent to a program: check each "
+                             "value first (a name from a fixed set, a number), never an option")
+                    else:
+                        flag(fn, node, "error",
+                             f"{name}() runs what the page sent: anyone who can open the page "
+                             "runs any command. Run a fixed program with checked values as its "
+                             "arguments (a list, no shell)")
+                elif (isinstance(node.func, ast.Attribute) and node.func.attr in _SQL
+                      and node.args and _built(node.args[0], tainted)):
+                    flag(fn, node, "error",
+                         f"{node.func.attr}() builds SQL from what the page sent: write the SQL "
+                         "as one fixed string with ? placeholders, and pass the values beside it")
+                elif name in _FILES and any(_uses(g, tainted) for g in given):
+                    flag(fn, node, "warning",
+                         f"{name}() opens a file the page names: anyone who can open the page "
+                         "reaches any file of the workspace. Pick from a fixed set of names, or "
+                         "check the name against one")
+            elif isinstance(node, ast.Return) and node.value is not None:
+                env = _environ(node.value)
+                if env == "all":
+                    flag(fn, node, "error",
+                         "returns the environment: its keys go to whoever opens the page")
+                elif env:
+                    flag(fn, node, "warning",
+                         "returns an environment variable: never send a key to the page")
+    return found
+
+
+def _audit(files: list) -> int:
+    findings = []
+    for file in files:
+        try:
+            findings.extend(audit(file))
+        except (OSError, SyntaxError, ValueError) as err:
+            findings.append({"file": file, "line": getattr(err, "lineno", 0) or 0, "function": "",
+                             "level": "error", "text": f"could not read it: {err}"})
+    sys.stdout.write(json.dumps(findings, ensure_ascii=False) + "\n")
+    return 0
+
+
 USAGE = """usage:
   python3 -m zenera.api FILE.api.py                       list the functions a page can call
   python3 -m zenera.api FILE.api.py FUNCTION ['{json}']   call one, print what it returns
-  python3 -m zenera.api --serve FILE.api.py               answer the request on stdin (hosts)"""
+  python3 -m zenera.api --serve FILE.api.py               answer the request on stdin (hosts)
+  python3 -m zenera.api --audit FILE.api.py...            what a page could make them do (JSON)"""
 
 
 def main(argv: Optional[list] = None) -> int:
@@ -385,6 +558,11 @@ def main(argv: Optional[list] = None) -> int:
             print(USAGE, file=sys.stderr)
             return 2
         return _serve(args[1])
+    if args and args[0] == "--audit":
+        if len(args) < 2:
+            print(USAGE, file=sys.stderr)
+            return 2
+        return _audit(args[1:])
     if not args or args[0] in ("-h", "--help") or len(args) > 3:
         print(USAGE, file=sys.stderr)
         return 0 if args and args[0] in ("-h", "--help") else 2

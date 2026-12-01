@@ -11,6 +11,7 @@ import {
     probeBwrap,
     runProcess,
     RootedFs,
+    type ExecOptions,
     type Sandbox,
     type SandboxFactory,
     type SandboxOptions,
@@ -200,12 +201,17 @@ function shellSandbox(): { sandbox: SandboxFactory; ran: string[]; closes: () =>
     let closed = 0;
     const sandbox: SandboxFactory = (opts) => ({
         ...fakeSandbox(opts),
-        exec: async (command: string) => {
+        exec: async (command: string, eo: ExecOptions = {}) => {
             ran.push(command);
             const run = spawnSync('/bin/sh', ['-s'], {
                 input: command.replaceAll("'/workspace", `'${opts.root}`),
                 encoding: 'utf8',
-                env: { ...process.env, ...opts.execEnv, PYTHONPATH: join(runtimeDir(), 'python') },
+                env: {
+                    ...process.env,
+                    ...opts.execEnv,
+                    ...eo.env,
+                    PYTHONPATH: join(runtimeDir(), 'python'),
+                },
             });
             return {
                 exit_code: run.status ?? 1,
@@ -956,6 +962,7 @@ describe('files a chat names', () => {
             source: 'local',
             time_zone: 'Asia/Dubai',
             picture: null,
+            app_owner: null,
         });
         expect(await (await post('nope', { id: 3 })).json()).toEqual({ error: 'no item 3' });
         expect((await post('nope', { id: 3 })).status).toBe(404);
@@ -1021,6 +1028,7 @@ describe('files a chat names', () => {
             source: 'host',
             time_zone: null,
             picture: null,
+            app_owner: null,
             n: 2,
         });
         // A call's own failure is marked too, so the host never asks again.
@@ -1039,6 +1047,52 @@ describe('files a chat names', () => {
         });
         expect(wrong.status).toBe(401);
         expect(wrong.headers.get('x-zenera-call')).toBeNull();
+    });
+
+    it("runs a shared app's calls on the owner's chat, each as its own caller (view-as)", async () => {
+        if (spawnSync('python3', ['--version']).status !== 0) return;
+        const { sandbox, closes } = shellSandbox();
+        const { url, serverRoot } = await start({ sandbox });
+        const thread = randomUUID();
+        await turn(url, thread);
+        const app = join(serverRoot, 'users', ANN, 'sessions', thread, 'workspace', 'pages', 'p');
+        mkdirSync(join(app, 'api'), { recursive: true });
+        writeFileSync(
+            join(app, 'api', 'me.api.py'),
+            'import zenera\ndef who():\n    me = zenera.identity()\n' +
+                '    return {"id": me.id, "email": me.email, "app_owner": me.app_owner}\n',
+        );
+        const rel = `workspace/pages/p/api/me/who`;
+        const as = (route: string, claims: object) =>
+            call(`${url}/api/sessions/${thread}/${route}/${rel}`, { method: 'POST', claims });
+        const bob = { uid: BOB, email: 'bob@example.com' };
+        const opened = closes();
+
+        // Bob, on Ann's chat, then Ann herself, then Bob again: one kept sandbox, each call
+        // acting for its own caller.
+        const first = await as('view-as', bob);
+        expect(first.status).toBe(200);
+        expect(await first.json()).toEqual({ id: BOB, email: 'bob@example.com', app_owner: ANN });
+        expect(await (await as('view', { email: 'ann@example.com' })).json()).toEqual({
+            id: ANN,
+            email: 'ann@example.com',
+            app_owner: null,
+        });
+        expect(await (await as('view-as', bob)).json()).toMatchObject({ id: BOB, app_owner: ANN });
+        // The owner through the shared app is just the owner.
+        expect(await (await as('view-as', { uid: ANN })).json()).toMatchObject({
+            id: ANN,
+            app_owner: null,
+        });
+        expect(closes()).toBe(opened);
+
+        // A visitor's token reaches nothing else of the owner's.
+        expect((await as('view', bob)).status).toBe(403);
+        const history = await call(`${url}/api/sessions/${thread}/history`, { claims: bob });
+        expect(history.status).toBe(403);
+        expect((await call(`${url}/api/sessions`, { claims: bob })).status).toBe(403);
+        // And view-as needs a visitor.
+        expect((await as('view-as', {})).status).toBe(403);
     });
 
     it('sends a file for viewing when a host asks with view=1', async () => {

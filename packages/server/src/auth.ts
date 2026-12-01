@@ -2,14 +2,17 @@
 // the host (zenera-app) with its EdDSA key. The server holds only the public key, so neither it
 // nor a sandboxed command that reaches its port can make one.
 //   verifyCaller   - the verified claims of a request, or an HttpError (401, 403, 503)
-//   requireCaller  - middleware: every route but /healthz needs a caller; claims in res.locals.caller
+//   requireCaller  - middleware: every route but /healthz needs a caller; claims in res.locals.caller;
+//                    a token acting for someone else than its `sub` (`uid`) only on a shared
+//                    app's view route (/api/sessions/:tid/view-as/*)
 //   unsignedToken  - a token for an `insecure` server: `zen server token`
 //
 // Checked, in `jwt` mode: the signature (EdDSA only), issuer, audience, age (at most 2 minutes,
 // 30 s of clock skew), `prj` (this project), `req` ("<METHOD> <url>" of this very request).
 // In `insecure` mode none of that: the token is only read, and a file GET without one may name
 // its user in `?user=` (the standalone chat's images and links). In both, `sub` names the user, and
-// `thr`, `role` and `email`, when there, are checked by identity.ts.
+// `thr`, `role` and `email`, when there, are checked by identity.ts. A shared app's call names two:
+// `sub` the owner (whose chat, data and lease) and `uid` the visitor it acts for (views.ts).
 import type { NextFunction, Request, Response } from 'express';
 import { decodeJwt, importSPKI, jwtVerify, type JWTPayload } from 'jose';
 import { settings } from './config.ts';
@@ -29,6 +32,21 @@ export interface CallerClaims extends JWTPayload {
     picture?: string;
     /** the host's lease generation for this user on this server (userState.ts) */
     gen?: number;
+    /**
+     * A shared app's visitor: who the call acts for, when not `sub` (whose chat it is). The
+     * identity claims (email, name, ...) are then the visitor's. Only on VIEW_AS routes.
+     */
+    uid?: string;
+    /** A shared app's visitors' calls at once (views.ts); the default when unset. */
+    calls?: number;
+}
+
+/** The only route a token acting for someone else than its `sub` is taken on. */
+export const VIEW_AS = /^\/api\/sessions\/[^/]+\/view-as\//;
+
+/** Whether `claims` act for someone else than their `sub` (a shared app's visitor). */
+export function actsForOther(claims: Pick<CallerClaims, 'sub' | 'uid'>): boolean {
+    return claims.uid !== undefined && claims.uid !== claims.sub;
 }
 
 const OPEN = new Set(['/healthz']);
@@ -113,7 +131,12 @@ export function requireCaller() {
             next();
             return;
         }
-        res.locals.caller = await verifyCaller(req);
+        const claims = await verifyCaller(req);
+        // A visitor's token never reaches the owner's chat, runs or files: only the app.
+        if (actsForOther(claims) && !VIEW_AS.test(req.path)) {
+            throw new HttpError(403, 'this token is for a shared app only');
+        }
+        res.locals.caller = claims;
         next();
     };
 }

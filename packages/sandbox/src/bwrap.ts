@@ -24,6 +24,7 @@ import { RootedFs } from './rooted-fs.ts';
 import {
     DEFAULT_SANDBOX_IMAGE,
     SandboxError,
+    checkVarNames,
     type BuildSpec,
     type ExecOptions,
     type ExecResult,
@@ -331,7 +332,7 @@ export class BwrapSandbox implements Sandbox {
                 input: command,
                 timeoutMs: this.#timeout(opts.timeout),
                 signal,
-                env: this.#env(),
+                env: this.#env(opts.env),
                 maxBytes: opts.maxBytes,
             },
         );
@@ -369,7 +370,7 @@ export class BwrapSandbox implements Sandbox {
                     ...this.#args(cwd, ['/bin/sh', JOB_SCRIPT], ['--ro-bind', script, JOB_SCRIPT]),
                 ],
                 // Its own process group, so stopping it signals bwrap and nothing of ours.
-                { stdio: ['ignore', fd, fd], env: this.#env(), detached: true },
+                { stdio: ['ignore', fd, fd], env: this.#env(opts.env), detached: true },
             );
         } finally {
             closeSync(fd);
@@ -516,9 +517,11 @@ export class BwrapSandbox implements Sandbox {
     /**
      * Exactly what a command sees, and also what bwrap is started with: bwrap's
      * own environment stays readable to the command (its `/proc/1/environ`), so
-     * nothing of the server's may reach bwrap in the first place.
+     * nothing of the server's may reach bwrap in the first place. `call`: one command's own
+     * (`ExecOptions.env`), over the sandbox's.
      */
-    #env(): NodeJS.ProcessEnv {
+    #env(call?: Record<string, string>): NodeJS.ProcessEnv {
+        if (call) checkVarNames(Object.keys(call));
         const host = this.#host.env ?? process.env;
         const image = this.#host.imageEnv ?? imageEnv();
         const env: Record<string, string> = {};
@@ -540,7 +543,7 @@ export class BwrapSandbox implements Sandbox {
                 env[name] = value;
             }
         }
-        Object.assign(env, this.spec.execEnv);
+        Object.assign(env, this.spec.execEnv, call);
         for (const [name, dirs] of Object.entries(this.spec.execPaths)) {
             if (dirs.length) {
                 env[name] = [...dirs, ...(env[name] ? [env[name]] : [])].join(':');
@@ -918,11 +921,7 @@ function resolveSpec(opts: SandboxOptions): Resolved {
     if (!posix.isAbsolute(workdir)) {
         throw new SandboxError(`sandbox workdir must be absolute: ${workdir}`);
     }
-    for (const name of [...Object.keys(opts.execEnv ?? {}), ...Object.keys(opts.execPaths ?? {})]) {
-        if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) {
-            throw new SandboxError(`not a variable name: ${JSON.stringify(name)}`);
-        }
-    }
+    checkVarNames([...Object.keys(opts.execEnv ?? {}), ...Object.keys(opts.execPaths ?? {})]);
     const { hardening } = sandboxLimits(opts);
     return {
         root: opts.root,

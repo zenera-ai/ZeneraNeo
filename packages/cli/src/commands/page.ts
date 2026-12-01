@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { dirname, resolve } from 'node:path';
 import { parse } from '../args.ts';
 import type { Command } from '../command.ts';
 import { CliError, EXIT, json, note, usageError, write, writeAll } from '../term.ts';
@@ -115,6 +115,7 @@ async function check(ctx: Parameters<Command['run']>[0], positionals: string[], 
     if (!asked || positionals.length > 1)
         throw usageError('usage: zen page check <page folder|file|url>');
     const {
+        auditApis,
         BrowserMissing,
         checkPage,
         errorsIn,
@@ -157,6 +158,16 @@ async function check(ctx: Parameters<Command['run']>[0], positionals: string[], 
     } finally {
         await session.close();
         await host?.close();
+    }
+    // A local page's functions too: what whoever opens the page could make them do.
+    if (target.trees) {
+        const audited = new Set<string>();
+        for (const r of reports) {
+            const folder = dirname(r.page);
+            if (audited.has(folder)) continue;
+            audited.add(folder);
+            r.problems.push(...auditApis(folder));
+        }
     }
     if (ctx.json) {
         json({ pages: reports });
@@ -237,6 +248,8 @@ export const page: Command = {
         '',
         'One shot:',
         '  check <page>            load, report errors, scrolling sideways, screenshots; exit 1 on error',
+        '                          and the functions of its *.api.py files that let the page pick a',
+        '                          command, SQL text or a file, or return the environment',
         '      --widths <list>     presets or px (default panel,wide-panel,tab; the first is the panel)',
         '      --no-dark           no dark shot of the panel',
         '      --out <dir>         where screenshots go (default <workspace>/.tmp/page-check/<page>)',

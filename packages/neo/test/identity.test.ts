@@ -189,6 +189,17 @@ describe('the identity in the sandbox', () => {
         expect(bob.name).toBe(plain.name);
     });
 
+    it("lets one command act for someone else, over the sandbox's own", async () => {
+        const { b, calls } = box({ execEnv: identityEnv(ANN) });
+        await b.exec('id', { env: identityEnv({ id: 'u-2', source: 'host' }) });
+        const bob = calls.filter((c) => c.args[0] === 'exec').at(-1)!.args;
+        expect(bob).toContain('ZEN_USER_ID=u-2');
+        expect(bob).not.toContain('ZEN_USER_ID=u-1');
+        await b.exec('id');
+        expect(calls.filter((c) => c.args[0] === 'exec').at(-1)!.args).toContain('ZEN_USER_ID=u-1');
+        await expect(b.exec('id', { env: { 'A;rm': 'x' } })).rejects.toThrow(/not a variable name/);
+    });
+
     it('extends a path in front of what the image set, without parsing the command', async () => {
         const { b, calls } = box({ execPaths: { PYTHONPATH: ['/home/agent/.zenera/python'] } });
         await b.exec('python -c "print($(whoami))"');

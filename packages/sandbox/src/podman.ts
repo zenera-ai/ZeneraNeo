@@ -8,6 +8,7 @@ import { MAX_TIMEOUT_MS, resilient, runProcess, type ProcResult, type Runner } f
 import {
     DEFAULT_SANDBOX_IMAGE,
     SandboxError,
+    checkVarNames,
     type BuildSpec,
     type PrepareOptions,
     type Sandbox,
@@ -271,10 +272,15 @@ export class PodmanSandbox implements Sandbox {
      * environment. The script still arrives on stdin; when a path has to be
      * extended, the shell that reads it is started by a fixed `-c` line that
      * exports the variable and `exec`s it — built from host-chosen names and
-     * paths only, so no text of the agent's is ever part of a parse here.
+     * paths only, so no text of the agent's is ever part of a parse here. `call`: one
+     * command's own variables (`ExecOptions.env`), over the sandbox's.
      */
-    #exec(options: readonly string[] = []): string[] {
-        const env = Object.entries(this.spec.execEnv).flatMap(([k, v]) => ['--env', `${k}=${v}`]);
+    #exec(options: readonly string[] = [], call?: Record<string, string>): string[] {
+        if (call) checkVarNames(Object.keys(call));
+        const env = Object.entries({ ...this.spec.execEnv, ...call }).flatMap(([k, v]) => [
+            '--env',
+            `${k}=${v}`,
+        ]);
         const paths = Object.entries(this.spec.execPaths).filter(([, dirs]) => dirs.length);
         const shell = paths.length
             ? [
@@ -303,7 +309,7 @@ export class PodmanSandbox implements Sandbox {
         const startedAt = Date.now();
 
         const once = (): Promise<ProcResult> =>
-            this.#run(this.engine, this.#exec(['--workdir', cwd]), {
+            this.#run(this.engine, this.#exec(['--workdir', cwd], opts.env), {
                 input: command,
                 timeoutMs,
                 signal: opts.signal,
@@ -381,7 +387,7 @@ export class PodmanSandbox implements Sandbox {
             `i=0; while [ ! -s ${JOBS}/${id}.pid ] && [ $i -lt 50 ]; do i=$((i+1)); sleep 0.1; done`,
         ].join('\n');
 
-        const started = await this.#run(this.engine, this.#exec(), {
+        const started = await this.#run(this.engine, this.#exec([], opts.env), {
             input: launch,
             timeoutMs: 30_000,
         });
@@ -645,11 +651,7 @@ function resolveSpec(opts: SandboxOptions): Resolved {
     const limits = sandboxLimits(opts);
     const { hardening } = limits;
     const strict = hardening === 'strict';
-    for (const name of [...Object.keys(opts.execEnv ?? {}), ...Object.keys(opts.execPaths ?? {})]) {
-        if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) {
-            throw new SandboxError(`not a variable name: ${JSON.stringify(name)}`);
-        }
-    }
+    checkVarNames([...Object.keys(opts.execEnv ?? {}), ...Object.keys(opts.execPaths ?? {})]);
     return {
         root: opts.root,
         key: opts.key,

@@ -22,6 +22,14 @@ describe('ProcessSandbox', () => {
         expect((await box.exec('pwd', { cwd: 'sub' })).stdout.trim()).toBe(join(root, 'sub'));
     });
 
+    it("sets one command's own variables over its environment, for that command only", async () => {
+        const box = new ProcessSandbox({ root, env: { PATH: process.env.PATH, WHO: 'ann' } });
+        const bob = await box.exec('echo "$WHO"', { env: { WHO: 'bob' } });
+        expect(bob.stdout.trim()).toBe('bob');
+        expect((await box.exec('echo "$WHO"')).stdout.trim()).toBe('ann');
+        await expect(box.exec('true', { env: { '1X': 'y' } })).rejects.toThrow(/variable name/);
+    });
+
     it('stops a command at its timeout, and every command on close', async () => {
         const box = new ProcessSandbox({ root });
         const slow = await box.exec('sleep 5', { timeout: 0.2 });

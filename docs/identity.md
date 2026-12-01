@@ -65,13 +65,14 @@ Each command the agent runs gets these variables. Unknown fields are left unset.
 | `ZEN_USER_TIME_ZONE` | IANA zone, e.g. `Europe/Berlin` |
 | `ZEN_USER_PICTURE`   | `https` URL of their avatar     |
 | `ZEN_USER_SOURCE`    | `host` or `local`               |
+| `ZEN_USER_APP_OWNER` | see [Shared apps](#shared-apps) |
 
 ```python
 import zenera
 
 me = zenera.identity()            # None when no one is signed in
 me = zenera.require_identity()    # raises zenera.NoIdentityError instead
-print(me.id, me.email, me.name, me.role, me.time_zone, me.picture)
+print(me.id, me.email, me.name, me.role, me.time_zone, me.picture, me.app_owner)
 ```
 
 ```js
@@ -93,6 +94,12 @@ there for the next run, whoever that run belongs to. So the identity is passed
 on every `podman exec` instead, including the one that starts a background job.
 It is also not part of the container's name, so a different user does not mean a
 new container.
+
+A page's function calls (`*.api.py`, engine `AppCalls`) go further: one sandbox is kept per
+chat while its page calls, and different users may call it (the Test tab's editors, a shared
+app's visitors). So that sandbox is opened for no one, and each call carries its caller's
+`ZEN_USER_*` itself (`ExecOptions.env`, over the sandbox's `execEnv`), in bwrap, podman and the
+process sandbox alike.
 
 The values are plain variables on podman's command line, not secrets. Don't put
 tokens there - with one kind of exception: a host's `commandEnv` (`openEngine`), the run's own
@@ -125,6 +132,25 @@ otherwise:
 
 A page's `/v/` link token carries the same user minus `picture`: an avatar URL can
 be over 1 KB, and the link token must stay under 2 KB.
+
+## Shared apps
+
+A host may let other users open a page of someone's chat - the same page, on the owner's chat
+and data - each acting as themselves (ZeneraLite's shared apps). It asks zen server at
+`/api/sessions/:tid/view-as/<path>` with a token naming two users:
+
+- `sub` (with `gen`): the owner - whose folder, lease and chat;
+- `uid`, with `email`, `name`, `zoneinfo`: the visitor the call acts for.
+
+A visitor's call then sees the visitor in `ZEN_USER_*` and the owner's id in
+`ZEN_USER_APP_OWNER` (`identity().app_owner` in Python, `.appOwner` in Node); the owner's own
+calls have no `ZEN_USER_APP_OWNER`. Visitors' calls are counted apart from the owner's: at most
+the token's `calls` at once (10 when unset, 100 at most).
+
+A token whose `uid` is not its `sub` is refused (403) on every other route, so a visitor's token
+never starts a turn, reads history or fetches the owner's files. And it is a new route rather
+than a new claim on `/view/`: a server from before it answers 404, never the visitor's call as
+the owner.
 
 ## Recorded
 

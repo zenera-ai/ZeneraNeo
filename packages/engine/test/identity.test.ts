@@ -248,6 +248,13 @@ describe('the zenera libraries', () => {
             { env: vars, encoding: 'utf8' },
         );
         expect(JSON.parse(esm.stdout)).toMatchObject({ id: 'u-1' });
+        expect(JSON.parse(cjs.stdout)).not.toHaveProperty('appOwner');
+        const visitor = spawnSync(
+            process.execPath,
+            ['-e', `console.log(require(${JSON.stringify(node)}).identity().appOwner)`],
+            { env: env({ ZEN_USER_ID: 'u-2', ZEN_USER_APP_OWNER: 'u-1' }), encoding: 'utf8' },
+        );
+        expect(visitor.stdout.trim()).toBe('u-1');
 
         const none = spawnSync(
             process.execPath,
@@ -284,7 +291,13 @@ describe('the zenera libraries', () => {
             source: 'host',
             time_zone: 'Asia/Dubai',
             picture: null,
+            app_owner: null,
         });
+        const visitor = run(
+            { ZEN_USER_ID: 'u-2', ZEN_USER_APP_OWNER: 'u-1' },
+            'import zenera; print(zenera.identity().app_owner)',
+        );
+        expect(visitor.stdout.trim()).toBe('u-1');
         const none = run({}, 'import zenera; print(zenera.identity()); zenera.require_identity()');
         expect(none.stdout.trim()).toBe('None');
         expect(none.stderr).toMatch(/NoIdentityError/);

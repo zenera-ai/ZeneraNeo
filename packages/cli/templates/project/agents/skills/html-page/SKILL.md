@@ -28,7 +28,9 @@ inlined, nothing else to copy.
 Read the reference before writing the page: `cat /skills/html-page/references/<file>`.
 Functions also know who is signed in (`zenera.identity()`: id, name, email,
 role), for per-user data and permissions - python-functions.md, "Who is
-calling".
+calling". The user may share the page with others, who then use the same
+data as themselves: write every function for many users -
+python-functions.md, "Shared with others".
 
 Static data first when it will do: it opens at once and needs no code at
 view time. A page that only shows numbers never invents, estimates or
@@ -295,6 +297,10 @@ screenshots - open them all at once, one view_image each in the same reply:
 - It reports uncaught and console errors, failed functions (with their
   Python error), files or hosts it could not load, a blank page, and a page
   that scrolls sideways (with what sticks out). It exits 1 on any `✗`.
+- It also reads the page's `*.api.py` (without running them) and reports
+  functions a page could misuse: a command, SQL text or a file name taken
+  from the arguments, or the environment returned (python-functions.md,
+  "Shared with others").
 - It loads the page once and saves a screenshot at every width to a file -
   you do not run it per width, and you do not take them yourself.
 - It also writes **`preview.png` beside the page** (`report.preview.png`

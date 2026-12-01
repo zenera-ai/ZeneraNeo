@@ -214,6 +214,21 @@ export interface ExecOptions {
     signal?: AbortSignal;
     /** `exec` only: the bytes kept of stdout and of stderr each, 64 KB otherwise */
     maxBytes?: number;
+    /**
+     * Variables for this command only, over `execEnv`: values of one call rather than of the
+     * sandbox - the user a page's call acts for, when one kept sandbox serves several. Plain
+     * values, as `execEnv`: nothing secret.
+     */
+    env?: Record<string, string>;
+}
+
+/** Throws unless every name is a plain variable name: they reach a command line or an env. */
+export function checkVarNames(names: Iterable<string>): void {
+    for (const name of names) {
+        if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) {
+            throw new SandboxError(`not a variable name: ${JSON.stringify(name)}`);
+        }
+    }
 }
 
 export interface ExecResult {

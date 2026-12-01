@@ -24,6 +24,8 @@ function identity() {
         timeZone: get('ZEN_USER_TIME_ZONE'),
         picture: get('ZEN_USER_PICTURE'),
         source: get('ZEN_USER_SOURCE') || 'local',
+        // A page's call by a visitor of someone else's shared app: whose app it is.
+        appOwner: get('ZEN_USER_APP_OWNER'),
     };
 }
 

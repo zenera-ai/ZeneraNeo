@@ -9,20 +9,28 @@
  * Covers: one call through --serve (request on stdin, envelope on stdout), which functions a
  * page may call, how arguments are checked against annotations, errors, the app's SQLite data,
  * and the command an agent tries its functions with; and the engine side (src/appCalls.ts):
- * which path is a call, the script it runs as, and the HTTP answer for what it did.
+ * which path is a call, the script it runs as, and the HTTP answer for what it did; AppCalls:
+ * one kept sandbox per thread with each call acting for its own user, and a shared app's
+ * visitors counted apart from the owner.
  */
 import { spawnSync } from 'node:child_process';
+import { once } from 'node:events';
+import { createServer, type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { ExecOptions, Sandbox } from '@zenera/neo';
 import {
+    AppCalls,
     appAnswer,
     appCallCommand,
     resolveAppCall,
     runAppCall,
     runtimeDir,
+    type AppCall,
+    type AppCallContext,
     type FileTrees,
 } from '../src/index.ts';
 
@@ -206,6 +214,48 @@ describe.runIf(python)('zenera.api', () => {
         expect(failed.status).toBe(1);
         expect(failed.stderr.trim()).toBe('404: no item 3');
     });
+
+    it('audits what a page could make the functions do, without running them', () => {
+        const { dir } = app();
+        const risky = join(dir, 'risky.api.py');
+        writeFileSync(
+            risky,
+            [
+                'import os, subprocess',
+                'from zenera.api import connect',
+                'raise SystemExit("never run")',
+                'def run(cmd: str):',
+                '    return subprocess.run(cmd, shell=True).returncode',
+                'def convert(name: str):',
+                '    return subprocess.run(["convert", name]).returncode',
+                'def read(path: str):',
+                '    full = os.path.join("/workspace", path)',
+                '    return open(full).read()',
+                'def find(table: str):',
+                '    return connect().execute(f"SELECT * FROM {table}").fetchall()',
+                'def listed(show: str = "all"):',
+                '    where = {"all": "", "open": " WHERE done = 0"}',
+                '    return connect().execute(f"SELECT * FROM t{where[show]}", ()).fetchall()',
+                'def keys():',
+                '    return dict(os.environ)',
+                'def _helper(cmd):',
+                '    return os.system(cmd)',
+            ].join('\n'),
+        );
+        const out = zenApi(dir, ['--audit', risky]);
+        expect(out.status).toBe(0);
+        const found = (JSON.parse(out.stdout) as { function: string; level: string }[]).map(
+            (f) => `${f.function} ${f.level}`,
+        );
+        expect(found).toEqual([
+            'run error',
+            'convert warning',
+            'read warning',
+            'find error',
+            'keys error',
+        ]);
+        expect(JSON.parse(zenApi(dir, ['--audit', join(dir, 'items.api.py')]).stdout)).toEqual([]);
+    });
 });
 
 describe('app calls', () => {
@@ -330,5 +380,71 @@ describe('app calls', () => {
             '/w/a.api.py',
         );
         expect(ok).toEqual({ status: 200, headers: { 'x-n': '1' }, body: '[1]' });
+    });
+});
+
+describe('AppCalls', () => {
+    let server: Server | undefined;
+    afterEach(() => server?.close());
+
+    it("acts for each call's own user on one kept sandbox; visitors have their own limit", async () => {
+        const envs: Record<string, string>[] = [];
+        const gates: (() => void)[] = [];
+        const opened: unknown[] = [];
+        const sandbox = {
+            exec: async (_command: string, opts: ExecOptions = {}) => {
+                envs.push(opts.env ?? {});
+                await new Promise<void>((go) => gates.push(go));
+                const body = { id: opts.env?.ZEN_USER_ID, owner: opts.env?.ZEN_USER_APP_OWNER };
+                return {
+                    exit_code: 0,
+                    stdout: JSON.stringify({ status: 200, body }),
+                    stderr: '',
+                    duration_ms: 1,
+                };
+            },
+            close: async () => {},
+        } as unknown as Sandbox;
+        const calls = new AppCalls({
+            open: async (_t, user) => {
+                opened.push(user);
+                return { sandbox };
+            },
+        });
+        const thread = { owner: 'ann', id: 't1', session: undefined as never };
+        const call = { file: { path: '/w/api/me.api.py' }, fn: 'who' } as unknown as AppCall;
+        const visitor: AppCallContext = { appOwner: 'ann', pool: { key: 'ann/t1', max: 1 } };
+        server = createServer((req, res) => {
+            const bob = req.url === '/bob';
+            void calls.serve(
+                req,
+                res,
+                thread,
+                call,
+                { id: bob ? 'bob' : 'ann', source: 'host' },
+                bob ? visitor : {},
+            );
+        });
+        server.listen(0);
+        await once(server, 'listening');
+        const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+        const ask = (who: string) => fetch(`${base}/${who}`, { method: 'POST', body: '{}' });
+        const until = async (n: number) => {
+            while (gates.length < n) await new Promise((r) => setTimeout(r, 5));
+        };
+
+        const bob = ask('bob');
+        await until(1);
+        // Bob's app is at its one call at once; Ann's own calls are not counted with it.
+        expect((await ask('bob')).status).toBe(429);
+        const ann = ask('ann');
+        await until(2);
+        for (const go of gates) go();
+        expect(await (await bob).json()).toEqual({ id: 'bob', owner: 'ann' });
+        expect(await (await ann).json()).toEqual({ id: 'ann' });
+        expect(envs[1]).not.toHaveProperty('ZEN_USER_APP_OWNER');
+        // One sandbox, opened for no one: who a call is for goes with the call.
+        expect(opened).toEqual([null]);
+        await calls.close();
     });
 });

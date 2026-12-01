@@ -17,6 +17,13 @@
 // In `jwt` mode there is no /v/ here: the host (ZeneraLite's zenera-app) serves it, checks the
 // user, and asks for each path, file or call, with any method at
 // /api/sessions/:tid/view/<path>, its own JWT the caller (sessionView).
+// A shared app: the host lets others open an owner's page, on the owner's chat and data, each
+// acting as themselves. It asks at /api/sessions/:tid/view-as/<path> with `sub` the owner
+// (whose folder, lease and thread) and `uid` (with email, name...) the visitor (sessionViewAs):
+// a call's ZEN_USER_* are the visitor's, ZEN_USER_APP_OWNER the owner's id, and visitors' calls
+// count apart from the owner's (the token's `calls` at once, DEFAULT_SHARED_APP_CALLS unless).
+// A new route rather than a new claim on the old one: a server from before it answers 404,
+// never the visitor's call as the owner.
 //
 // Main functions:
 //   viewUrl     - the /v/<token>/... URL of a page in a thread (used by files.ts)
@@ -24,9 +31,12 @@
 //                 server.ts before the JWT check)
 //   sessionView - any method on /api/sessions/:tid/view/*path for a host, as the token's caller
 //                 (mounted by server.ts after the JWT check, before the JSON body parser)
+//   sessionViewAs - the same on /api/sessions/:tid/view-as/*path, for a shared app's visitor
 import {
+    DEFAULT_SHARED_APP_CALLS,
     mintViewToken,
     serveViewPath,
+    type AppCallContext,
     verifyViewToken,
     viewKey,
     type FileTrees,
@@ -38,7 +48,7 @@ import { appCalls } from './appCalls.ts';
 import { settings } from './config.ts';
 import { projectTrees } from './files.ts';
 import { HttpError } from './http.ts';
-import { identify, identityOf, runUser } from './identity.ts';
+import { caller, identify, identityOf, runUser } from './identity.ts';
 import type { ChatStore, ChatThread } from './store.ts';
 import { userStates } from './userState.ts';
 
@@ -81,13 +91,19 @@ async function serveThreadPath(
     t: ChatThread,
     user: RunIdentity,
     path: string,
+    context?: AppCallContext,
 ): Promise<void> {
     const session = store.existingSession(t);
     if (!session) throw new HttpError(404, `no such file: ${path.slice(0, 200)}`);
     await serveViewPath(req, res, {
         path,
         trees: trees(session.workspace),
-        calls: { calls: appCalls(), thread: { owner: t.owner, id: t.id, session }, user },
+        calls: {
+            calls: appCalls(),
+            thread: { owner: t.owner, id: t.id, session },
+            user,
+            ...(context ? { context } : {}),
+        },
         frameAncestors: ["'self'"],
     });
 }
@@ -135,5 +151,40 @@ export function sessionView(
         const user = runUser(req);
         if (!user) throw new HttpError(401, 'no verified caller');
         await serveThreadPath(req, res, store, trees, t, user, pathOf(req));
+    };
+}
+
+/** The most visitors' calls at once a host may ask for one app. */
+const MAX_SHARED_APP_CALLS = 100;
+
+/**
+ * For a host (jwt mode): any method on /api/sessions/:tid/view-as/*path, a path of the owner's
+ * (`sub`) thread, file or call, acting for the visitor (`uid`). The owner's data is loaded first,
+ * as for sessionView; only this route takes a token whose `uid` is not its `sub` (auth.ts).
+ */
+export function sessionViewAs(
+    store: ChatStore,
+    trees: (workspace: string) => FileTrees = projectTrees,
+): RequestHandler {
+    return async (req, res) => {
+        const id = identify(req);
+        const t: ChatThread = { id: id.threadId, owner: id.userId };
+        const claims = caller(req);
+        if (typeof claims.uid !== 'string' || !claims.uid.trim()) {
+            throw new HttpError(403, 'a shared app is opened by someone: the token names no uid');
+        }
+        const user = identityOf({ ...claims, sub: claims.uid });
+        const owner = identityOf({ sub: claims.sub }).id;
+        const asked = Number(claims.calls);
+        const max =
+            Number.isInteger(asked) && asked > 0
+                ? Math.min(asked, MAX_SHARED_APP_CALLS)
+                : DEFAULT_SHARED_APP_CALLS;
+        // The owner opening their own shared app is just the owner.
+        const context: AppCallContext | undefined =
+            user.id === owner
+                ? undefined
+                : { appOwner: owner, pool: { key: `${t.owner}/${t.id}`, max } };
+        await serveThreadPath(req, res, store, trees, t, user, pathOf(req), context);
     };
 }
