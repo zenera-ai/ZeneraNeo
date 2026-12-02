@@ -197,6 +197,11 @@ export function resilient(run: Runner, attempts = ATTEMPTS): Runner {
                 return res;
             }
             await new Promise((go) => setTimeout(go, 2 ** n * 50 + Math.random() * 100));
+            // The turn may have been cancelled while waiting. Keep the last
+            // transport failure rather than starting new work with an aborted signal.
+            if (opts.signal?.aborted) {
+                return res;
+            }
         }
     };
 }

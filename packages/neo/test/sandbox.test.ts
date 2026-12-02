@@ -715,6 +715,71 @@ describe('a refused connection', () => {
         expect(res.code).toBe(125);
         expect(f.tries()).toBe(1);
     });
+
+    it.each([1, 2, 3])(
+        'does not retry after cancellation in attempt %i backoff',
+        async (attempt) => {
+            vi.useFakeTimers();
+            const jitter = vi.spyOn(Math, 'random').mockReturnValue(0);
+            try {
+                const controller = new AbortController();
+                const results = Array.from({ length: attempt }, (_, i) =>
+                    answer({ code: 125, stderr: `ssh: handshake failed: attempt ${i + 1}` }),
+                );
+                const run = vi.fn<Runner>();
+                for (const result of results) {
+                    run.mockResolvedValueOnce(result);
+                }
+                // If cancellation is missed, the next call would run real work successfully.
+                run.mockResolvedValue(answer({ stdout: 'unexpected execution' }));
+                const pending = resilient(run)('podman', ['exec'], { signal: controller.signal });
+                await vi.advanceTimersByTimeAsync(0);
+                for (let n = 1; n < attempt; n++) {
+                    await vi.advanceTimersByTimeAsync(2 ** n * 50);
+                }
+                expect(run).toHaveBeenCalledTimes(attempt);
+                expect(vi.getTimerCount()).toBe(1);
+
+                controller.abort();
+                await vi.runAllTimersAsync();
+
+                expect(await pending).toBe(results[attempt - 1]);
+                expect(run).toHaveBeenCalledTimes(attempt);
+                expect(vi.getTimerCount()).toBe(0);
+            } finally {
+                jitter.mockRestore();
+                vi.useRealTimers();
+            }
+        },
+    );
+
+    it('preserves a cancelled exec transport failure instead of submitting the command again', async () => {
+        vi.useFakeTimers();
+        try {
+            const f = fake();
+            const sandbox = box(f);
+            await sandbox.start();
+            const controller = new AbortController();
+            f.reply('exec --interactive', { code: 125, stderr: 'ssh: handshake failed' });
+            const pending = sandbox.exec('echo do-not-repeat', { signal: controller.signal });
+            await vi.advanceTimersByTimeAsync(0);
+            const executions = (): Call[] => f.calls.filter((call) => call.args[0] === 'exec');
+            expect(executions()).toHaveLength(1);
+            expect(executions()[0].opts?.signal).toBe(controller.signal);
+            expect(vi.getTimerCount()).toBe(1);
+
+            controller.abort();
+            await vi.runAllTimersAsync();
+
+            expect(await pending).toMatchObject({
+                exit_code: 125,
+                stderr: 'ssh: handshake failed',
+            });
+            expect(executions()).toHaveLength(1);
+        } finally {
+            vi.useRealTimers();
+        }
+    });
 });
 
 // ---------------------------------------------------------------------------
