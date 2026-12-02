@@ -66,6 +66,8 @@ rewritten - `zen check` reports it (`memory.uninstructed`, `rules.stale`) and
 `zen check --fix` writes it back. The built-in skills under `agents/skills/` likewise:
 `skills.builtin-missing` and `skills.builtin-stale` are fixed by `zen check --fix`, which keeps a
 skill file the project changed (`skills.builtin-edited`).
+`zen upgrade --check` lists all of those rewrites without making them; `zen upgrade` makes them
+after a backup under `.tmp/zen-upgrade/<id>/`, and `zen upgrade --undo <id>` reverts it.
 
 The project's own files are never overwritten - `--force` is what allows
 writing into an occupied directory, and the files already there stay. The

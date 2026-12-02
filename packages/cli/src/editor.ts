@@ -1,9 +1,10 @@
 // packages/cli/src/editor.ts
 //
 // The editor brief a project carries: the `.github/` tree (instructions and skills) and the `.vscode/` settings.
-// Main: `editorFiles(dir)`, which rewrites them from `templates/editor` and retires prompt files `zen` used to ship.
-// Used by: `scaffold.ts` (`zen init`), `commands/open.ts` (`zen open`), and through `lib.ts` by `@zenera/meta`,
-// which refreshes them before `zen meta run` and before a fine-tuning loop.
+// Main: `editorFiles(dir, { dryRun })`, which rewrites them from `templates/editor` and retires prompt files `zen`
+// used to ship (or, dry, lists what it would change).
+// Used by: `scaffold.ts` (`zen init`), `commands/open.ts` (`zen open`), `upgrade.ts` (`zen upgrade`), and
+// through `lib.ts` by `@zenera/meta`, which refreshes them before `zen meta run` and before a fine-tuning loop.
 
 import { existsSync, readdirSync, rmdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
@@ -47,8 +48,11 @@ import { copyTree, TEMPLATES } from './scaffold.ts';
  * current answer is the only one worth having and a stale one is worse than
  * none. Returns the relative paths that actually changed.
  */
-export function editorFiles(dir: string): string[] {
-    return [...copyTree(join(TEMPLATES, 'editor'), dir, '', {}), ...retirePrompts(dir)];
+export function editorFiles(dir: string, opts: { dryRun?: boolean } = {}): string[] {
+    return [
+        ...copyTree(join(TEMPLATES, 'editor'), dir, '', { dryRun: opts.dryRun }),
+        ...retirePrompts(dir, opts.dryRun),
+    ];
 }
 
 // Every `.github/prompts/*.prompt.md` `zen` has ever shipped. Copilot dropped
@@ -73,7 +77,7 @@ const RETIRED_PROMPTS = [
     'update-spec-from-feedback',
 ];
 
-function retirePrompts(dir: string): string[] {
+function retirePrompts(dir: string, dryRun = false): string[] {
     const folder = join(dir, '.github', 'prompts');
     if (!existsSync(folder)) {
         return [];
@@ -82,11 +86,11 @@ function retirePrompts(dir: string): string[] {
     for (const name of RETIRED_PROMPTS) {
         const file = join(folder, `${name}.prompt.md`);
         if (existsSync(file)) {
-            rmSync(file);
+            if (!dryRun) rmSync(file);
             removed.push(join('.github', 'prompts', `${name}.prompt.md`));
         }
     }
-    if (readdirSync(folder).length === 0) {
+    if (!dryRun && readdirSync(folder).length === 0) {
         rmdirSync(folder);
     }
     return removed;

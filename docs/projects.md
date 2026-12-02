@@ -71,6 +71,14 @@ upgrade `zen check` reports the ones missing (`skills.builtin-missing`) or from 
 a project from before the record, a differing file is copied to `.tmp/zen-check/skills/<time>/`
 before it is replaced.
 
+`zen upgrade` does the same rewrites as `zen check --fix` with a way back. `zen upgrade --check`
+lists what it would change (`--json` for a program: this `zen`'s version, the one the project was set
+up with, and the files), changing nothing. `zen upgrade` first copies every file it is about to
+change to `.tmp/zen-upgrade/<id>/`, then rewrites them and builds the sandbox image so the next run
+does not wait for it (`--no-sandbox` skips the build). `zen upgrade --undo <id>` (or `--undo latest`)
+puts the old bytes back and deletes the files the upgrade added; the sandbox image is rebuilt by the
+next run.
+
 The config file is found by looking for these names, in order:
 
 1. `agents.yaml`

@@ -211,6 +211,8 @@ export interface CopyOptions {
     flags?: Flags;
     /** leave a file that is already there alone rather than replacing it */
     keep?: boolean;
+    /** write nothing: only list the files that would change */
+    dryRun?: boolean;
 }
 
 /**
@@ -239,13 +241,18 @@ function target(name: string): string {
     return DOTFILES[name] ?? name;
 }
 
+/** Whether `path` already holds exactly `body`. */
+function sameBytes(path: string, body: string | Buffer): boolean {
+    const bytes = typeof body === 'string' ? Buffer.from(body) : body;
+    return existsSync(path) && readFileSync(path).equals(bytes);
+}
+
 /** Writes `body` to `path` unless those are already its bytes; true if it wrote. */
 function writeIfChanged(path: string, body: string | Buffer): boolean {
-    const bytes = typeof body === 'string' ? Buffer.from(body) : body;
-    if (existsSync(path) && readFileSync(path).equals(bytes)) {
+    if (sameBytes(path, body)) {
         return false;
     }
-    writeFileSync(path, bytes);
+    writeFileSync(path, typeof body === 'string' ? Buffer.from(body) : body);
     return true;
 }
 
@@ -257,7 +264,9 @@ function writeIfChanged(path: string, body: string | Buffer): boolean {
  */
 export function copyTree(from: string, dir: string, rel: string, opts: CopyOptions): string[] {
     const written: string[] = [];
-    mkdirSync(join(dir, rel), { recursive: true });
+    if (!opts.dryRun) {
+        mkdirSync(join(dir, rel), { recursive: true });
+    }
     const entries = readdirSync(from, { withFileTypes: true });
     entries.sort((a, b) => a.name.localeCompare(b.name));
     for (const entry of entries) {
@@ -273,6 +282,12 @@ export function copyTree(from: string, dir: string, rel: string, opts: CopyOptio
         const body = entry.name.endsWith(TEMPLATE)
             ? render(readFileSync(source, 'utf8'), opts.vars ?? {}, opts.flags)
             : readFileSync(source);
+        if (opts.dryRun) {
+            if (!sameBytes(join(dir, child), body)) {
+                written.push(child);
+            }
+            continue;
+        }
         const changed = writeIfChanged(join(dir, child), body);
         // The bytes are copied, not the file, so a script arrives unrunnable.
         if (child.endsWith('.sh') || child.endsWith('.mjs')) {

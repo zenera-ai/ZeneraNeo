@@ -203,7 +203,7 @@ export const check: Command = {
  * a page of empty sections about a directory that does not exist buries the one
  * line that matters: there is nothing by that name.
  */
-async function locate(cwd: string, arg: string): Promise<string> {
+export async function locate(cwd: string, arg: string): Promise<string> {
     const at = resolve(cwd, arg);
     if (existsSync(at) && statSync(at).isDirectory()) {
         return at;

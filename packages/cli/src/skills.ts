@@ -13,8 +13,8 @@
 // project no longer has was deleted on purpose and is not added back.
 //
 // Main: `skillsStatus` (what `zen check` reports), `refreshSkills` (what `--fix` does),
-// `recordSkills` (after a scaffold), `SKILLS_MANIFEST`.
-// Used by: `commands/check.ts` (`--fix`), `scaffold.ts` (`scaffold`), `validate.ts`.
+// `recordSkills` (after a scaffold), `pendingSkills` and `skillsVersion` (`zen upgrade --check`), `SKILLS_MANIFEST`.
+// Used by: `commands/check.ts` (`--fix`), `scaffold.ts` (`scaffold`), `validate.ts`, `upgrade.ts`.
 
 import { createHash } from 'node:crypto';
 import {
@@ -174,6 +174,21 @@ export function skillsStatus(dir: string): SkillsStatus | null {
         outdated: [...p.outdated].filter((s) => !p.missing.includes(s)),
         edited: p.actions.filter((a) => a.kind === 'edited').map((a) => a.rel),
     };
+}
+
+/** The files `refreshSkills` would write or delete, project-relative with forward slashes. */
+export function pendingSkills(dir: string): string[] {
+    const p = plan(dir);
+    if (!p) return [];
+    return p.actions.filter((a) => a.kind === 'write' || a.kind === 'delete').map((a) => a.rel);
+}
+
+/**
+ * The `zen` version that last wrote the built-in skills (`zen init`, `check --fix`, `upgrade`): the
+ * closest record of which `zen` the project was set up with. Null without a readable record.
+ */
+export function skillsVersion(dir: string): string | null {
+    return readManifest(dir)?.version || null;
 }
 
 export interface Refreshed {

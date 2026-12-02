@@ -202,17 +202,17 @@ and does not execute their scripts or setup files.
 
 ## Commands at a glance
 
-| Need                  | Commands                                                    |
-| --------------------- | ----------------------------------------------------------- |
-| Create and find work  | `zen init`, `zen open`, `zen list`                          |
-| Build and validate    | `zen meta`, `zen check`, `zen sandbox`                      |
-| Run and review        | `zen run`, `zen inspect`, `zen view`                        |
-| Check an html page    | `zen page check`, `zen page open`, `zen page install`       |
-| Configure providers   | `zen key`, `zen models`                                     |
-| Work with memory      | `zen memory`                                                |
-| Serve chats over HTTP | `zen server start`, `zen server check`, `zen server status` |
-| Server authentication | `zen server keygen`, `zen server token`                     |
-| Share and maintain    | `zen export`, `zen import`, `zen cache`, `zen completion`   |
+| Need                  | Commands                                                                 |
+| --------------------- | ------------------------------------------------------------------------ |
+| Create and find work  | `zen init`, `zen open`, `zen list`                                       |
+| Build and validate    | `zen meta`, `zen check`, `zen sandbox`                                   |
+| Run and review        | `zen run`, `zen inspect`, `zen view`                                     |
+| Check an html page    | `zen page check`, `zen page open`, `zen page install`                    |
+| Configure providers   | `zen key`, `zen models`                                                  |
+| Work with memory      | `zen memory`                                                             |
+| Serve chats over HTTP | `zen server start`, `zen server check`, `zen server status`              |
+| Server authentication | `zen server keygen`, `zen server token`                                  |
+| Share and maintain    | `zen export`, `zen import`, `zen upgrade`, `zen cache`, `zen completion` |
 
 Run `zen --help` or `zen <command> --help` for details and options.
 

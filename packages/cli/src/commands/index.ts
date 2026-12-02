@@ -22,14 +22,16 @@ import { page } from './page.ts';
 import { run } from './run.ts';
 import { sandbox } from './sandbox.ts';
 import { server } from './server.ts';
+import { upgrade } from './upgrade.ts';
 import { version } from './version.ts';
 import { view } from './view.ts';
 
 /**
  * Insertion order is the order help prints in, and it is deliberate: the ones
  * a new user needs first, then the credentials-and-models pair, then the two
- * reports on a project, then the pair that moves a project between machines,
- * then the ones that are only ever run on purpose.
+ * reports on a project (with `upgrade`, which acts on what `check` finds), then
+ * the pair that moves a project between machines, then the ones that are only
+ * ever run on purpose.
  *
  * `export` and `import` are reserved words, so the two commands are declared
  * under names a module can export and given their real ones here.
@@ -42,6 +44,7 @@ export const COMMANDS: Record<string, Command> = {
     key,
     models,
     check,
+    upgrade,
     inspect,
     view,
     page,

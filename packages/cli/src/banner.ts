@@ -101,6 +101,7 @@ const tone = (face: number, shade: number): Tone => ({
 /** One per sub-brand, so two of them are told apart before the word is read. */
 const ACCENTS = {
     orange: tone(208, 130),
+    coral: tone(209, 166),
     amber: tone(214, 172),
     gold: tone(220, 178),
     lime: tone(154, 106),

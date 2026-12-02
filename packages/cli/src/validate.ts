@@ -2000,30 +2000,16 @@ function checkPin(path: string, rel: string, add: Add): void {
  * `sandbox.pin.absent`. Only the version after each name is touched, and only
  * on lines `checkPin` reads, so whatever else the file holds is left alone.
  *
- * Returns the project-relative path when the file was rewritten, and nothing
- * when there is no Dockerfile, it resolves outside the project, or it already
+ * Returns the project-relative path when the file was rewritten (with `dryRun`, would be),
+ * and nothing when there is no Dockerfile, it resolves outside the project, or it already
  * pins this version — a project that does not load is the report's to explain.
  */
-export function repinDockerfile(root: string): string[] {
-    let rel: string | undefined;
-    try {
-        const ref = readProjectConfig(root).config.sandbox?.build?.dockerfile;
-        rel = ref === undefined ? undefined : normalise(root, ref);
-    } catch {
+export function repinDockerfile(root: string, opts: { dryRun?: boolean } = {}): string[] {
+    const found = readDockerfile(root);
+    if (!found) {
         return [];
     }
-    if (rel === undefined) {
-        return [];
-    }
-
-    const path = join(root, rel);
-    let text: string;
-    try {
-        text = readFileSync(path, 'utf8');
-    } catch {
-        return [];
-    }
-
+    const { rel, text } = found;
     const mine = ownVersion();
     const next = text
         .split('\n')
@@ -2038,8 +2024,59 @@ export function repinDockerfile(root: string): string[] {
     if (next === text) {
         return [];
     }
-    writeFileSync(path, next);
+    if (!opts.dryRun) {
+        writeFileSync(join(root, rel), next);
+    }
     return [rel.split(sep).join('/')];
+}
+
+/**
+ * The versions the project's Dockerfile pins zen at: the zenera sandbox base's tag and every
+ * `@zenera/*` install, in the order they appear, each once. Empty without a readable Dockerfile
+ * inside the project or when nothing in it is pinned.
+ */
+export function dockerfilePins(root: string): { dockerfile: string | null; versions: string[] } {
+    const found = readDockerfile(root);
+    if (!found) {
+        return { dockerfile: null, versions: [] };
+    }
+    const versions = new Set<string>();
+    for (const line of found.text.split('\n')) {
+        if (/^\s*#/.test(line)) {
+            continue;
+        }
+        const base = ZENERA_BASE.exec(line);
+        if (base?.[2] !== undefined) {
+            versions.add(base[2]);
+        }
+        for (const match of line.matchAll(ZENERA_INSTALL)) {
+            if (match[2] !== undefined) {
+                versions.add(match[2]);
+            }
+        }
+    }
+    return { dockerfile: found.rel.split(sep).join('/'), versions: [...versions] };
+}
+
+/** The project's sandbox Dockerfile, when agents.yaml names one inside the project and it reads. */
+function readDockerfile(root: string): { rel: string; text: string } | null {
+    let rel: string | undefined;
+    try {
+        const ref = readProjectConfig(root).config.sandbox?.build?.dockerfile;
+        rel = ref === undefined ? undefined : normalise(root, ref);
+    } catch {
+        // A project that does not load is the report's to explain, not the pin's.
+        return null;
+    }
+    if (rel === undefined) {
+        return null;
+    }
+    try {
+        return { rel, text: readFileSync(join(root, rel), 'utf8') };
+    } catch {
+        // Missing or unreadable: `sandbox.dockerfile.missing` says so.
+        return null;
+    }
 }
 
 /** Written by the smoke test and read back, to prove the mount is real. */

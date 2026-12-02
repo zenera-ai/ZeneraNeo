@@ -34,7 +34,7 @@ const GLOBAL_FLAGS: Candidate[] = [
 ];
 
 /** Commands whose first bare word is a project, not a subcommand. */
-const TAKES_PROJECT = new Set(['run', 'open', 'check', 'export']);
+const TAKES_PROJECT = new Set(['run', 'open', 'check', 'upgrade', 'export']);
 
 /** `zen key <ls|add|rm>` → `ls`, `add`, `rm`; a usage line is the only list there is. */
 function subcommands(usage: string): string[] {
