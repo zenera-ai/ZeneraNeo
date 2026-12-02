@@ -42,6 +42,38 @@ Two rules the tooling exists to enforce:
   workspace and leaves every dependent pointing at the old version. That is the whole
   reason [scripts/release.mjs](scripts/release.mjs) exists.
 
+## The path from `npm run release` to a published package
+
+```mermaid
+flowchart TD
+    A["npm run release -- patch<br/>(scripts/release.mjs)"] --> B{"Tree clean, packages in<br/>lockstep, tag not taken?"}
+    B -- no --> X1["Stops with a message.<br/>Nothing is written."]
+    B -- yes --> C["Write the new version into every package.json<br/>and every internal @zenera/* range"]
+    C --> D["npm install --package-lock-only"]
+    D --> E["Commit 'release: vX.Y.Z' and tag vX.Y.Z"]
+    E --> F["git push --follow-tags<br/>(make patch pushes only the new tag)"]
+    F --> G["Release workflow starts on the v*.*.* tag"]
+    G --> H{"verify: the tag matches every<br/>version and internal range?"}
+    H -- no --> X2["Fails here. Nothing is published."]
+    H -- yes --> I["format:check, typecheck, offline tests,<br/>npm pack --dry-run"]
+    I --> J{"All green?"}
+    J -- no --> X2
+    J -- yes --> K["Each package in dependency order:<br/>already on npm? skip it, else npm publish"]
+    K --> L["gh release create, with generated notes"]
+    L --> M["images job: wait until npm serves the version,<br/>then build and push the two images"]
+```
+
+Three ways it can go wrong, and what you see:
+
+| What goes wrong                                                                                                     | What you see                                                                                                                                                               | State afterwards                                                                                                                     |
+| ------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| The tag does not match the tree (for example a tag pushed by hand)                                                  | The step "The tag must match the versions in the tree" fails with `release: tag v1.2.4 does not match @zenera/sandbox@1.3.50`                                              | Nothing is published. Fix the tag or the tree and run the workflow again.                                                            |
+| A publish fails part of the way (for example a package npm has not yet seen: `ENEEDAUTH`)                           | The "Publish to npm" step goes red at one package. The packages before it logged `npm publish`, the ones after it never ran. The GitHub release and the images do not run. | Some packages are live, some are not. Re-run with the same tag: the live ones are skipped.                                           |
+| `release.mjs` stops after it has written the versions (for example `npm install --package-lock-only` fails offline) | The npm error. `git status` lists every `package.json` as modified, and there is no commit and no tag.                                                                     | The next `npm run release` says `the working tree is dirty`. Undo with `git checkout -- packages/*/package.json`, then run it again. |
+
+I ran the first and third of these locally against a copy of the repository.
+The second is read from `release.yml` and the "Fixing a bad release" section below.
+
 ## Cutting a release
 
 ```bash
