@@ -3,8 +3,9 @@
 #
 # It starts from zen's sandbox base: Python (`python` and `python3` are the
 # same interpreter - zen checks that after every build), Node, the packages zen's
-# tools need, `requests`, `jsonschema`, `pyyaml`, `python-dateutil` and
-# `beautifulsoup4` (Python), `axios` (Node), the command-line tools curl, jq,
+# tools need, `requests`, `jsonschema`, `pyyaml`, `python-dateutil`,
+# `beautifulsoup4`, `numpy`, `pandas`, `scipy`, `matplotlib`, `pillow` and `lxml`
+# (Python), `axios` (Node), the command-line tools curl, jq,
 # ripgrep and unzip, a headless Chromium for `zen page` (the html-page skill's
 # browser check), and this `zen` itself (the tag is its version - `zen check
 # --fix` moves it after an upgrade).
@@ -43,8 +44,6 @@ RUN pip install --no-cache-dir \
 #     && apt-get install -y --no-install-recommends imagemagick ffmpeg \
 #     && rm -rf /var/lib/apt/lists/*
 #
-# More Python libraries for analysis, charts and PDFs:
+# More Python libraries for PDFs:
 # RUN pip install --no-cache-dir \
-#     numpy \
-#     matplotlib \
 #     pypdf

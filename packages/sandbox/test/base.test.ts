@@ -129,6 +129,17 @@ describe('sandbox base', () => {
         expect(dockerfile).toContain(
             'python -c "import bs4, dateutil, jsonschema, requests, yaml"',
         );
+        // The data stack agents installed on every turn, cached with the slow layers.
+        for (const lib of ['numpy', 'pandas', 'scipy', 'matplotlib', 'pillow', 'lxml']) {
+            expect(dockerfile.indexOf(`"${lib}>=`)).toBeGreaterThan(-1);
+            expect(dockerfile.indexOf(`"${lib}>=`)).toBeLessThan(arg);
+        }
+        expect(dockerfile).toContain(
+            'python -c "import numpy, pandas, scipy, matplotlib, PIL, lxml"',
+        );
+        // Download caches stay out of the session's HOME, which is kept with the chat.
+        expect(dockerfile).toContain('ENV npm_config_cache=/tmp/.npm PIP_NO_CACHE_DIR=1');
+        expect(dockerfile).toMatch(/"@zenera\/rag@\$ZEN_VERSION" \\\n {4}&& rm -rf \/tmp\/\.npm/);
         expect(dockerfile.indexOf('npm install -g "axios@')).toBeLessThan(arg);
         // The html-page skill's build, require()-able through NODE_PATH.
         for (const lib of [

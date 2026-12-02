@@ -137,11 +137,27 @@ RUN pip install --no-cache-dir \\
     && npm install -g "axios@^1"
 ENV NODE_PATH=/usr/local/lib/node_modules
 
+# The data stack agents install most (analysis, charts, images, HTML/XML). Installed at run time
+# it lands in the container's own filesystem, which is thrown away, so every turn fetched it again.
+RUN pip install --no-cache-dir \\
+        "numpy>=2,<3" \\
+        "pandas>=3.1,<4" \\
+        "scipy>=1.14,<2" \\
+        "matplotlib>=3.9,<4" \\
+        "pillow>=11,<14" \\
+        "lxml>=5,<7" \\
+    && python -c "import numpy, pandas, scipy, matplotlib, PIL, lxml"
+
+# Package caches go to /tmp, never HOME: a session's sandbox HOME is kept with the chat, and a
+# download cache there (hundreds of MB after one npm install) counts against the user's storage.
+ENV npm_config_cache=/tmp/.npm PIP_NO_CACHE_DIR=1
+
 # The zen of this release, so the tools in the container are the ones the session
 # outside it was built by. Declared here: an ARG invalidates the cache of every RUN after it.
 ARG ZEN_VERSION
 RUN test -n "$ZEN_VERSION" \\
-    && npm install -g "@zenera/cli@$ZEN_VERSION" "@zenera/rag@$ZEN_VERSION"
+    && npm install -g "@zenera/cli@$ZEN_VERSION" "@zenera/rag@$ZEN_VERSION" \\
+    && rm -rf /tmp/.npm
 
 LABEL zenera.sandbox-base=1 zenera.version=$ZEN_VERSION \\
       org.opencontainers.image.source=https://github.com/zenera-ai/ZeneraNeo
