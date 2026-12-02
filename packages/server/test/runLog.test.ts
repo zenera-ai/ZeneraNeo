@@ -41,6 +41,39 @@ test('compact merges each stream into its first delta, in place', () => {
     assert.equal(out.length, 5);
 });
 
+test('compact leaves out what a broken model stream streamed, and the discard itself', () => {
+    const out = compact([
+        started,
+        { type: EventType.TEXT_MESSAGE_START, messageId: 'm1', role: 'assistant' },
+        text('Hal'),
+        { type: EventType.TEXT_MESSAGE_END, messageId: 'm1' },
+        { type: EventType.TOOL_CALL_START, toolCallId: 'c1', toolCallName: 'ls' },
+        { type: EventType.TOOL_CALL_END, toolCallId: 'c1' },
+        {
+            type: EventType.CUSTOM,
+            name: 'zenera.discard',
+            value: { messageIds: ['m1'], toolCallIds: ['c1'] },
+        },
+        { type: EventType.CUSTOM, name: 'zenera.retry', value: { attempt: 1, retryAt: 'x' } },
+        { type: EventType.TEXT_MESSAGE_START, messageId: 'm2', role: 'assistant' },
+        text('Hello', 'm2'),
+        { type: EventType.TEXT_MESSAGE_END, messageId: 'm2' },
+        finished,
+    ]);
+    assert.deepEqual(deltas(out), ['Hello']);
+    assert.deepEqual(
+        out.map((e) => (e.type === EventType.CUSTOM ? e.name : e.type)),
+        [
+            EventType.RUN_STARTED,
+            'zenera.retry',
+            EventType.TEXT_MESSAGE_START,
+            EventType.TEXT_MESSAGE_CONTENT,
+            EventType.TEXT_MESSAGE_END,
+            EventType.RUN_FINISHED,
+        ],
+    );
+});
+
 test('a follower gets the run so far, then live events, then the end', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'runlog-'));
     const log = RunLog.open(dir, 'r1', 1 << 20);

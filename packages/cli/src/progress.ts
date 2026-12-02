@@ -184,6 +184,11 @@ export class BatchProgress {
                 case 'model_retry':
                     item.stage = `model failing, retry ${event.attempt + 1} at ${event.retryAt.slice(11, 19)}Z`;
                     break;
+                case 'model_output_discarded':
+                    // The stream broke mid-answer: what it said is not the answer.
+                    item.thinking = undefined;
+                    item.text = undefined;
+                    break;
                 default:
                     break;
             }

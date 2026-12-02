@@ -1,7 +1,8 @@
 // Tests for the runner making a failing model call again (runner.ts `modelRetry`, kernel.ts
 // applyStall/clearStall): a transient failure (5xx, 429, a dropped connection) is retried with a
-// `model_retry` event before each wait and `model_retry_recovered` once it answers; a refusal (4xx),
-// a stream that already started, and a run with retries off fail at once as before; Stop ends the
+// `model_retry` event before each wait and `model_retry_recovered` once it answers; a refusal (4xx)
+// and a run with retries off fail at once as before; a stream that broke mid-answer is dropped
+// (`model_output_discarded`) and made again under the same window, then stalls; Stop ends the
 // wait; a call that keeps failing past the window stops the run `failed` with `state.stalled`, kept
 // before the call, so resume makes it again and a new message is answered from there.
 import { describe, expect, it } from 'vitest';
@@ -111,7 +112,7 @@ describe('making a failing model call again', () => {
         expect(dropped.world.calls).toBe(2);
     });
 
-    it('fails at once on a refusal, a started stream, or with retries off', async () => {
+    it('fails at once on a refusal, also mid-stream, or with retries off', async () => {
         const refused = setup({
             failures: 1,
             fail: () => Object.assign(new Error('400 bad request'), { status: 400 }),
@@ -119,13 +120,70 @@ describe('making a failing model call again', () => {
         await expect(refused.runner.run('main', 'hi')).rejects.toThrow(/400/);
         expect(refused.world.calls).toBe(1);
 
-        const streaming = setup({ failures: 1, streamFirst: true });
-        await expect(streaming.runner.run('main', 'hi')).rejects.toThrow(/502/);
-        expect(streaming.world.calls).toBe(1);
-
         const off = setup({ failures: 1, retry: { windowMs: 0 } });
         await expect(off.runner.run('main', 'hi')).rejects.toThrow(/502/);
         expect(off.world.calls).toBe(1);
+
+        const streamedRefusal = setup({
+            failures: 1,
+            streamFirst: true,
+            fail: () => Object.assign(new Error('400 content filtered'), { status: 400 }),
+        });
+        const events: AgentEvent[] = [];
+        await expect(
+            (async () => {
+                for await (const e of streamedRefusal.runner.run('main', 'hi')) events.push(e);
+            })(),
+        ).rejects.toThrow(/400/);
+        expect(streamedRefusal.world.calls).toBe(1);
+        expect(events.some((e) => e.type === 'model_output_discarded')).toBe(false);
+    });
+
+    it('a stream that broke mid-answer is dropped and the call made again', async () => {
+        const { runner, world } = setup({ failures: 2, streamFirst: true });
+        const stream = runner.run('main', 'hello');
+        const events = await collect(stream);
+        const res = await stream.final();
+
+        expect(res.stopReason).toBe('final');
+        expect(res.output).toBe('you said: hello');
+        expect(world.calls).toBe(3);
+        const told = events
+            .filter((e) => ['text_delta', 'model_output_discarded', 'model_retry'].includes(e.type))
+            .map((e) => e.type);
+        expect(told).toEqual([
+            'text_delta',
+            'model_output_discarded',
+            'model_retry',
+            'text_delta',
+            'model_output_discarded',
+            'model_retry',
+            'text_delta',
+        ]);
+        expect(events.find((e) => e.type === 'model_output_discarded')).toMatchObject({
+            error: expect.stringMatching(/502/),
+            model: 'scripted',
+        });
+        expect(events.find((e) => e.type === 'model_retry')).toMatchObject({ restart: true });
+        expect(res.state.trajectory.filter((n) => n.type === 'llm_call')).toHaveLength(1);
+    });
+
+    it('past the window a broken stream is dropped and the run stalls', async () => {
+        const { runner, world } = setup({
+            failures: Infinity,
+            streamFirst: true,
+            retry: { windowMs: 30, initialMs: 5, maxMs: 5 },
+        });
+        const stream = runner.run('main', 'hello');
+        const events = await collect(stream);
+        const res = await stream.final();
+
+        expect(world.calls).toBeGreaterThan(1);
+        expect(events.filter((e) => e.type === 'model_output_discarded')).toHaveLength(world.calls);
+        expect(events.filter((e) => e.type === 'model_retry')).toHaveLength(world.calls - 1);
+        expect(res.stopReason).toBe('failed');
+        expect(res.state.stalled).toMatchObject({ callId: 'llm:0', attempts: world.calls });
+        expect(res.state.trajectory.some((n) => n.type === 'llm_call')).toBe(false);
     });
 
     it('waits as long as Retry-After asks', async () => {

@@ -739,6 +739,21 @@ function App({ engine, options, theme }: Props): React.ReactElement {
                 }
                 return;
             }
+            if (event.type === 'model_output_discarded') {
+                // The stream broke mid-answer and the call is made again (or the
+                // run stalls): what it streamed is not the answer.
+                const owner = event.branch ? branches.current.get(event.branch.name) : undefined;
+                if (owner) {
+                    owner.thinking = '';
+                    owner.said = '';
+                } else if (!event.branch) {
+                    mind.current = '';
+                    setThinking('');
+                    said.current = '';
+                    setLive('');
+                }
+                return;
+            }
             if (!isCheckpoint(event)) {
                 // Only the trunk's answer is drawn. A fork has several running
                 // at once, and appending them all to one string is not a

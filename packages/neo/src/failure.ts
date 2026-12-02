@@ -34,7 +34,9 @@ import { classify, isAbort, statusOf } from './embeddings/rate-limit.ts';
 // while the answer is arriving is retried by nobody. `reading()` retries that
 // itself, but only while the stream has emitted nothing: once a delta has been
 // handed to the caller it is on screen, and a second stream would repeat it.
-// That is why a failure names the chunks it had already delivered.
+// The runner can still make the whole call again (it tells its consumers to
+// drop what was streamed first — `model_output_discarded`), which is why a
+// failure names the chunks it had already delivered.
 // ---------------------------------------------------------------------------
 
 /** What was being asked of a provider, in the runtime's own words. */
@@ -83,8 +85,8 @@ export interface Attempted {
     elapsedMs: number;
     /**
      * Chunks delivered before the stream broke. Any at all means the answer had
-     * already started, and a stream that has emitted cannot be replayed: the
-     * deltas are on screen.
+     * already started, and a stream that has emitted cannot be reopened here:
+     * the deltas are on screen, and only the runner can take them back.
      */
     chunks?: number;
 }
@@ -153,10 +155,10 @@ function trailer(tried: Attempted): string {
         said.push(`${(tried.elapsedMs / 1000).toFixed(1)}s`);
     }
     if (tried.chunks) {
-        // Says why it was not retried, which is the first thing asked of a
-        // connection that dropped.
+        // Says why the stream was not reopened, which is the first thing asked
+        // of a connection that dropped.
         const many = tried.chunks === 1 ? '' : 's';
-        said.push(`${tried.chunks} chunk${many} in, too late to retry`);
+        said.push(`${tried.chunks} chunk${many} in`);
     }
     return said.length ? ` [after ${said.join(', ')}]` : '';
 }
@@ -215,18 +217,21 @@ export async function* reading<T>(
             }
             return;
         } catch (err) {
+            const wrapped = failed(site, err, {
+                attempts: attempt,
+                elapsedMs: Date.now() - started,
+                chunks,
+            });
+            // Classified as wrapped: inside a stream the status is often only
+            // the vendor's symbol, which the wrapper turns into one.
             const again =
                 reopen &&
                 chunks === 0 &&
                 attempt <= REOPEN &&
                 !isAbort(err) &&
-                classify(err) !== 'fatal';
+                classify(wrapped) !== 'fatal';
             if (!again) {
-                throw failed(site, err, {
-                    attempts: attempt,
-                    elapsedMs: Date.now() - started,
-                    chunks,
-                });
+                throw wrapped;
             }
             await sleep(REOPEN_BACKOFF_MS * attempt);
             stream = await reopen();
@@ -365,6 +370,9 @@ const STATUS = new Map<string, number>([
     ['resource_exhausted', 429],
     ['api_error', 500],
     ['internal', 500],
+    // Bifrost's word for an upstream connection that failed or ended
+    // mid-stream; inside a stream it arrives with no status of its own.
+    ['provider_connection_failed', 502],
     ['unavailable', 503],
     ['overloaded_error', 529],
 ]);

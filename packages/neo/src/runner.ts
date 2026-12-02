@@ -485,18 +485,31 @@ export class AgentRunner<TCtx = unknown> {
                         try {
                             res = await call;
                         } catch (err) {
-                            // Nothing of the answer is on screen yet, and the
-                            // provider may be back soon: the same call again,
-                            // after telling whoever watches.
-                            const retryable =
-                                !streamed && !signal?.aborted && classify(err) !== 'fatal';
-                            const delay = retryable
+                            // The provider may be back soon: the same call
+                            // again, after telling whoever watches. A stream
+                            // that broke mid-answer is made again from the
+                            // start, under the same policy: nothing of it
+                            // reached the state (no tool ran, nothing was
+                            // recorded), so only the screen has to forget it.
+                            // Each restart bills the tokens again; the window
+                            // bounds how many there are.
+                            const transient = !signal?.aborted && classify(err) !== 'fatal';
+                            const delay = transient
                                 ? nextRetryDelay(this.#retry, attempt, err)
                                 : undefined;
-                            if (
+                            const again =
                                 delay !== undefined &&
-                                Date.now() - firstTry + delay <= this.#retry.windowMs
-                            ) {
+                                Date.now() - firstTry + delay <= this.#retry.windowMs;
+                            const stall =
+                                !again && transient && !branch && this.#retry.windowMs > 0;
+                            if (streamed && (again || stall)) {
+                                yield tag(state, branch, {
+                                    type: 'model_output_discarded',
+                                    error: errorText(err),
+                                    model: model.id,
+                                });
+                            }
+                            if (again) {
                                 yield tag(state, branch, {
                                     type: 'model_retry',
                                     attempt,
@@ -504,6 +517,7 @@ export class AgentRunner<TCtx = unknown> {
                                     status: statusOf(err),
                                     retryAt: new Date(Date.now() + delay).toISOString(),
                                     model: model.id,
+                                    ...(streamed ? { restart: true } : {}),
                                 });
                                 await pause(delay, signal);
                                 if (signal?.aborted) {
@@ -534,7 +548,7 @@ export class AgentRunner<TCtx = unknown> {
                             // Out of patience with a provider that may yet come
                             // back: the run stops at this call, kept, so `retry`
                             // makes it again rather than the message being lost.
-                            if (retryable && !branch && this.#retry.windowMs > 0) {
+                            if (stall) {
                                 state = Kernel.applyStall(state, {
                                     callId: modelCallId(state),
                                     model: model.id,

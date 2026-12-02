@@ -7,6 +7,8 @@
 //   errorCode       - a RUN_ERROR's code for a failure: out_of_credits, else error; a run that
 //                     stalled at a model call ends model_unavailable (retryable)
 //   RETRY_EVENT     - CUSTOM zenera.retry: a model call is made again ({ attempt, error, retryAt })
+//   DISCARD_EVENT   - CUSTOM zenera.discard: the messages and tool calls a broken model stream
+//                     opened are not the answer ({ messageIds, toolCallIds }); drop them
 import {
     EventType,
     type AGUIEvent,
@@ -36,6 +38,12 @@ export type Resolve = (payload: Payload) => Promise<string>;
 
 /** The CUSTOM event saying a model call is being made again (see `model_retry`). */
 export const RETRY_EVENT = 'zenera.retry';
+
+/**
+ * The CUSTOM event saying what a model call streamed is not the answer (see
+ * `model_output_discarded`): the stream broke and the call is made again, or the run stalled.
+ */
+export const DISCARD_EVENT = 'zenera.discard';
 
 /** RUN_ERROR's code for a run that stopped at a model call it may retry (POST runs { retry }). */
 export const MODEL_UNAVAILABLE = 'model_unavailable';
@@ -92,6 +100,8 @@ interface Lane {
     reasoning?: string;
     streamedText: boolean;
     tools: Map<string, { name: string }>;
+    /** what the model call in flight opened: text and reasoning message ids, tool call ids */
+    opened: { messageIds: string[]; toolCallIds: string[] };
 }
 
 export interface TranslatorOptions {
@@ -152,6 +162,7 @@ export class AguiTranslator {
                 this.#endText(lane, out);
                 if (!lane.reasoning) {
                     lane.reasoning = this.#newId();
+                    lane.opened.messageIds.push(lane.reasoning);
                     out.push(
                         { type: EventType.REASONING_START, messageId: lane.reasoning, ...sub },
                         {
@@ -194,6 +205,7 @@ export class AguiTranslator {
             case 'before_llm_call':
                 lane.streamedText = false;
                 lane.tools.clear();
+                lane.opened = { messageIds: [], toolCallIds: [] };
                 break;
             case 'after_llm_call': {
                 this.#endReasoning(lane, out);
@@ -287,6 +299,7 @@ export class AguiTranslator {
                         ...(ev.status !== undefined ? { status: ev.status } : {}),
                         retryAt: ev.retryAt,
                         model: ev.model,
+                        ...(ev.restart ? { restart: true } : {}),
                         ...sub,
                     },
                 });
@@ -298,6 +311,21 @@ export class AguiTranslator {
                     value: { recovered: true, attempts: ev.attempts, ...sub },
                 });
                 break;
+            // zenera.discard: the call's stream broke; what it opened is closed, then dropped.
+            case 'model_output_discarded': {
+                const opened = lane.opened;
+                this.#close(lane, out);
+                lane.streamedText = false;
+                lane.opened = { messageIds: [], toolCallIds: [] };
+                if (opened.messageIds.length || opened.toolCallIds.length) {
+                    out.push({
+                        type: EventType.CUSTOM,
+                        name: DISCARD_EVENT,
+                        value: { ...opened, ...sub },
+                    });
+                }
+                break;
+            }
             case 'run_finished':
                 // A branch's own end is reported by branch_finished on its parent.
                 if (!ev.branch) out.push(...this.#finish(ev.result));
@@ -353,23 +381,31 @@ export class AguiTranslator {
 
     #closeAll(): AGUIEvent[] {
         const out: AGUIEvent[] = [];
-        for (const lane of this.#lanes.values()) {
-            this.#endReasoning(lane, out);
-            this.#endText(lane, out);
-            const sub = lane.subagentRunId ? { subagentRunId: lane.subagentRunId } : {};
-            for (const callId of lane.tools.keys()) {
-                out.push({ type: EventType.TOOL_CALL_END, toolCallId: callId, ...sub });
-            }
-            lane.tools.clear();
-        }
+        for (const lane of this.#lanes.values()) this.#close(lane, out);
         return out;
+    }
+
+    /** Ends whatever a lane has open: its text, its reasoning, its tool calls. */
+    #close(lane: Lane, out: AGUIEvent[]): void {
+        this.#endReasoning(lane, out);
+        this.#endText(lane, out);
+        const sub = lane.subagentRunId ? { subagentRunId: lane.subagentRunId } : {};
+        for (const callId of lane.tools.keys()) {
+            out.push({ type: EventType.TOOL_CALL_END, toolCallId: callId, ...sub });
+        }
+        lane.tools.clear();
     }
 
     #lane(subagentRunId: string | undefined): Lane {
         const key = subagentRunId ?? '';
         let lane = this.#lanes.get(key);
         if (!lane) {
-            lane = { subagentRunId, streamedText: false, tools: new Map() };
+            lane = {
+                subagentRunId,
+                streamedText: false,
+                tools: new Map(),
+                opened: { messageIds: [], toolCallIds: [] },
+            };
             this.#lanes.set(key, lane);
         }
         return lane;
@@ -379,6 +415,7 @@ export class AguiTranslator {
         const sub = lane.subagentRunId ? { subagentRunId: lane.subagentRunId } : {};
         if (!lane.text) {
             lane.text = this.#newId();
+            lane.opened.messageIds.push(lane.text);
             out.push({
                 type: EventType.TEXT_MESSAGE_START,
                 messageId: lane.text,
@@ -414,6 +451,7 @@ export class AguiTranslator {
 
     #startTool(lane: Lane, callId: string, name: string, out: AGUIEvent[]): void {
         lane.tools.set(callId, { name });
+        lane.opened.toolCallIds.push(callId);
         out.push({
             type: EventType.TOOL_CALL_START,
             toolCallId: callId,

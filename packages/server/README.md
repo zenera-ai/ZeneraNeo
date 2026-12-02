@@ -252,6 +252,13 @@ sends a `CUSTOM` event `zenera.retry`, `{ attempt, error, status?, retryAt,
 model }`, and `{ recovered: true, attempts }` once the provider answered; a
 client shows it until the answer starts. Cancelling the run stops the wait.
 
+A stream that breaks after part of the answer went out is made again from the
+start, under the same policy and window. First the run sends a `CUSTOM`
+event `zenera.discard`, `{ messageIds, toolCallIds, subagentRunId? }`, naming the
+messages and tool calls that stream opened, which a client removes. The
+`zenera.retry` that follows has `restart: true`. Nothing of the broken stream
+reached the session state, and the run log leaves it out once compacted.
+
 If it is still failing then, the run ends with `RUN_ERROR` code
 `model_unavailable`, and nothing is lost: `POST /api/sessions/:tid/runs` with
 `{ "retry": true }` makes the same call again and goes on (409 `nothing_to_retry`

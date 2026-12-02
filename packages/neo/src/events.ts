@@ -69,7 +69,8 @@ export type CheckpointEvent = EventBase &
 /**
  * What the runner says while a provider keeps failing a model call it is
  * about to make again (see `RunnerOptions.modelRetry`). No state, so like a
- * delta it is safe to drop.
+ * delta it is safe to drop — except `model_output_discarded`, which a consumer
+ * that shows deltas must act on.
  */
 export type RetryNotice =
     | {
@@ -81,8 +82,17 @@ export type RetryNotice =
           /** when the next attempt goes, ISO */
           retryAt: string;
           model: string;
+          /** the call's stream broke mid-answer (its output was discarded); it starts over */
+          restart?: boolean;
       }
-    | { type: 'model_retry_recovered'; attempts: number };
+    | { type: 'model_retry_recovered'; attempts: number }
+    /**
+     * The stream of the current model call (since this run's or branch's last
+     * `before_llm_call`) broke after deltas went out, and they are not the
+     * answer: the call is made again (a `model_retry` follows) or the run
+     * stalls. Whoever drew those deltas drops them; none of it is in the state.
+     */
+    | { type: 'model_output_discarded'; error: string; model: string };
 
 export type RetryEvent = EventBase & RetryNotice;
 

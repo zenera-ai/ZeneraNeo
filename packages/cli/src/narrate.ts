@@ -49,6 +49,15 @@ export class Narrator {
             note(`${green('✓')} ${dim(`the model answered after ${event.attempts} attempts`)}`);
             return;
         }
+        // What was printed live of a broken stream stays in the scrollback; saying
+        // it is dropped is what keeps it from reading as part of the answer.
+        if (event.type === 'model_output_discarded') {
+            if (this.#live) {
+                this.#break();
+                note(`${yellow('↺')} ${dim('the stream broke; that answer is dropped')}`);
+            }
+            return;
+        }
         if (!isCheckpoint(event)) {
             this.#delta(event);
             return;

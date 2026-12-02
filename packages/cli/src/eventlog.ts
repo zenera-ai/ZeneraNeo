@@ -72,6 +72,10 @@ export function agentEventLog(path: string): (event: AgentEvent) => void {
                 said.set(key, (said.get(key) ?? '') + event.delta);
             } else if (event.type === 'thinking_delta') {
                 thought.set(key, (thought.get(key) ?? '') + event.delta);
+            } else if (event.type === 'model_output_discarded') {
+                // A broken stream's words are not what the agent said.
+                said.delete(key);
+                thought.delete(key);
             }
             return;
         }

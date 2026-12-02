@@ -2,6 +2,7 @@ import type { GenerateContentResponse, GoogleGenAI } from '@google/genai';
 import type OpenAI from 'openai';
 import { describe, expect, it } from 'vitest';
 import { OpenAIEmbedder } from '../src/embeddings/openai.ts';
+import { classify } from '../src/embeddings/rate-limit.ts';
 import { explain, failed, isOutOfCredits, ProviderError } from '../src/failure.ts';
 import { ModelRegistry } from '../src/models/factory.ts';
 
@@ -162,7 +163,7 @@ describe('a stream that drops', () => {
 
         expect(opens()).toBe(1);
         expect((err as Error).message).toContain('read ECONNRESET (ECONNRESET)');
-        expect((err as Error).message).toContain('[after 1 chunk in, too late to retry]');
+        expect((err as Error).message).toContain('[after 1 chunk in]');
     });
 
     it('gives up after two reopenings, and says how many it took', async () => {
@@ -172,6 +173,22 @@ describe('a stream that drops', () => {
         expect(opens()).toBe(3);
         expect((err as ProviderError).attempts).toBe(3);
         expect((err as Error).message).toContain('[after 3 attempts');
+    });
+
+    it('takes a gateway connection failure inside a stream as worth another try', () => {
+        // Bifrost's SSE error event, as the OpenAI SDK throws it: no status at all.
+        const sse = Object.assign(
+            new Error('provider closed the stream before sending a completion marker'),
+            { status: undefined, code: 'provider_connection_failed' },
+        );
+        const err = failed(
+            { doing: 'llm streaming', api: 'chat.completions.create', model: 'm' },
+            sse,
+            { attempts: 1, elapsedMs: 0, chunks: 70 },
+        ) as ProviderError;
+        expect(err.status).toBe(502);
+        expect(classify(err)).toBe('transient');
+        expect(err.message).toContain('[after 70 chunks in]');
     });
 });
 

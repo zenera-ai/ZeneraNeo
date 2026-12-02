@@ -275,3 +275,29 @@ test('clips long tool output', () => {
     assert.equal(clip('abcdef', 3), 'abc\n… 3 more characters');
     assert.equal(clip('abc', 3), 'abc');
 });
+
+test('a broken model stream closes what it opened, then discards it', async () => {
+    const out = await run([
+        ev({ type: 'before_llm_call', state: {} }),
+        ev({ type: 'thinking_delta', delta: 'hmm' }),
+        ev({ type: 'text_delta', delta: 'Hal' }),
+        ev({ type: 'tool_call_detected', callId: 'c1', name: 'ls' }),
+        ev({ type: 'model_output_discarded', error: '502 dropped', model: 'm' }),
+        ev({ type: 'model_retry', attempt: 1, error: '502 dropped', retryAt: 'x', model: 'm' }),
+        ev({ type: 'text_delta', delta: 'Hello' }),
+    ]);
+    const discard = out.findIndex(
+        (e) => e.type === EventType.CUSTOM && e.name === 'zenera.discard',
+    );
+    assert.deepEqual(types(out.slice(discard - 2, discard)), [
+        EventType.TEXT_MESSAGE_END,
+        EventType.TOOL_CALL_END,
+    ]);
+    assert.deepEqual((out[discard] as { value: unknown }).value, {
+        messageIds: ['id1', 'id2'],
+        toolCallIds: ['c1'],
+    });
+    // The answer that follows is a message of its own.
+    const restarted = out.slice(discard).find((e) => e.type === EventType.TEXT_MESSAGE_START);
+    assert.equal((restarted as { messageId: string }).messageId, 'id3');
+});

@@ -4,7 +4,8 @@
 //   RunLog          - a run being written: append (stamping each event's time), follow (all so
 //                     far, then live), end
 //   compact         - the deltas of each message merged into one event (the first one's time),
-//                     which is what a replay sends
+//                     and what a broken model stream streamed (zenera.discard) left out, which
+//                     is what a replay sends
 //   threadRunLogs   - a thread's run files, oldest first
 //   runLogName      - a run file's name read back: when its run started and its id
 //   parseRunLog     - a run file's text as compacted events, as far as it got
@@ -13,6 +14,7 @@ import { EventType, type AGUIEvent } from '@ag-ui/core';
 import { createWriteStream, mkdirSync, type WriteStream } from 'node:fs';
 import { readdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { DISCARD_EVENT } from './agui.ts';
 
 const FILE = /^(\d+)-([\w-]+)\.ndjson$/;
 
@@ -33,10 +35,14 @@ function deltaKey(e: AGUIEvent): string | undefined {
 }
 
 // Each stream's deltas only ever concatenate, so they can all sit at the first one's place.
+// A discarded message or tool call goes altogether, with the event that discarded it: a replay,
+// the search index and a chat title only ever see the answer the model finished.
 export function compact(events: AGUIEvent[]): AGUIEvent[] {
+    const dropped = discarded(events);
     const out: AGUIEvent[] = [];
     const at = new Map<string, number>();
     for (const e of events) {
+        if (dropped && isDropped(e, dropped)) continue;
         const key = deltaKey(e);
         if (key) {
             const i = at.get(key);
@@ -57,6 +63,30 @@ export function compact(events: AGUIEvent[]): AGUIEvent[] {
 
 export function isEnd(e: AGUIEvent | undefined): boolean {
     return e?.type === EventType.RUN_FINISHED || e?.type === EventType.RUN_ERROR;
+}
+
+/** The message and tool call ids zenera.discard events named; none: nothing was discarded. */
+function discarded(events: AGUIEvent[]): Set<string> | undefined {
+    let ids: Set<string> | undefined;
+    for (const e of events) {
+        if (e.type !== EventType.CUSTOM || e.name !== DISCARD_EVENT) continue;
+        const v = e.value as { messageIds?: unknown; toolCallIds?: unknown } | undefined;
+        ids ??= new Set();
+        for (const list of [v?.messageIds, v?.toolCallIds]) {
+            if (!Array.isArray(list)) continue;
+            for (const id of list) if (typeof id === 'string') ids.add(id);
+        }
+    }
+    return ids;
+}
+
+function isDropped(e: AGUIEvent, ids: Set<string>): boolean {
+    if (e.type === EventType.CUSTOM) return e.name === DISCARD_EVENT;
+    const ref = e as { messageId?: unknown; toolCallId?: unknown };
+    return (
+        (typeof ref.messageId === 'string' && ids.has(ref.messageId)) ||
+        (typeof ref.toolCallId === 'string' && ids.has(ref.toolCallId))
+    );
 }
 
 export interface Follower {
