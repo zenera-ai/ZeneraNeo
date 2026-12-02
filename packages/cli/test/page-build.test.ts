@@ -184,6 +184,35 @@ describe('html-page build', { timeout: 60_000 }, () => {
         expect(run.err).not.toContain('max-width: 900');
     });
 
+    it('rejects hard-coded colours unless the line says the user asked for them', () => {
+        const dir = page({
+            'app.tsx': [
+                `import './app.css';`,
+                `export default function App() {`,
+                `    const ok = { color: ['#123456'] }; // custom-colour`,
+                `    const bad = { color: ['#0f766e'], label: 'Issue #123', line: 'var(--line)' };`,
+                `    return <div style={{ background: 'linear-gradient(#111, #222)' }}>{String([ok, bad])}</div>;`,
+                `}`,
+            ].join('\n'),
+            'app.css': [
+                `.hero { background: #0f2a24; }`,
+                `.a { color: rgb(1, 2, 3); }`,
+                `.b { background: color-mix(in srgb, var(--accent) 15%, transparent); }`,
+                `.c { background: url("data:image/svg+xml,%3Csvg fill='%23fff'/%3E"); }`,
+                `.d { color: #abc; /* custom-colour */ }`,
+            ].join('\n'),
+        });
+        const run = build(dir);
+        expect(run.status).toBe(1);
+        for (const expected of ['app.tsx:4:', 'app.tsx:5:', 'app.css:1:', 'app.css:2:']) {
+            expect(run.err).toContain(expected);
+        }
+        expect(run.err).toContain("hard-coded colour in '#0f766e'");
+        expect(run.err).not.toMatch(/app\.tsx:3:/);
+        expect(run.err).not.toContain('Issue #123');
+        expect(run.err).not.toMatch(/app\.css:[345]:/);
+    });
+
     it('keeps a string that closes a script from closing the inlined one', () => {
         const dir = page({
             'app.tsx': `const s = '</script><script>alert(1)</script><!-- x';\nexport default function App() { return <p>{s}</p>; }\n`,

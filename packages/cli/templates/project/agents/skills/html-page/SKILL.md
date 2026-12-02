@@ -191,10 +191,20 @@ How, with the kit:
 - Anything you add inside a grid or flex row gets `min-width: 0` (the kit's
   cards and stacks have it), or a chart, table or long text pushes the page
   wider than the panel.
-- Light and dark: colours come from the kit's CSS variables, switched by
-  `prefers-color-scheme`. Use `var(--fg)`, `var(--muted)`, `var(--line)`,
-  `var(--accent)`, `var(--danger)` - no hard-coded colours. For styles of
-  your own, `import './app.css'`.
+- Look: every page looks like the kit's - the same light and dark theme, one blue
+  accent, white cards on a pale background. Do not restyle it: no dark or coloured
+  hero header, no gradients, no brand palette, no custom fonts, no rounded "pill"
+  buttons or other restyled controls. Title and subtitle go in `Page`; controls in
+  `Toolbar`; numbers in `Kpis`; everything else in `Card` and `Grid`.
+- Colours come from the kit's CSS variables, switched by `prefers-color-scheme`:
+  `var(--fg)`, `var(--muted)`, `var(--line)`, `var(--card)`, `var(--bg)`,
+  `var(--accent)`, `var(--up)`, `var(--down)`, `var(--danger)`; blends with
+  `color-mix(in srgb, var(--accent) 15%, transparent)`. Hex, `rgb()` and `hsl()` in
+  `app.tsx` or `app.css` fail the build, ECharts options included: leave chart
+  series colours to ECharts' default palette. Only when the user asks for
+  specific colours, write them with `/* custom-colour */` (css) or
+  `// custom-colour` (tsx) on the same line.
+- `app.css` (`import './app.css'`) is for layout the kit lacks, not for theming.
 - Order, top to bottom: controls in one wrapping row; then headline numbers;
   then charts or the list; the detailed table last.
 

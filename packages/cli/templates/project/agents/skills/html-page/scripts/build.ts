@@ -9,6 +9,7 @@
 //   1. types   TypeScript (strict, but without asking for annotations everywhere), React,
 //              and the kit as `@page/kit`
 //   2. rules   what a sandboxed page cannot do: storage, dialogs, other hosts, raw html, ...
+//              and hard-coded colours (pages use the kit's theme variables)
 //   3. bundle  esbuild: React, the kit and the page's modules in one script
 //   4. render  App rendered once in Node, so a crash on first render is caught here
 //   5. write   the html: shell.html with the css and js inlined, the page's `title`,
@@ -289,6 +290,29 @@ function pxOf(value: string): number | null {
     return Number(m[1]) * (m[2] === 'px' ? 1 : 16);
 }
 
+const COLOUR_OK = 'custom-colour';
+
+/**
+ * A hard-coded colour in a css value or a string (hex, rgb(), hsl(), ...), or null. Pages take
+ * their colours from the kit's variables so every page looks the same and follows light/dark.
+ * `whole`: the string is a value on its own (a TSX string), so a bare "#123" is a colour but
+ * "Issue #123" is not.
+ */
+function colourProblem(value: string, whole: boolean): string | null {
+    const v = value.replace(/url\([^)]*\)/gi, '');
+    const hex = whole ? /^\s*#[0-9a-f]{3,8}\s*$/i.test(v) : /#[0-9a-f]{3,8}\b/i.test(v);
+    const gradientHex = /gradient\(/i.test(v) && /#[0-9a-f]{3,8}\b/i.test(v);
+    const fn = /\b(rgba?|hsla?|hwb|lab|lch|oklab|oklch)\(/i.test(v);
+    if (!hex && !gradientHex && !fn) return null;
+    return (
+        `hard-coded colour in '${value.trim().slice(0, 60)}': use the kit's variables ` +
+        '(var(--accent), var(--fg), var(--muted), var(--line), var(--card), var(--bg), ' +
+        'var(--up), var(--down), var(--danger)) or color-mix() of them, and for chart series ' +
+        "ECharts' default palette. Only when the user asked for specific colours, put " +
+        `/* ${COLOUR_OK} */ (css) or // ${COLOUR_OK} (tsx) on that line`
+    );
+}
+
 /** Where a declaration is: inside which at-rules, under which selector. */
 interface CssWhere {
     /** inside @media / @container */
@@ -363,9 +387,9 @@ function layoutProblem(prop: string, value: string, where: CssWhere): string | n
 
 /** Layout problems of a stylesheet, at their lines. */
 function cssProblems(dir: string, file: string): Problem[] {
-    const text = readFileSync(file, 'utf8').replace(/\/\*[\s\S]*?\*\//g, (c) =>
-        c.replace(/[^\n]/g, ' '),
-    );
+    const original = readFileSync(file, 'utf8');
+    const originalLines = original.split('\n');
+    const text = original.replace(/\/\*[\s\S]*?\*\//g, (c) => c.replace(/[^\n]/g, ' '));
     const problems: Problem[] = [];
     const stack: string[] = [];
     let start = 0;
@@ -381,10 +405,13 @@ function cssProblems(dir: string, file: string): Problem[] {
             wideOnly: queries.some((q) => /min-width|width\s*>=?/i.test(q)),
             selector: [...stack].reverse().find((h) => !h.startsWith('@')) ?? '',
         };
-        const message = layoutProblem(m[2]!.toLowerCase(), m[3]!.trim(), where);
+        const line = lineAt(at);
+        const message =
+            layoutProblem(m[2]!.toLowerCase(), m[3]!.trim(), where) ??
+            (originalLines[line - 1]?.includes(COLOUR_OK) ? null : colourProblem(m[3]!, false));
         if (message) {
             const col = at - text.lastIndexOf('\n', at - 1);
-            problems.push({ file: rel(dir, file), line: lineAt(at), col, message });
+            problems.push({ file: rel(dir, file), line, col, message });
         }
     };
     for (let i = 0; i < text.length; i++) {
@@ -602,6 +629,11 @@ function rules(tools: Tools, dir: string, sources: string[]): Problem[] {
                     );
                 }
                 return;
+            }
+            const colour = colourProblem(value, true);
+            if (colour) {
+                const line = sf.getLineAndCharacterOfPosition(node.getStart(sf)).line;
+                if (!text.split('\n')[line]?.includes(COLOUR_OK)) report(node, colour);
             }
             if (/file:\/\//i.test(value)) {
                 report(node, 'a page loads its files by a path relative to it, never file://');
