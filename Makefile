@@ -1,13 +1,13 @@
-# make patch — bump every package, push the tag, wait until npm serves the new version.
+# make patch | make minor — bump every package, push the tag, wait until npm serves the new version.
 
 SHELL := /bin/bash
 
-.PHONY: patch
+.PHONY: patch minor
 
 # Waits on the last package in publish order: once it is on npm, all of them are.
-patch:
+patch minor:
 	npm run release:check
-	npm run release -- patch
+	npm run release -- $@
 	@set -e; \
 	tag=$$(git describe --tags --exact-match HEAD); version=$${tag#v}; \
 	git push origin HEAD "refs/tags/$$tag"; \

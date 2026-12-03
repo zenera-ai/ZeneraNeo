@@ -51,7 +51,7 @@ npm run release -- patch       # minor | major | 1.4.0 are also accepted
 git push --follow-tags
 ```
 
-`make patch` does all of the above, pushes only the new tag, then waits - printing as it
+`make patch` (or `make minor`) does all of the above, pushes only the new tag, then waits - printing as it
 goes - until the new version appears on npm.
 
 **One tag at a time.** `--follow-tags` pushes every unpushed tag, so bumping twice before
