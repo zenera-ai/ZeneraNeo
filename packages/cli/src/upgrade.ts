@@ -5,6 +5,7 @@
 // rewrites as `zen check --fix`), `undoUpgrade(dir, id)` (put the backed-up files back), `UPGRADES_DIR`.
 // Used by: `commands/upgrade.ts`; Zenera Lite runs `zen upgrade --check --json` / `--json` / `--undo` in project pods.
 
+import { SANDBOX_BASE_VERSION } from '@zenera/sandbox';
 import {
     copyFileSync,
     existsSync,
@@ -78,6 +79,8 @@ export interface UpgradeStatus {
         pinned: string[];
         /** whether it would be repinned to this `zen` */
         repin: boolean;
+        /** the sandbox base tag a repin moves its `FROM` to (SANDBOX_BASE_VERSION) */
+        base: string;
     };
     /** every file an upgrade would write or delete, project-relative with forward slashes */
     files: string[];
@@ -106,7 +109,12 @@ export function upgradeStatus(dir: string): UpgradeStatus {
         rules,
         skills: skillsStatus(dir),
         editor,
-        sandbox: { dockerfile: pins.dockerfile, pinned: pins.versions, repin: repin.length > 0 },
+        sandbox: {
+            dockerfile: pins.dockerfile,
+            pinned: pins.versions,
+            repin: repin.length > 0,
+            base: SANDBOX_BASE_VERSION,
+        },
         files,
     };
 }

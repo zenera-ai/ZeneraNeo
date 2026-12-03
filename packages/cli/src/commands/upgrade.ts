@@ -195,7 +195,7 @@ function statusLines(s: UpgradeStatus): string[] {
     section('editor', s.editor);
     if (s.sandbox.repin && s.sandbox.dockerfile) {
         lines.push(
-            `  sandbox ${s.sandbox.dockerfile}: ${s.sandbox.pinned.join(', ') || 'unpinned'} → ${s.zen}`,
+            `  sandbox ${s.sandbox.dockerfile}: base → ${s.sandbox.base}${s.sandbox.pinned.length ? `, zen ${s.sandbox.pinned.join(', ')} → ${s.zen}` : ''}`,
         );
     }
     lines.push(dim('run `zen upgrade` to apply'));

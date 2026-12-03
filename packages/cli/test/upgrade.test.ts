@@ -75,7 +75,12 @@ describe('zen upgrade', () => {
         expect(status.rules).toEqual([RULE]);
         expect(status.editor).toEqual(expect.arrayContaining([EDITOR, RETIRED]));
         expect(status.skills?.missing).toEqual(['browser']);
-        expect(status.sandbox).toEqual({ dockerfile: DOCKERFILE, pinned: ['1.0.0'], repin: true });
+        expect(status.sandbox).toEqual({
+            dockerfile: DOCKERFILE,
+            pinned: ['1.0.0'],
+            repin: true,
+            base: SANDBOX_BASE_VERSION,
+        });
         // Checking changed nothing.
         expect(read(dir, RULE)).toBe('old memory rules\n');
 
