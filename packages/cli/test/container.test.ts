@@ -104,6 +104,19 @@ describe('prebuilt agent runtime', () => {
         const tail = (d: string) => d.slice(d.indexOf('COPY runtime/'));
         expect(tail(prebuilt)).toBe(tail(local));
         expect(local).toContain('COPY --from=bwrap /src/build/bwrap /opt/zenera/bin/bwrap');
+        // Built here too, the runtime has the zen launcher a prebuilt one has.
+        expect(local).toContain('> /opt/zenera/path/zen');
+    });
+
+    it("gives commands this image's zen, over one an old sandbox base installed", () => {
+        const dockerfile = agentDockerfile('test-base', { ZEN_IMAGE_BASE: 'b' }, 'rt:1.2.5');
+        // Removed first: an old base's /usr/local/bin/zen is a link a write would follow.
+        expect(dockerfile).toContain(
+            "RUN rm -f /usr/local/bin/zen && mkdir -p /usr/local/bin \\\n && printf '%s\\n' '#!/bin/sh' 'exec /opt/zenera/path/zen \"$@\"' > /usr/local/bin/zen",
+        );
+        expect(dockerfile.indexOf('/usr/local/bin/zen')).toBeGreaterThan(
+            dockerfile.indexOf('COPY --from=rt:1.2.5 /opt/zenera /opt/zenera'),
+        );
     });
 
     it('the runtime image pins every @zenera package and checks the version it installed', () => {
@@ -112,7 +125,8 @@ describe('prebuilt agent runtime', () => {
             expect(dockerfile).toContain(`"overrides.@zenera/${name}=$ZEN_VERSION"`);
         }
         expect(dockerfile).toContain('"dependencies.@zenera/cli=$ZEN_VERSION"');
-        expect(dockerfile).toContain('--version)" = "$ZEN_VERSION"');
+        // Checked through the launcher a sandbox's commands run.
+        expect(dockerfile).toContain('test "$(/opt/zenera/path/zen --version)" = "$ZEN_VERSION"');
         expect(dockerfile).toContain('LABEL zenera.agent-runtime=1 zenera.version=$ZEN_VERSION');
         expect(dockerfile).toContain('org.opencontainers.image.source=');
     });

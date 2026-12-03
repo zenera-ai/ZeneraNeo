@@ -7,6 +7,7 @@
  * Used by commands/server.ts; onStarted lets that command print a host-side chat link.
  */
 import {
+    AGENT_RUNTIME_REPO,
     home,
     KeyStore,
     credentials,
@@ -15,6 +16,7 @@ import {
     MODEL_CONTEXT_ENV,
     resolveBuild,
     writeRuntime,
+    ZEN_PATH_DIR,
 } from '@zenera/engine';
 import { DEFAULT_SANDBOX_IMAGE, readProjectConfig } from '@zenera/neo';
 import { runProcess, SAME_PYTHON_CHECK } from '@zenera/sandbox';
@@ -53,7 +55,7 @@ const PACKAGES = ['sandbox', 'neo', 'view', 'engine', 'browser', 'server', 'cli'
 
 const BWRAP_VERSION = '0.13.1';
 const IMAGE_REPO = 'localhost/zenera-agent';
-export const AGENT_RUNTIME_REPO = 'ghcr.io/zenera-ai/zenera-agent-runtime';
+export { AGENT_RUNTIME_REPO };
 const ENTRY = '/opt/zenera/app/node_modules/@zenera/cli/dist/main.js';
 export const AGENT_UID = 10001;
 export const AGENT_GID = 10001;
@@ -425,6 +427,15 @@ function envOf(lines: readonly string[] = []): Record<string, string> {
     return env;
 }
 
+/**
+ * Shell (a RUN's tail) that writes `zen` into ZEN_PATH_DIR. It finds the runtime from where it is,
+ * so the same file works at /opt/zenera in an agent image and under an image mount in a sandbox.
+ */
+const ZEN_LAUNCHER = `mkdir -p ${ZEN_PATH_DIR} \\
+ && printf '%s\\n' '#!/bin/sh' 'r="$(cd "$(dirname "$0")/.." && pwd)"' \\
+      'exec "$r/bin/node" "$r/app/node_modules/@zenera/cli/dist/main.js" "$@"' > ${ZEN_PATH_DIR}/zen \\
+ && chmod 755 ${ZEN_PATH_DIR}/zen`;
+
 // Static bwrap, compiled; shared by the agent image (built here) and the prebuilt runtime.
 const BWRAP_STAGE = `FROM docker.io/library/alpine:3.22 AS bwrap
 ARG BWRAP_VERSION=${BWRAP_VERSION}
@@ -456,7 +467,8 @@ RUN cd /opt/zenera/app \\
  && mkdir -p /opt/zenera/bin \\
  && cp "$(command -v node)" /opt/zenera/bin/node \\
  && rm -rf /opt/zenera/pkgs \\
- && /opt/zenera/bin/node ${ENTRY} version
+ && ${ZEN_LAUNCHER} \\
+ && ${ZEN_PATH_DIR}/zen version
 `,
               `${BWRAP_STAGE}\n`,
               `FROM ${base}`,
@@ -468,6 +480,10 @@ RUN cd /opt/zenera/app \\
 ${parts.join('\n')}
 COPY runtime/ /opt/zenera/runtime/
 COPY etc/ /opt/zenera/etc/
+# \`zen\` for commands: this image's, over any the sandbox image has (old bases installed one).
+RUN rm -f /usr/local/bin/zen && mkdir -p /usr/local/bin \\
+ && printf '%s\\n' '#!/bin/sh' 'exec ${ZEN_PATH_DIR}/zen "$@"' > /usr/local/bin/zen \\
+ && chmod 755 /usr/local/bin/zen
 # \`python\` and \`python3\` are one interpreter in every agent image: \`python\` is linked to
 # python3 when the base has none, or another one. A base without python3 fails here.
 RUN command -v python3 > /dev/null || { echo "zen: the sandbox image has no python3" >&2; exit 1; } \\
@@ -504,7 +520,8 @@ export function agentRuntimeDockerfile(): string {
         .join(' ');
     return `# Generated from agentRuntimeDockerfile() in src/container.ts - edit that, then run
 # \`npm run agent-runtime:dockerfile -w packages/cli\`. zen's prebuilt agent runtime: what every
-# agent image copies into /opt/zenera. Build with --build-arg ZEN_VERSION=<a published version>.
+# agent image copies into /opt/zenera, and a podman sandbox mounts for its \`zen\`
+# (/opt/zenera/path/zen). Build with --build-arg ZEN_VERSION=<a published version>.
 FROM docker.io/library/node:24-trixie-slim AS runtime
 ARG ZEN_VERSION
 RUN test -n "$ZEN_VERSION" \\
@@ -513,7 +530,8 @@ RUN test -n "$ZEN_VERSION" \\
  && npm pkg set "dependencies.@zenera/cli=$ZEN_VERSION" ${pins} \\
  && npm install --omit=dev --ignore-scripts --no-audit --no-fund \\
  && cp "$(command -v node)" /opt/zenera/bin/node \\
- && test "$(/opt/zenera/bin/node ${ENTRY} --version)" = "$ZEN_VERSION"
+ && ${ZEN_LAUNCHER} \\
+ && test "$(${ZEN_PATH_DIR}/zen --version)" = "$ZEN_VERSION"
 
 ${BWRAP_STAGE}
 

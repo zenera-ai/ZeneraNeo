@@ -5,6 +5,7 @@
 // Used by: `commands/init.ts`, `commands/check.ts` (`--fix`), `commands/export.ts`, `commands/completion.ts`,
 // `validate.ts`, `editor.ts`, and through `lib.ts` by `@zenera/meta`.
 
+import { SANDBOX_BASE_VERSION } from '@zenera/sandbox';
 import {
     chmodSync,
     existsSync,
@@ -416,6 +417,7 @@ export function scaffold(opts: ScaffoldOptions): Scaffolded {
                 ? part('memory.yaml', { embedding: opts.embedding })
                 : part('memory-terms.yaml'),
             version: ownVersion(),
+            sandboxBase: SANDBOX_BASE_VERSION,
         },
     });
     for (const [flag, skill] of Object.entries(TOOL_SKILLS)) {

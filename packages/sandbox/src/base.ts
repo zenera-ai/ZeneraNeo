@@ -8,16 +8,29 @@ import type { Runner } from './process.ts';
 // The sandbox base image
 //
 // What every project's sandbox/Dockerfile used to install itself — Python,
-// Node, the third-party packages zen's tools need, and @zenera/cli and
-// @zenera/rag at the version that wrote the file — built once per release and
-// published as ghcr.io/zenera-ai/zenera-sandbox:<version> (CI, RELEASE.md).
-// A project's Dockerfile starts `FROM` it and adds only its own needs, so a
-// new project pulls a few layers instead of running npm for minutes.
+// Node, the libraries agents' scripts reach for, and zen page's browser — built
+// once and published as ghcr.io/zenera-ai/zenera-sandbox:<SANDBOX_BASE_VERSION>
+// (CI, RELEASE.md). A project's Dockerfile starts `FROM` it and adds only its
+// own needs, so a new project pulls a few layers instead of running npm for
+// minutes.
 //
-// When the image cannot be pulled (offline, air-gapped, not public yet, a
-// version not released), the build makes it here from the same Dockerfile and
-// tags it as the name the project asked for — slower, never broken.
+// zen is not in it. The base is versioned on its own and changes only when what
+// it holds changes, so a zen release leaves the base, and every project layer
+// built on it, cached. zen reaches a sandbox from its release's runtime image
+// instead: mounted read-only into a podman sandbox (engine sandbox.ts), copied
+// into an agent image (cli container.ts). Older bases were tagged with the zen
+// they held (`:1.3.45`); `zen check --fix` moves a project off them.
+//
+// When the image cannot be pulled (offline, air-gapped, not public yet), the
+// build makes it here from the same Dockerfile and tags it as the name the
+// project asked for — slower, never broken.
 // ---------------------------------------------------------------------------
+
+/**
+ * The base's version, its tag. Bump it with every change to sandboxBaseDockerfile(): CI publishes
+ * a tag once and never again, and projects move to the new one on `zen check --fix`.
+ */
+export const SANDBOX_BASE_VERSION = 'base-1';
 
 export const SANDBOX_BASE_REPO = 'ghcr.io/zenera-ai/zenera-sandbox';
 
@@ -46,13 +59,14 @@ export const SAME_PYTHON_CHECK =
     `&& test "$(python ${REAL_EXECUTABLE})" = "$p3"`;
 
 /**
- * The base image's Dockerfile, for `--build-arg ZEN_VERSION=<a published version>`.
+ * The base image's Dockerfile, SANDBOX_BASE_VERSION's content.
  * packages/sandbox/sandbox-base.Dockerfile is this, kept in step by a test.
  */
 export function sandboxBaseDockerfile(): string {
     return `# Generated from sandboxBaseDockerfile() in src/base.ts - edit that, then run
 # \`npm run sandbox-base:dockerfile -w packages/sandbox\`. The base every zen project's
-# sandbox/Dockerfile starts FROM: ${SANDBOX_BASE_REPO}:<version>.
+# sandbox/Dockerfile starts FROM: ${SANDBOX_BASE_REPO}:${SANDBOX_BASE_VERSION}. Bump
+# SANDBOX_BASE_VERSION with every change. zen is not here: a sandbox gets it from zen's runtime.
 #
 # Python and Node both, because an agent asked to look at a repository does not
 # get to choose which one it finds.
@@ -74,8 +88,8 @@ COPY --from=node /usr/local/lib/node_modules /usr/local/lib/node_modules
 RUN ln -s /usr/local/lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \\
     && ln -s /usr/local/lib/node_modules/npm/bin/npx-cli.js /usr/local/bin/npx
 
-# Keep the third-party dependencies of @zenera/{cli,engine,neo,rag,view} cached
-# when the pinned CLI release changes. Keep in sync with their package.json files.
+# The third-party libraries of @zenera/{cli,engine,neo,rag,view}, from when zen itself was
+# installed here: agents' scripts may still require() them through NODE_PATH.
 RUN npm install -g \\
     "@anthropic-ai/sdk@^0.120.0" \\
     "@apidevtools/swagger-parser@^12.0.0" \\
@@ -152,14 +166,7 @@ RUN pip install --no-cache-dir \\
 # download cache there (hundreds of MB after one npm install) counts against the user's storage.
 ENV npm_config_cache=/tmp/.npm PIP_NO_CACHE_DIR=1
 
-# The zen of this release, so the tools in the container are the ones the session
-# outside it was built by. Declared here: an ARG invalidates the cache of every RUN after it.
-ARG ZEN_VERSION
-RUN test -n "$ZEN_VERSION" \\
-    && npm install -g "@zenera/cli@$ZEN_VERSION" "@zenera/rag@$ZEN_VERSION" \\
-    && rm -rf /tmp/.npm
-
-LABEL zenera.sandbox-base=1 zenera.version=$ZEN_VERSION \\
+LABEL zenera.sandbox-base=${SANDBOX_BASE_VERSION} \\
       org.opencontainers.image.source=https://github.com/zenera-ai/ZeneraNeo
 `;
 }
@@ -195,7 +202,7 @@ export async function ensureSandboxBases(
         return;
     }
     const say = (line: string): void => opts.onProgress?.(line);
-    for (const { image, version } of sandboxBasesOf(text)) {
+    for (const { image } of sandboxBasesOf(text)) {
         const present = await run(engine, ['image', 'exists', image], { timeoutMs: 30_000 });
         if (present.code === 0) {
             continue;
@@ -211,21 +218,13 @@ export async function ensureSandboxBases(
         const why = (pulled.stderr.trim() || `exit ${pulled.code}`).split('\n').at(-1)!;
         say(`  could not pull it (${why.slice(0, 200)})`);
         say(`  building it here instead (several minutes, once)`);
+        // Whatever tag the project names, this is the current base: an old one is not kept.
         const ctx = mkdtempSync(join(tmpdir(), 'zen-sandbox-base-'));
         try {
             writeFileSync(join(ctx, 'Dockerfile'), sandboxBaseDockerfile());
             const built = await run(
                 engine,
-                [
-                    'build',
-                    '--tag',
-                    image,
-                    '--build-arg',
-                    `ZEN_VERSION=${version}`,
-                    '--file',
-                    join(ctx, 'Dockerfile'),
-                    ctx,
-                ],
+                ['build', '--tag', image, '--file', join(ctx, 'Dockerfile'), ctx],
                 { timeoutMs: BUILD_MS, signal: opts.signal },
             );
             if (built.code !== 0) {

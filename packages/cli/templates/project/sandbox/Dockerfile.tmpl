@@ -6,16 +6,17 @@
 # tools need, `requests`, `jsonschema`, `pyyaml`, `python-dateutil`,
 # `beautifulsoup4`, `numpy`, `pandas`, `scipy`, `matplotlib`, `pillow` and `lxml`
 # (Python), `axios` (Node), the command-line tools curl, jq,
-# ripgrep and unzip, a headless Chromium for `zen page` (the html-page skill's
-# browser check), and this `zen` itself (the tag is its version - `zen check
-# --fix` moves it after an upgrade).
+# ripgrep and unzip, and a headless Chromium for `zen page` (the html-page
+# skill's browser check). The tag is the base's own version, not zen's: zen
+# reaches the container from its runtime, so a zen upgrade rebuilds nothing
+# here (`zen check --fix` moves the tag when a new base comes out).
 # Pulled once; built here if it cannot be pulled.
 #
 # Add what this project always needs below rather than letting an agent install
 # it at run time: a root `pip install` or `apt-get` lands in the container's own
 # filesystem, which is thrown away.
 
-FROM ghcr.io/zenera-ai/zenera-sandbox:{{version}}
+FROM ghcr.io/zenera-ai/zenera-sandbox:{{sandboxBase}}
 
 # Command-line tools for documents and data (Debian packages): PDF to text,
 # document conversion, SQLite; libgomp1 is the OpenMP runtime LightGBM needs.

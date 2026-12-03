@@ -22,6 +22,9 @@ import {
     RUNTIME_DIR,
     RUNTIME_NODE,
     RUNTIME_PYTHON,
+    ZEN_PATH_DIR,
+    ZEN_RUNTIME_MOUNT,
+    zenRuntimeImage,
 } from '../src/index.ts';
 
 const dirs: string[] = [];
@@ -85,7 +88,7 @@ describe('a project .env', () => {
 });
 
 describe('the sandbox a run gets', () => {
-    function setup(identity?: RunIdentity, root = scratch()) {
+    function setup(identity?: RunIdentity, root = scratch(), zenRuntime: string | null = null) {
         const session = createSessionAt(join(root, 'session'), join(root, 'ws'));
         return buildSandbox({
             config: parseConfig('agents:\n  - name: solo\n  - name: other\n', 'agents.yaml'),
@@ -94,8 +97,29 @@ describe('the sandbox a run gets', () => {
             root,
             env: ['ACME_TOKEN', 'ZEN_USER_ID'],
             identity,
+            zenRuntime,
         });
     }
+
+    it("mounts this zen's runtime, optional, with its zen first on PATH", () => {
+        const box = setup(undefined, scratch(), 'rt:1.2.5').sandbox as PodmanSandbox;
+        expect(box.spec.imageMounts).toEqual([
+            { image: 'rt:1.2.5', at: ZEN_RUNTIME_MOUNT, optional: true },
+        ]);
+        expect(box.spec.execPaths.PATH).toEqual([`${ZEN_RUNTIME_MOUNT}${ZEN_PATH_DIR}`]);
+        expect(box.spec.execPaths.PYTHONPATH).toEqual([RUNTIME_PYTHON]);
+    });
+
+    it('names the runtime image for an installed zen, a mirror, or none', () => {
+        const npm = { version: '1.2.5', installed: true };
+        expect(zenRuntimeImage({}, npm)).toBe('ghcr.io/zenera-ai/zenera-agent-runtime:1.2.5');
+        expect(zenRuntimeImage({ ZEN_AGENT_RUNTIME_IMAGE: 'mirror/rt:1.2.5' }, npm)).toBe(
+            'mirror/rt:1.2.5',
+        );
+        expect(zenRuntimeImage({ ZEN_AGENT_RUNTIME: 'local' }, npm)).toBeNull();
+        // A dev checkout runs code no published image has.
+        expect(zenRuntimeImage({}, { version: '1.2.5', installed: false })).toBeNull();
+    });
 
     it('carries the user on every command, never by name from the host', () => {
         const box = setup(ANN).sandbox as PodmanSandbox;

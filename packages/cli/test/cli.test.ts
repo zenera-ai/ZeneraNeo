@@ -30,7 +30,7 @@ import type {
     ProcResult,
     runProcess,
 } from '@zenera/neo';
-import { readProjectConfig } from '@zenera/neo';
+import { readProjectConfig, SANDBOX_BASE_VERSION } from '@zenera/neo';
 import { execFileSync, spawnSync } from 'node:child_process';
 import {
     chmodSync,
@@ -2073,9 +2073,9 @@ describe('the scaffold', () => {
         expect(written.editor).toContain(join('.vscode', 'settings.json'));
         const dockerfile = readFileSync(join(dir, 'sandbox', 'Dockerfile'), 'utf8');
         expect(dockerfile).toMatch(/^FROM /m);
-        // The tools in the container are the ones that wrote the project: the base's tag.
+        // The current base, versioned apart from zen: a zen upgrade leaves the image cached.
         expect(dockerfile).toContain(
-            `FROM ghcr.io/zenera-ai/zenera-sandbox:${await versionOf(cliManifest)}`,
+            `FROM ghcr.io/zenera-ai/zenera-sandbox:${SANDBOX_BASE_VERSION}`,
         );
         expect(readFileSync(join(dir, 'agents.yaml'), 'utf8')).toContain(
             'dockerfile: sandbox/Dockerfile',
@@ -3329,22 +3329,25 @@ describe('the sandbox check', () => {
 
         const BASE = 'ghcr.io/zenera-ai/zenera-sandbox';
 
-        it('reads the zenera sandbox base tag as the pin, too', async () => {
+        it('reads the zenera sandbox base tag against the current base, not this zen', async () => {
             const mine = await versionOf(cliManifest);
             const ok = await validateProject({
-                dir: project(`FROM ${BASE}:${mine}\nRUN pip install x\n`),
+                dir: project(`FROM ${BASE}:${SANDBOX_BASE_VERSION}\nRUN pip install x\n`),
                 sandbox: { enabled: false },
             });
             expect(of(ok, 'warning')).not.toContain('sandbox.pin.stale');
 
-            const old = await validateProject({
-                dir: project(`FROM ${BASE}:0.0.1\n`),
-                sandbox: { enabled: false },
-            });
-            expect(of(old, 'warning')).toContain('sandbox.pin.stale');
-            expect(old.findings.find((f) => f.code === 'sandbox.pin.stale')!.message).toContain(
-                `${BASE}:0.0.1`,
-            );
+            // An old base was tagged with the zen it held: even this zen's is behind now.
+            for (const tag of ['0.0.1', mine]) {
+                const old = await validateProject({
+                    dir: project(`FROM ${BASE}:${tag}\n`),
+                    sandbox: { enabled: false },
+                });
+                expect(of(old, 'warning')).toContain('sandbox.pin.stale');
+                const stale = old.findings.find((f) => f.code === 'sandbox.pin.stale')!;
+                expect(stale.message).toContain(`${BASE}:${tag}`);
+                expect(stale.message).toContain(SANDBOX_BASE_VERSION);
+            }
 
             const untagged = await validateProject({
                 dir: project(`FROM ${BASE}\n`),
@@ -3353,7 +3356,7 @@ describe('the sandbox check', () => {
             expect(of(untagged, 'warning')).toContain('sandbox.pin.absent');
         });
 
-        it('--fix moves the base tag with the installs, and only the tag', async () => {
+        it('--fix moves the base to the current one and the installs to this zen, and only the tags', async () => {
             const mine = await versionOf(cliManifest);
             const dir = project(
                 `# from ${BASE}:0.0.1\nFROM --platform=linux/amd64 ${BASE}:0.0.1 AS base\n` +
@@ -3362,10 +3365,12 @@ describe('the sandbox check', () => {
 
             expect(repinDockerfile(dir)).toEqual(['sandbox/Dockerfile']);
             expect(readFileSync(join(dir, 'sandbox', 'Dockerfile'), 'utf8')).toBe(
-                `# from ${BASE}:0.0.1\nFROM --platform=linux/amd64 ${BASE}:${mine} AS base\n` +
+                `# from ${BASE}:0.0.1\nFROM --platform=linux/amd64 ${BASE}:${SANDBOX_BASE_VERSION} AS base\n` +
                     `RUN npm install -g @zenera/cli@${mine}\n`,
             );
             expect(repinDockerfile(dir)).toEqual([]);
+            const report = await validateProject({ dir, sandbox: { enabled: false } });
+            expect(of(report, 'warning')).not.toContain('sandbox.pin.stale');
         });
     });
 });

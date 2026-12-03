@@ -15,6 +15,7 @@ import {
     type SandboxFactory,
     type ExecOptions,
     type ExecResult,
+    type ImageMount,
     type JobOutput,
     type JobStopped,
     type OutOfMemory,
@@ -67,6 +68,7 @@ interface Resolved extends Required<Omit<SandboxSpec, 'user' | 'build'>> {
     key: string;
     readOnly: boolean;
     mounts: readonly Mount[];
+    imageMounts: readonly ImageMount[];
     execEnv: Record<string, string>;
     execPaths: Record<string, readonly string[]>;
     explicitCpus?: boolean;
@@ -113,6 +115,8 @@ export class PodmanSandbox implements Sandbox {
     #ready?: Promise<void>;
     #prepared?: Promise<void>;
     #created = false;
+    /** the image mounts that could be pulled; worked out once, before the container is made */
+    #imageMounts?: Promise<readonly ImageMount[]>;
     /** kills counted in this container's cgroup as of the last probe */
     #kills?: number;
 
@@ -136,7 +140,10 @@ export class PodmanSandbox implements Sandbox {
         return this.#created;
     }
 
-    /** Pulls the image, or builds it from the Dockerfile, unless the engine already has it. */
+    /**
+     * Pulls the image, or builds it from the Dockerfile, unless the engine already has it; then
+     * the images mounted into it.
+     */
     prepare(opts: PrepareOptions = {}): Promise<void> {
         if (this.#prepared && !opts.force) {
             return this.#prepared;
@@ -145,11 +152,46 @@ export class PodmanSandbox implements Sandbox {
             { image: this.spec.image, build: this.spec.build },
             { engine: this.engine, exec: this.#spawn },
             opts,
-        ).catch((err: unknown) => {
-            this.#prepared = undefined;
+        )
+            .then(async () => {
+                this.#imageMounts = undefined;
+                await this.#mountable(opts);
+            })
+            .catch((err: unknown) => {
+                this.#prepared = undefined;
+                throw err;
+            });
+        return this.#prepared;
+    }
+
+    /** The image mounts the engine has, pulled when missing; an optional one that fails is left out. */
+    #mountable(opts: PrepareOptions = {}): Promise<readonly ImageMount[]> {
+        this.#imageMounts ??= (async () => {
+            const have: ImageMount[] = [];
+            for (const m of this.spec.imageMounts) {
+                try {
+                    await ensurePodmanImage(
+                        { image: m.image },
+                        { engine: this.engine, exec: this.#spawn },
+                        { onProgress: opts.onProgress, slow: opts.slow, signal: opts.signal },
+                    );
+                    have.push(m);
+                } catch (err) {
+                    if (!m.optional) {
+                        throw err;
+                    }
+                    // Optional by contract: the sandbox works without it, and says so once.
+                    opts.onProgress?.(
+                        `  starting without ${m.image} at ${m.at}: ${err instanceof Error ? err.message : String(err)}`,
+                    );
+                }
+            }
+            return have;
+        })().catch((err: unknown) => {
+            this.#imageMounts = undefined;
             throw err;
         });
-        return this.#prepared;
+        return this.#imageMounts;
     }
 
     /**
@@ -186,7 +228,7 @@ export class PodmanSandbox implements Sandbox {
         if (this.spec.build) {
             await this.prepare();
         }
-        const made = await this.#podman(this.#createArgs());
+        const made = await this.#podman(this.#createArgs(await this.#mountable()));
         if (made.code !== 0) {
             throw new SandboxError(
                 `could not create container ${this.name}: ${message(made)}`,
@@ -196,7 +238,7 @@ export class PodmanSandbox implements Sandbox {
         this.#created = true;
     }
 
-    #createArgs(): string[] {
+    #createArgs(images: readonly ImageMount[]): string[] {
         const s = this.spec;
         const args = ['run', '--detach', '--name', this.name];
 
@@ -204,6 +246,10 @@ export class PodmanSandbox implements Sandbox {
         args.push('--volume', mount({ host: s.root, at: s.workdir, readOnly: s.readOnly }));
         for (const m of s.mounts) {
             args.push('--volume', mount(m));
+        }
+        // Read-only: an image mount is never writable unless asked to be.
+        for (const m of images) {
+            args.push('--mount', `type=image,source=${m.image},destination=${m.at}`);
         }
         args.push('--workdir', s.workdir);
         args.push('--network', s.network);
@@ -671,9 +717,25 @@ function resolveSpec(opts: SandboxOptions): Resolved {
         secrets: opts.secrets ?? [],
         readOnly: opts.readOnly ?? false,
         mounts: opts.mounts ?? [],
+        imageMounts: checkImageMounts(opts.imageMounts ?? []),
         execEnv: opts.execEnv ?? {},
         execPaths: opts.execPaths ?? {},
     };
+}
+
+/** `--mount` options are comma-separated `key=value`s: a comma or `=` in a value would add an option. */
+function checkImageMounts(mounts: readonly ImageMount[]): readonly ImageMount[] {
+    for (const m of mounts) {
+        if (/[,=\s]/.test(m.image) || !m.image) {
+            throw new SandboxError(`not an image to mount: ${JSON.stringify(m.image)}`);
+        }
+        if (/[,=\s]/.test(m.at) || !posix.isAbsolute(m.at)) {
+            throw new SandboxError(
+                `an image mount needs an absolute path: ${JSON.stringify(m.at)}`,
+            );
+        }
+    }
+    return mounts;
 }
 
 /**
@@ -711,6 +773,10 @@ function containerName(spec: Resolved): string {
                 // Appended only when it is set, so adding the profile did not
                 // rename every container that existed before it.
                 ...(spec.hardening === 'strict' ? ['strict'] : []),
+                // Likewise; and a new zen's runtime is a new container, not an old one with a stale mount.
+                ...(spec.imageMounts.length
+                    ? [['images', spec.imageMounts.map((m) => [m.image, m.at])]]
+                    : []),
             ]),
         )
         .digest('hex')

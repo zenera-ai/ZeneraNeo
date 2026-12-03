@@ -127,6 +127,12 @@ export interface SandboxOptions extends SandboxSpec {
     /** extra bind mounts; the host side must already exist */
     mounts?: readonly Mount[];
     /**
+     * Images whose files are mounted read-only into the container: zen's own runtime, so a
+     * command finds `zen` whatever image the project runs. A backend that cannot mount an image
+     * supplies the same files its own way (the agent image has them) or leaves them out.
+     */
+    imageMounts?: readonly ImageMount[];
+    /**
      * Environment set on every command rather than on the container: values
      * that belong to the run, not to the container — the user it is acting for.
      *
@@ -145,6 +151,19 @@ export interface SandboxOptions extends SandboxSpec {
      * its own `PYTHONPATH` would break on the first `python`.
      */
     execPaths?: Record<string, readonly string[]>;
+}
+
+/** An image's whole filesystem, read-only, at `at` (podman `--mount type=image`). */
+export interface ImageMount {
+    /** pulled before the container starts, unless the engine has it */
+    image: string;
+    /** absolute path in the container; the image's `/opt/x` is at `<at>/opt/x` */
+    at: string;
+    /**
+     * The container starts without it when it cannot be pulled (offline, say), rather than not
+     * at all: what it adds is a convenience, not something every command needs.
+     */
+    optional?: boolean;
 }
 
 /**

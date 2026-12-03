@@ -3,6 +3,7 @@
  * forwarded collects credential mounts, secret names and MODEL_CONTEXT_ENV settings;
  * the setup helpers build the sandbox specification and map per-run environment.
  * File credentials reach commands only when the project's keys policy allows them.
+ * zenRuntimeImage names this zen's runtime image, which a podman sandbox mounts for its `zen`.
  */
 import {
     DEFAULT_SANDBOX_IMAGE,
@@ -164,6 +165,11 @@ export interface SandboxInputs {
     newSandbox?: SandboxFactory;
     /** what to call whatever `newSandbox` opens */
     provider?: string;
+    /**
+     * The runtime image whose `zen` commands get (mounted read-only, in front of PATH); null for
+     * none. Unset: this zen's own, zenRuntimeImage().
+     */
+    zenRuntime?: string | null;
 }
 
 export function buildSandbox(opts: SandboxInputs): SandboxSetup {
@@ -195,6 +201,9 @@ export function buildSandbox(opts: SandboxInputs): SandboxSetup {
     if (build) {
         spec.build = { dockerfile: build.dockerfile, context: build.context };
     }
+    // Optional: offline, a sandbox without `zen` still runs every other command.
+    const zen = opts.zenRuntime === undefined ? zenRuntimeImage() : opts.zenRuntime;
+    const imageMounts = zen ? [{ image: zen, at: ZEN_RUNTIME_MOUNT, optional: true }] : [];
 
     const sandbox = (opts.newSandbox ?? podmanSandbox)({
         ...spec,
@@ -202,8 +211,11 @@ export function buildSandbox(opts: SandboxInputs): SandboxSetup {
         key: opts.session.id,
         readOnly: opts.readOnly,
         mounts,
+        imageMounts,
         execEnv: { ...opts.commandEnv, ...identityEnv(opts.identity) },
-        execPaths: RUNTIME_PATHS,
+        execPaths: zen
+            ? { ...RUNTIME_PATHS, PATH: [`${ZEN_RUNTIME_MOUNT}${ZEN_PATH_DIR}`] }
+            : RUNTIME_PATHS,
     });
 
     return {
@@ -220,6 +232,51 @@ export function buildSandbox(opts: SandboxInputs): SandboxSetup {
 
 /** How the default sandbox is described. */
 export const PODMAN_PROVIDER = 'podman (this machine)';
+
+// ---------------------------------------------------------------------------
+// zen, inside the sandbox
+//
+// Commands run `zen` too (`zen page` checks a page an agent built), and it has
+// to be this zen. The sandbox base no longer carries one (@zenera/sandbox
+// base.ts): it would tie the base, and every project layer on it, to a zen
+// release. A podman sandbox mounts this release's runtime image instead —
+// read-only, nothing copied, the same image an agent image copies /opt/zenera
+// from (cli container.ts) — and puts its `zen` in front of PATH.
+// ---------------------------------------------------------------------------
+
+/** zen's prebuilt runtimes, one per release: `<repo>:<version>` (RELEASE.md). */
+export const AGENT_RUNTIME_REPO = 'ghcr.io/zenera-ai/zenera-agent-runtime';
+
+/**
+ * Where a runtime keeps `zen` for commands: a directory holding nothing else, so a sandbox can
+ * put it in front of PATH without hiding the image's own node.
+ */
+export const ZEN_PATH_DIR = '/opt/zenera/path';
+
+/** Where a podman sandbox mounts the runtime image; its /opt/zenera is under this. */
+export const ZEN_RUNTIME_MOUNT = '/opt/zenera/zen';
+
+/**
+ * The runtime image for this zen, or null when there is none to mount: a dev checkout runs code
+ * no image has. ZEN_AGENT_RUNTIME_IMAGE names another (a mirror); ZEN_AGENT_RUNTIME=local, which
+ * builds an agent image's runtime from this checkout, leaves sandboxes without one.
+ */
+export function zenRuntimeImage(
+    env: NodeJS.ProcessEnv = process.env,
+    self: { version: string; installed: boolean } = ownRelease(),
+): string | null {
+    if (env.ZEN_AGENT_RUNTIME?.trim() === 'local') return null;
+    const override = env.ZEN_AGENT_RUNTIME_IMAGE?.trim();
+    if (override) return override;
+    return self.installed ? `${AGENT_RUNTIME_REPO}:${self.version}` : null;
+}
+
+/** This package's version, and whether it came from npm; a release pins every @zenera package to one. */
+function ownRelease(): { version: string; installed: boolean } {
+    const manifest = fileURLToPath(new URL('../package.json', import.meta.url));
+    const { version } = JSON.parse(readFileSync(manifest, 'utf8')) as { version: string };
+    return { version, installed: manifest.split(/[\\/]/).includes('node_modules') };
+}
 
 /**
  * The two sources of forwarded names, as one list: the credentials the keyring

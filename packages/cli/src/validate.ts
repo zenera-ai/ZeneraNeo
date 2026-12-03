@@ -27,6 +27,7 @@ import {
     frontmatter,
     projectRegistry,
     readProjectConfig,
+    SANDBOX_BASE_VERSION,
     sandboxTools,
     selectTools,
     toList,
@@ -1913,13 +1914,17 @@ function checkSandbox(
 
 /** `@zenera/cli`, and the version after it when the line pins one. */
 const ZENERA_INSTALL = /@zenera\/([a-z0-9-]+)(?:@([^\s\\'"]+))?/g;
-// `FROM ghcr.io/zenera-ai/zenera-sandbox:<version>`: zen's sandbox base, whose tag is the zen in it.
+// `FROM ghcr.io/zenera-ai/zenera-sandbox:<version>`: zen's sandbox base. Its tag is
+// SANDBOX_BASE_VERSION, versioned apart from zen; older bases were tagged with the zen they held.
 const ZENERA_BASE =
     /^(\s*FROM\s+(?:--platform=\S+\s+)?ghcr\.io\/zenera-ai\/zenera-sandbox)(?::([^\s@]+))?/i;
 
+/** An old base's tag: the zen it held, `1.3.45`. A current one's is SANDBOX_BASE_VERSION. */
+const ZEN_TAGGED_BASE = /^\d+\.\d+\.\d+/;
+
 /**
- * Whether the Dockerfile's `@zenera/*` installs, and the tag of the zenera sandbox base it
- * starts FROM, name this `zen`.
+ * Whether the Dockerfile's `@zenera/*` installs name this `zen`, and the zenera sandbox base it
+ * starts FROM is the current one (SANDBOX_BASE_VERSION).
  *
  * `zen init` writes the version it was run by and never rewrites the file
  * again — the scaffold keeps what the project already has — so the pin is fixed
@@ -1943,6 +1948,7 @@ function checkPin(path: string, rel: string, add: Add): void {
 
     const mine = ownVersion();
     const stale = new Set<string>();
+    const staleBase = new Set<string>();
     const loose = new Set<string>();
     for (const line of text.split('\n')) {
         // A comment naming the package is prose about the pin, not the pin.
@@ -1954,8 +1960,8 @@ function checkPin(path: string, rel: string, add: Add): void {
             const name = 'ghcr.io/zenera-ai/zenera-sandbox';
             if (base[2] === undefined) {
                 loose.add(name);
-            } else if (base[2] !== mine) {
-                stale.add(`${name}:${base[2]}`);
+            } else if (base[2] !== SANDBOX_BASE_VERSION) {
+                staleBase.add(`${name}:${base[2]}`);
             }
         }
         for (const match of line.matchAll(ZENERA_INSTALL)) {
@@ -1969,15 +1975,28 @@ function checkPin(path: string, rel: string, add: Add): void {
         }
     }
 
-    const fix = `pin them to ${mine}, the version \`zen --version\` reports — \`zen check --fix\` does it`;
-    if (stale.size > 0) {
+    const fix =
+        `pin \`@zenera/*\` to ${mine}, the version \`zen --version\` reports, and the base to ` +
+        `${SANDBOX_BASE_VERSION} — \`zen check --fix\` does it`;
+    if (stale.size > 0 || staleBase.size > 0) {
+        const said: string[] = [];
+        if (stale.size > 0) {
+            said.push(
+                `installs ${[...stale].join(', ')}, but this \`zen\` is ${mine} — the CLI an ` +
+                    'agent runs inside the container is not the one that built the session',
+            );
+        }
+        if (staleBase.size > 0) {
+            said.push(
+                `starts FROM ${[...staleBase].join(', ')}, not the current sandbox base ` +
+                    `${SANDBOX_BASE_VERSION} — an old base is rebuilt under every zen release`,
+            );
+        }
         add({
             severity: 'warning',
             code: 'sandbox.pin.stale',
             where: rel,
-            message:
-                `installs ${[...stale].join(', ')}, but this \`zen\` is ${mine} — the CLI an ` +
-                'agent runs inside the container is not the one that built the session',
+            message: said.join('; '),
             fix,
         });
     }
@@ -1995,8 +2014,8 @@ function checkPin(path: string, rel: string, add: Add): void {
 }
 
 /**
- * Pins every `@zenera/*` install in the project's Dockerfile, and the zenera sandbox base's tag,
- * to this `zen`, which is what `zen check --fix` does about `sandbox.pin.stale` and
+ * Pins every `@zenera/*` install in the project's Dockerfile to this `zen`, and the zenera sandbox
+ * base's tag to SANDBOX_BASE_VERSION, which is what `zen check --fix` does about `sandbox.pin.stale` and
  * `sandbox.pin.absent`. Only the version after each name is touched, and only
  * on lines `checkPin` reads, so whatever else the file holds is left alone.
  *
@@ -2017,7 +2036,7 @@ export function repinDockerfile(root: string, opts: { dryRun?: boolean } = {}): 
             /^\s*#/.test(line)
                 ? line
                 : line
-                      .replace(ZENERA_BASE, (_, from: string) => `${from}:${mine}`)
+                      .replace(ZENERA_BASE, (_, from: string) => `${from}:${SANDBOX_BASE_VERSION}`)
                       .replace(ZENERA_INSTALL, (_, name: string) => `@zenera/${name}@${mine}`),
         )
         .join('\n');
@@ -2031,8 +2050,8 @@ export function repinDockerfile(root: string, opts: { dryRun?: boolean } = {}): 
 }
 
 /**
- * The versions the project's Dockerfile pins zen at: the zenera sandbox base's tag and every
- * `@zenera/*` install, in the order they appear, each once. Empty without a readable Dockerfile
+ * The versions the project's Dockerfile pins zen at: every `@zenera/*` install and an old zenera
+ * sandbox base's tag (the zen it held; a current base holds none), in the order they appear, each once. Empty without a readable Dockerfile
  * inside the project or when nothing in it is pinned.
  */
 export function dockerfilePins(root: string): { dockerfile: string | null; versions: string[] } {
@@ -2046,7 +2065,7 @@ export function dockerfilePins(root: string): { dockerfile: string | null; versi
             continue;
         }
         const base = ZENERA_BASE.exec(line);
-        if (base?.[2] !== undefined) {
+        if (base?.[2] !== undefined && ZEN_TAGGED_BASE.test(base[2])) {
             versions.add(base[2]);
         }
         for (const match of line.matchAll(ZENERA_INSTALL)) {

@@ -95,10 +95,15 @@ Pushing the tag is what publishes. Until then nothing has left the machine.
    linux/arm64 and pushes (skipped when already pushed):
 
 - `ghcr.io/zenera-ai/zenera-agent-runtime:<version>` from `packages/cli/agent-runtime.Dockerfile`:
-  `zen server build` copies the agent runtime from it instead of installing and compiling it;
-- `ghcr.io/zenera-ai/zenera-sandbox:<version>` from `packages/sandbox/sandbox-base.Dockerfile`:
-  the base new projects' `sandbox/Dockerfile` starts `FROM` (Python, Node, the npm packages,
-  this zen), so `zen init`/`zen check` pull it instead of installing for minutes.
+  `zen server build` copies the agent runtime from it instead of installing and compiling it,
+  and a podman sandbox mounts it for its `zen` (`/opt/zenera/path/zen`);
+- `ghcr.io/zenera-ai/zenera-sandbox:<base version>` from `packages/sandbox/sandbox-base.Dockerfile`:
+  the base new projects' `sandbox/Dockerfile` starts `FROM` (Python, Node, the npm packages, no
+  zen), so `zen init`/`zen check` pull it instead of installing for minutes. Its tag is
+  `SANDBOX_BASE_VERSION` (`packages/sandbox/src/base.ts`, e.g. `base-1`), read off the
+  Dockerfile's `zenera.sandbox-base` label: a release that did not change the base pushes
+  nothing for it. **Changing the base means bumping `SANDBOX_BASE_VERSION`** (a test pins the
+  Dockerfile's hash to it), or the new content never ships.
 
 If this job fails, nothing breaks: zen builds either image itself, just slower. Re-run the
 workflow with the tag.

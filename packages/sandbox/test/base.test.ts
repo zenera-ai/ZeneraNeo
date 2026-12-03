@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -10,6 +11,7 @@ import {
     PLAYWRIGHT_VERSION,
     SAME_PYTHON_CHECK,
     SANDBOX_BASE_REPO,
+    SANDBOX_BASE_VERSION,
     sandboxBaseDockerfile,
     sandboxBasesOf,
     type ProcResult,
@@ -40,7 +42,7 @@ function engine(answers: Record<string, Partial<ProcResult>> = {}) {
     return { run, seen };
 }
 
-const BASE = `${SANDBOX_BASE_REPO}:1.2.5`;
+const BASE = `${SANDBOX_BASE_REPO}:base-7`;
 
 describe('sandbox base', () => {
     it('finds the zenera bases a Dockerfile starts FROM, by version', () => {
@@ -51,7 +53,7 @@ describe('sandbox base', () => {
                     'FROM docker.io/library/python:3.14\n',
             ),
         ).toEqual([
-            { image: BASE, version: '1.2.5' },
+            { image: BASE, version: 'base-7' },
             { image: `${SANDBOX_BASE_REPO}:2.0.0`, version: '2.0.0' },
         ]);
         expect(sandboxBasesOf('FROM python:3.14\n')).toEqual([]);
@@ -69,7 +71,7 @@ describe('sandbox base', () => {
         expect(seen).toEqual([`podman image exists ${BASE}`, `podman pull ${BASE}`]);
     });
 
-    it('builds the base here, under its own name, when it cannot be pulled', async () => {
+    it('builds the current base here, under the name asked for, when it cannot be pulled', async () => {
         const { run, seen } = engine({
             'podman image exists': { code: 1 },
             'podman pull': { code: 125, stderr: 'unauthorized' },
@@ -80,9 +82,7 @@ describe('sandbox base', () => {
         });
         const build = seen[2]!;
         expect(build).toMatch(
-            new RegExp(
-                `^podman build --tag ${BASE} --build-arg ZEN_VERSION=1\\.2\\.5 --file \\S+Dockerfile \\S+$`,
-            ),
+            new RegExp(`^podman build --tag ${BASE} --file \\S+Dockerfile \\S+$`),
         );
         expect(said.join('\n')).toContain('building it here instead');
     });
@@ -102,16 +102,11 @@ describe('sandbox base', () => {
         expect(seen[3]).toMatch(/^podman build --tag localhost\/zenera-sandbox:abc /);
     });
 
-    it('installs this zen into the base, declared after the slow layers', () => {
+    it('holds no zen, so a zen release leaves the base and the layers on it cached', () => {
         const dockerfile = sandboxBaseDockerfile();
-        expect(dockerfile).toContain(
-            'npm install -g "@zenera/cli@$ZEN_VERSION" "@zenera/rag@$ZEN_VERSION"',
-        );
-        // An ARG busts the cache of every RUN after it: only the zen install may follow it.
-        const arg = dockerfile.indexOf('ARG ZEN_VERSION');
-        expect(dockerfile.indexOf('@lancedb/lancedb')).toBeLessThan(arg);
-        // Tools and libraries for agents' scripts, cached with the slow layers, require()-able in Node.
-        expect(dockerfile.indexOf('apt-get install -y --no-install-recommends')).toBeLessThan(arg);
+        expect(dockerfile).not.toMatch(/ZEN_VERSION|@zenera\/(cli|rag)@/);
+        expect(dockerfile).toContain('"@lancedb/lancedb@^');
+        // Tools and libraries for agents' scripts, require()-able in Node.
         for (const tool of ['ca-certificates', 'curl', 'jq', 'ripgrep', 'unzip']) {
             expect(dockerfile).toMatch(new RegExp(`--no-install-recommends .*\\b${tool}\\b`));
         }
@@ -123,24 +118,21 @@ describe('sandbox base', () => {
             'beautifulsoup4',
         ]) {
             expect(dockerfile.indexOf(`"${lib}>=`)).toBeGreaterThan(-1);
-            expect(dockerfile.indexOf(`"${lib}>=`)).toBeLessThan(arg);
         }
         expect(dockerfile).toContain(`&& ${SAME_PYTHON_CHECK} \\`);
         expect(dockerfile).toContain(
             'python -c "import bs4, dateutil, jsonschema, requests, yaml"',
         );
-        // The data stack agents installed on every turn, cached with the slow layers.
+        // The data stack agents installed on every turn.
         for (const lib of ['numpy', 'pandas', 'scipy', 'matplotlib', 'pillow', 'lxml']) {
             expect(dockerfile.indexOf(`"${lib}>=`)).toBeGreaterThan(-1);
-            expect(dockerfile.indexOf(`"${lib}>=`)).toBeLessThan(arg);
         }
         expect(dockerfile).toContain(
             'python -c "import numpy, pandas, scipy, matplotlib, PIL, lxml"',
         );
         // Download caches stay out of the session's HOME, which is kept with the chat.
         expect(dockerfile).toContain('ENV npm_config_cache=/tmp/.npm PIP_NO_CACHE_DIR=1');
-        expect(dockerfile).toMatch(/"@zenera\/rag@\$ZEN_VERSION" \\\n {4}&& rm -rf \/tmp\/\.npm/);
-        expect(dockerfile.indexOf('npm install -g "axios@')).toBeLessThan(arg);
+        expect(dockerfile).toContain('npm install -g "axios@');
         // The html-page skill's build, require()-able through NODE_PATH.
         for (const lib of [
             'esbuild',
@@ -150,17 +142,23 @@ describe('sandbox base', () => {
             '@types/react-dom',
         ]) {
             expect(dockerfile.indexOf(`"${lib}@^`)).toBeGreaterThan(-1);
-            expect(dockerfile.indexOf(`"${lib}@^`)).toBeLessThan(arg);
         }
         expect(dockerfile).toContain('ENV NODE_PATH=/usr/local/lib/node_modules');
-        // zen page's browser, before the zen release so a release does not fetch it again.
+        // zen page's browser: zen comes from its runtime, the browser it drives from here.
         const browser = dockerfile.indexOf(
             `npx -y "playwright-core@${PLAYWRIGHT_VERSION}" install --with-deps --only-shell chromium`,
         );
         expect(browser).toBeGreaterThan(-1);
-        expect(browser).toBeLessThan(arg);
         expect(dockerfile).toContain(`ENV PLAYWRIGHT_BROWSERS_PATH=${PLAYWRIGHT_BROWSERS_PATH}`);
-        expect(dockerfile).toContain('LABEL zenera.sandbox-base=1 zenera.version=$ZEN_VERSION');
+        // CI reads the tag to publish from this label.
+        expect(dockerfile).toContain(`LABEL zenera.sandbox-base=${SANDBOX_BASE_VERSION} \\`);
+    });
+
+    it('a change to the base comes with a new SANDBOX_BASE_VERSION', () => {
+        // CI publishes a tag once: a changed Dockerfile under the old tag would never ship.
+        // Changed the Dockerfile? Bump SANDBOX_BASE_VERSION, then record the new pair here.
+        const content = createHash('sha256').update(sandboxBaseDockerfile()).digest('hex');
+        expect([SANDBOX_BASE_VERSION, content.slice(0, 12)]).toEqual(['base-1', 'cdd2ffe5480c']);
     });
 
     it('sandbox-base.Dockerfile is sandboxBaseDockerfile() (npm run sandbox-base:dockerfile)', () => {

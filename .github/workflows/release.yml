@@ -87,8 +87,10 @@ jobs:
     # pulls them instead of building them on every machine:
     #   zenera-agent-runtime  what `zen server build` copies into every agent image
     #                         (node, the @zenera packages, bwrap; packages/cli/src/container.ts)
-    #   zenera-sandbox        the base a project's sandbox/Dockerfile starts FROM
-    #                         (python, node, the npm packages, zen; packages/sandbox/src/base.ts)
+    #   zenera-sandbox        the base a project's sandbox/Dockerfile starts FROM (python, node,
+    #                         the npm packages, no zen; packages/sandbox/src/base.ts). Tagged with
+    #                         its own SANDBOX_BASE_VERSION, read off the Dockerfile's label, so a
+    #                         release that did not change it pushes nothing.
     # zen builds either itself when it cannot pull it, so a failure here slows builds, it
     # breaks nothing.
     images:
@@ -108,7 +110,7 @@ jobs:
                     - name: zenera-sandbox
                       dir: packages/sandbox
                       dockerfile: sandbox-base.Dockerfile
-                      needs: '@zenera/cli @zenera/rag @zenera/sandbox @zenera/browser'
+                      needs: ''
         steps:
             - uses: actions/checkout@v5
               with:
@@ -119,7 +121,13 @@ jobs:
               run: |
                   version=$(node -p "require('./packages/cli/package.json').version")
                   echo "version=$version" >> "$GITHUB_OUTPUT"
-                  echo "image=ghcr.io/zenera-ai/${{ matrix.name }}:$version" >> "$GITHUB_OUTPUT"
+                  tag=$version
+                  # The sandbox base's own version. A tag from before it had one holds zen and
+                  # its label says `zenera.sandbox-base=1`: that one is still tagged by the zen.
+                  base=$(sed -n 's/^LABEL zenera\.sandbox-base=\(base-[0-9][0-9]*\).*/\1/p' \
+                      "${{ matrix.dir }}/${{ matrix.dockerfile }}" 2> /dev/null || true)
+                  if [ "${{ matrix.name }}" = zenera-sandbox ] && [ -n "$base" ]; then tag=$base; fi
+                  echo "image=ghcr.io/zenera-ai/${{ matrix.name }}:$tag" >> "$GITHUB_OUTPUT"
 
             # npm can take a minute to serve a version it has just accepted, and the
             # packument shows up before the CDN serves the tarball: `npm view` alone

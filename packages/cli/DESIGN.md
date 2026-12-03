@@ -1418,17 +1418,22 @@ document with no condition on it, which still reaches every agent and still
 loads without complaint; the bytes are the only thing that says so.
 
 `sandbox/Dockerfile` goes stale the same silent way and is handled the other
-way round. `zen init` pins `@zenera/cli` and `@zenera/rag` to its own version,
-and `keep: true` means no later `init` or `open` rewrites the file - so the pin
-is fixed at creation and the host walks away from it at the next upgrade, while
-the file parses, the image builds and the only symptom is a tool inside the
-container behaving unlike the documentation outside it. The check reads the
-`npm install -g` line and reports `sandbox.pin.stale`, or `sandbox.pin.absent`
-for a name with no version on it. Both are warnings: the project runs, it just
+way round. `zen init` writes the sandbox base's tag (`SANDBOX_BASE_VERSION`,
+versioned apart from zen) and a project may pin `@zenera/*` installs to a zen
+version, and `keep: true` means no later `init` or `open` rewrites the file - so
+the pins are fixed at creation and the host walks away from them at the next
+upgrade, while the file parses, the image builds and the only symptom is a tool
+inside the container behaving unlike the documentation outside it. The check
+reads the `FROM` and `npm install -g` lines and reports `sandbox.pin.stale` (a
+base other than the current one, an install other than this zen), or
+`sandbox.pin.absent` for a name with no version on it. The base no longer holds
+`zen` at all: a podman sandbox mounts the release's runtime image for it
+(`@zenera/engine` sandbox.ts), so a zen upgrade rebuilds no project image. Both are warnings: the project runs, it just
 runs a different `zen` than the one you are holding. `--fix` repairs both, but
 narrowly: the file is the project's, so rather than replacing it the way it
-replaces the rules, it rewrites only the version after each `@zenera/*` name
-outside comments, and leaves whatever else was added to the file alone.
+replaces the rules, it rewrites only the base's tag and the version after each
+`@zenera/*` name outside comments, and leaves whatever else was added to the
+file alone.
 The reading is textual and needs no engine, which is the point: `--no-sandbox`
 and a laptop with no podman are exactly the cases nothing else would tell.
 

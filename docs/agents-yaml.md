@@ -983,15 +983,26 @@ at load, as everywhere else in this file.
 
 `zen init` writes a `sandbox/Dockerfile` and points this at it. It is the
 project's file from then on - edit it, commit it, and `zen init` will not touch
-it again. It starts `FROM ghcr.io/zenera-ai/zenera-sandbox:<version>`, zen's
-sandbox base: Python and Node, the packages zen's tools need, and that version
-of `zen` itself, built once per release. It is pulled once per machine; when it
-cannot be pulled (offline, not published) the build makes it here from the same
-recipe (`sandboxBaseDockerfile()` in `@zenera/sandbox`) under that name. The tag
-is the pin `zen check` reads: after an upgrade it warns `sandbox.pin.stale`, and
-`zen check --fix` moves it. Projects created before the base keep their own
-Dockerfile, which is never rewritten; start yours `FROM` the base by hand to
-switch.
+it again. It starts `FROM ghcr.io/zenera-ai/zenera-sandbox:<base version>`,
+zen's sandbox base: Python and Node, the libraries agents' scripts reach for,
+and the browser `zen page` drives. The base is versioned on its own
+(`SANDBOX_BASE_VERSION` in `@zenera/sandbox`, e.g. `base-1`) and holds no `zen`,
+so a zen upgrade leaves it - and every layer your Dockerfile adds on it - cached.
+It is pulled once per machine; when it cannot be pulled (offline, not
+published) the build makes it here from the same recipe
+(`sandboxBaseDockerfile()`) under that name. The tag is a pin `zen check` reads:
+a base other than the current one (including the older ones tagged with a zen
+version, `:1.3.45`) warns `sandbox.pin.stale`, and `zen check --fix` moves it.
+Projects created before the base keep their own Dockerfile, which is never
+rewritten; start yours `FROM` the base by hand to switch.
+
+**`zen` in the sandbox** comes from zen itself, not the image: a podman sandbox
+mounts this release's runtime image
+(`ghcr.io/zenera-ai/zenera-agent-runtime:<zen version>`, read-only, at
+`/opt/zenera/zen`) and puts its `zen` first on `PATH` for every command, whatever
+image the project runs. When it cannot be pulled the sandbox starts without it.
+`ZEN_AGENT_RUNTIME_IMAGE` names a mirror; a dev checkout of zen mounts none. An
+agent image (`zen server build`) has the same `zen` at `/usr/local/bin/zen`.
 
 **`python` and `python3` are one interpreter** in every image zen builds. The
 base guarantees it; a project's built image is checked right after the build,

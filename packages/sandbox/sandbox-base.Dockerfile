@@ -1,6 +1,7 @@
 # Generated from sandboxBaseDockerfile() in src/base.ts - edit that, then run
 # `npm run sandbox-base:dockerfile -w packages/sandbox`. The base every zen project's
-# sandbox/Dockerfile starts FROM: ghcr.io/zenera-ai/zenera-sandbox:<version>.
+# sandbox/Dockerfile starts FROM: ghcr.io/zenera-ai/zenera-sandbox:base-1. Bump
+# SANDBOX_BASE_VERSION with every change. zen is not here: a sandbox gets it from zen's runtime.
 #
 # Python and Node both, because an agent asked to look at a repository does not
 # get to choose which one it finds.
@@ -22,8 +23,8 @@ COPY --from=node /usr/local/lib/node_modules /usr/local/lib/node_modules
 RUN ln -s /usr/local/lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \
     && ln -s /usr/local/lib/node_modules/npm/bin/npx-cli.js /usr/local/bin/npx
 
-# Keep the third-party dependencies of @zenera/{cli,engine,neo,rag,view} cached
-# when the pinned CLI release changes. Keep in sync with their package.json files.
+# The third-party libraries of @zenera/{cli,engine,neo,rag,view}, from when zen itself was
+# installed here: agents' scripts may still require() them through NODE_PATH.
 RUN npm install -g \
     "@anthropic-ai/sdk@^0.120.0" \
     "@apidevtools/swagger-parser@^12.0.0" \
@@ -100,12 +101,5 @@ RUN pip install --no-cache-dir \
 # download cache there (hundreds of MB after one npm install) counts against the user's storage.
 ENV npm_config_cache=/tmp/.npm PIP_NO_CACHE_DIR=1
 
-# The zen of this release, so the tools in the container are the ones the session
-# outside it was built by. Declared here: an ARG invalidates the cache of every RUN after it.
-ARG ZEN_VERSION
-RUN test -n "$ZEN_VERSION" \
-    && npm install -g "@zenera/cli@$ZEN_VERSION" "@zenera/rag@$ZEN_VERSION" \
-    && rm -rf /tmp/.npm
-
-LABEL zenera.sandbox-base=1 zenera.version=$ZEN_VERSION \
+LABEL zenera.sandbox-base=base-1 \
       org.opencontainers.image.source=https://github.com/zenera-ai/ZeneraNeo

@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
+import { SANDBOX_BASE_VERSION } from '@zenera/sandbox';
 import { ownVersion, scaffold } from '../src/scaffold.ts';
 import { SKILLS_MANIFEST } from '../src/skills.ts';
 import { applyUpgrade, undoUpgrade, upgradeStatus, UPGRADES_DIR } from '../src/upgrade.ts';
@@ -82,7 +83,7 @@ describe('zen upgrade', () => {
         expect(applied.id).toBe('2026-01-02T03-04-05-678Z');
         expect(applied).toMatchObject({ from: '1.0.0', to: ownVersion() });
         expect([...applied.written].sort()).toEqual([...status.files].sort());
-        expect(read(dir, DOCKERFILE)).toContain(`zenera-sandbox:${ownVersion()}`);
+        expect(read(dir, DOCKERFILE)).toContain(`zenera-sandbox:${SANDBOX_BASE_VERSION}`);
         expect(read(dir, RETIRED)).toBeNull();
         expect(existsSync(join(dir, SKILL))).toBe(true);
         expect(upgradeStatus(dir)).toMatchObject({ upToDate: true, scaffoldedWith: ownVersion() });

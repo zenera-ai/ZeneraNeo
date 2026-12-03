@@ -195,6 +195,48 @@ describe('starting a container', () => {
         expect(args).toContain('/host/home:/home/agent');
     });
 
+    it('mounts an image read-only, pulled before the container when the engine lacks it', async () => {
+        const f = fresh();
+        f.reply('image exists rt:1', { code: 1 });
+        await box(f, { imageMounts: [{ image: 'rt:1', at: '/opt/zenera/zen' }] }).start();
+        const verbs = f.calls.map((c) => c.args.slice(0, 2).join(' '));
+        expect(verbs.indexOf('pull rt:1')).toBeGreaterThan(-1);
+        expect(verbs.indexOf('pull rt:1')).toBeLessThan(
+            verbs.findIndex((v) => v.startsWith('run ')),
+        );
+        const args = find(f, 'run')?.args ?? [];
+        expect(args[args.indexOf('--mount') + 1]).toBe(
+            'type=image,source=rt:1,destination=/opt/zenera/zen',
+        );
+    });
+
+    it('starts without an optional image it cannot pull, and not without a required one', async () => {
+        const optional = fresh();
+        optional.reply('image exists rt:1', { code: 1 });
+        optional.reply('pull rt:1', { code: 125, stderr: 'offline' });
+        await box(optional, {
+            imageMounts: [{ image: 'rt:1', at: '/opt/zenera/zen', optional: true }],
+        }).start();
+        expect(find(optional, 'run')?.args).not.toContain('--mount');
+
+        const required = fresh();
+        required.reply('image exists rt:1', { code: 1 });
+        required.reply('pull rt:1', { code: 125, stderr: 'offline' });
+        const b = box(required, { imageMounts: [{ image: 'rt:1', at: '/opt/zenera/zen' }] });
+        await expect(b.start()).rejects.toThrow(/could not pull rt:1/);
+        expect(find(required, 'run')).toBeUndefined();
+    });
+
+    it('refuses an image mount podman would read as more options', () => {
+        const f = fake();
+        expect(() => box(f, { imageMounts: [{ image: 'rt:1,rw=true', at: '/x' }] })).toThrow(
+            SandboxError,
+        );
+        expect(() => box(f, { imageMounts: [{ image: 'rt:1', at: 'relative' }] })).toThrow(
+            SandboxError,
+        );
+    });
+
     it('forwards only the environment it was given', async () => {
         const f = fresh();
         await box(f, { env: { HOME: '/home/agent', HTTPS_PROXY: 'http://p:3128' } }).start();
@@ -267,6 +309,16 @@ describe('the container name', () => {
         expect(a).toBe(same);
         expect(a).not.toBe(other);
         expect(a.startsWith('zn-20260827-120000-abcd-')).toBe(true);
+    });
+
+    it('changes with the images mounted in, and not for a container without any', () => {
+        const f = fake();
+        const plain = box(f).name;
+        expect(box(f, { imageMounts: [] }).name).toBe(plain);
+        const one = box(f, { imageMounts: [{ image: 'rt:1', at: '/opt/zenera/zen' }] }).name;
+        const two = box(f, { imageMounts: [{ image: 'rt:2', at: '/opt/zenera/zen' }] }).name;
+        expect(one).not.toBe(plain);
+        expect(two).not.toBe(one);
     });
 
     it('survives a key that is not a legal container name', () => {
