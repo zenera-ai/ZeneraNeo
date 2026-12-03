@@ -34,6 +34,7 @@ import {
     AGENT_RUNTIME_REPO,
     agentDockerfile,
     agentRuntimeDockerfile,
+    localRuntimeDockerfile,
     agentRuntimeRef,
     runContainer,
     type ContainerRun,
@@ -129,6 +130,15 @@ describe('prebuilt agent runtime', () => {
         expect(dockerfile).toContain('test "$(/opt/zenera/path/zen --version)" = "$ZEN_VERSION"');
         expect(dockerfile).toContain('LABEL zenera.agent-runtime=1 zenera.version=$ZEN_VERSION');
         expect(dockerfile).toContain('org.opencontainers.image.source=');
+    });
+
+    it("a checkout's sandbox runtime is its packed packages, with the launcher, and nothing else", () => {
+        const dockerfile = localRuntimeDockerfile();
+        expect(dockerfile).toContain('COPY pkgs/ /opt/zenera/pkgs/');
+        expect(dockerfile).toContain('> /opt/zenera/path/zen');
+        expect(dockerfile).toContain('FROM scratch\nCOPY --from=runtime /opt/zenera /opt/zenera');
+        // A sandbox runs commands with podman, not bwrap: no compile for it.
+        expect(dockerfile).not.toContain('bwrap');
     });
 
     it('agent-runtime.Dockerfile is agentRuntimeDockerfile() (npm run agent-runtime:dockerfile)', () => {

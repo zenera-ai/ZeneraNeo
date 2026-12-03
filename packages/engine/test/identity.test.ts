@@ -110,15 +110,25 @@ describe('the sandbox a run gets', () => {
         expect(box.spec.execPaths.PYTHONPATH).toEqual([RUNTIME_PYTHON]);
     });
 
-    it('names the runtime image for an installed zen, a mirror, or none', () => {
+    it('names the runtime image: a release, a checkout built here, or a mirror', () => {
         const npm = { version: '1.2.5', installed: true };
-        expect(zenRuntimeImage({}, npm)).toBe('ghcr.io/zenera-ai/zenera-agent-runtime:1.2.5');
-        expect(zenRuntimeImage({ ZEN_AGENT_RUNTIME_IMAGE: 'mirror/rt:1.2.5' }, npm)).toBe(
+        const dev = { version: '1.4.0', installed: false };
+        const print = () => 'abc123def456';
+        expect(zenRuntimeImage({}, npm, print)).toBe(
+            'ghcr.io/zenera-ai/zenera-agent-runtime:1.2.5',
+        );
+        // A checkout runs code no published image has: its own runtime, tagged by what it packs.
+        expect(zenRuntimeImage({}, dev, print)).toBe(
+            'localhost/zenera-agent-runtime:dev-abc123def456',
+        );
+        expect(zenRuntimeImage({ ZEN_AGENT_RUNTIME: 'local' }, npm, print)).toBe(
+            'localhost/zenera-agent-runtime:dev-abc123def456',
+        );
+        expect(zenRuntimeImage({ ZEN_AGENT_RUNTIME_IMAGE: 'mirror/rt:1.2.5' }, dev, print)).toBe(
             'mirror/rt:1.2.5',
         );
-        expect(zenRuntimeImage({ ZEN_AGENT_RUNTIME: 'local' }, npm)).toBeNull();
-        // A dev checkout runs code no published image has.
-        expect(zenRuntimeImage({}, { version: '1.2.5', installed: false })).toBeNull();
+        // Packages it cannot find: nothing to build, the sandbox runs without zen.
+        expect(zenRuntimeImage({}, dev, () => null)).toBeNull();
     });
 
     it('carries the user on every command, never by name from the host', () => {

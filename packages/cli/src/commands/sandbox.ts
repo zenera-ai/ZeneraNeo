@@ -8,6 +8,7 @@ import {
     resolveBuild,
     sessionIds,
     type ResolvedBuild,
+    LOCAL_RUNTIME_REPO,
     type SandboxProvider,
 } from '@zenera/engine';
 import {
@@ -18,8 +19,10 @@ import {
 } from '@zenera/neo';
 import { parse } from '../args.ts';
 import type { Command } from '../command.ts';
+import { ensureLocalRuntime } from '../container.ts';
 import {
     engineDisk,
+    ensureImage,
     ensurePodmanReady,
     idleContainers,
     ownedContainers,
@@ -98,7 +101,8 @@ export const sandbox: Command = {
         '  top                    Memory and cpu, live: this computer, the machine, each',
         '                         container — with a note on what every figure means.',
         '  up                     Install if asked, start the machine, pull or build the image.',
-        '  pull                   Just the image: pulled, or built from the project\u2019s Dockerfile.',
+        '  pull                   Just the image: pulled, or built from the project\u2019s Dockerfile;',
+        '                         and zen\u2019s runtime, which commands get their `zen` from.',
         '  clean                  Remove every container this CLI created.',
         '  disk                   What the engine and every known project occupy.',
         '',
@@ -545,6 +549,18 @@ async function up(
     rebuild = false,
 ): Promise<void> {
     await ensurePodmanReady({ image, build, yes, rebuild });
+    // zen's runtime, which commands get `zen` from: pulled, or for a checkout of zen built from it.
+    try {
+        const zen = await ensureLocalRuntime();
+        if (zen && !zen.startsWith(`${LOCAL_RUNTIME_REPO}:`)) {
+            await ensureImage({ image: zen }, { force: rebuild });
+        }
+    } catch (err) {
+        // Optional: a sandbox runs without it.
+        note(
+            `  ${yellow('!')} ${dim(`zen's runtime for the sandbox: ${err instanceof Error ? err.message : String(err)}`)}`,
+        );
+    }
     if (asJson) {
         json({ ready: true, image, dockerfile: build?.dockerfile ?? null });
         return;

@@ -8,6 +8,9 @@
  */
 import {
     AGENT_RUNTIME_REPO,
+    LOCAL_RUNTIME_REPO,
+    RUNTIME_PACKAGES,
+    zenRuntimeImage,
     home,
     KeyStore,
     credentials,
@@ -51,7 +54,7 @@ import { bold, CliError, cyan, dim, EXIT, green, note, table, yellow } from './t
 // ---------------------------------------------------------------------------
 
 /** The packages the server needs, in an order npm can install from files. */
-const PACKAGES = ['sandbox', 'neo', 'view', 'engine', 'browser', 'server', 'cli'] as const;
+const PACKAGES = RUNTIME_PACKAGES;
 
 const BWRAP_VERSION = '0.13.1';
 const IMAGE_REPO = 'localhost/zenera-agent';
@@ -447,6 +450,21 @@ RUN cd /src && meson setup build --buildtype=release --prefer-static --default-l
         -Dbash_completion=disabled -Dzsh_completion=disabled \\
  && ninja -C build bwrap && strip build/bwrap`;
 
+/** The runtime installed from the packed packages (`pkgs/`, `app.json` in the context), as `runtime`. */
+function packedRuntimeStage(): string {
+    return `FROM docker.io/library/node:24-trixie-slim AS runtime
+COPY pkgs/ /opt/zenera/pkgs/
+COPY app.json /opt/zenera/app/package.json
+RUN cd /opt/zenera/app \\
+ && npm install --omit=dev --ignore-scripts --no-audit --no-fund \\
+ && mkdir -p /opt/zenera/bin \\
+ && cp "$(command -v node)" /opt/zenera/bin/node \\
+ && rm -rf /opt/zenera/pkgs \\
+ && ${ZEN_LAUNCHER} \\
+ && ${ZEN_PATH_DIR}/zen version
+`;
+}
+
 /**
  * The agent image's Dockerfile. `runtime`: a prebuilt runtime image to copy /opt/zenera from
  * (node, the @zenera packages, bwrap); without it they are installed and compiled here.
@@ -459,17 +477,7 @@ export function agentDockerfile(
     const parts = runtime
         ? [`FROM ${base}`, 'USER root', `COPY --from=${runtime} /opt/zenera /opt/zenera`]
         : [
-              `FROM docker.io/library/node:24-trixie-slim AS runtime
-COPY pkgs/ /opt/zenera/pkgs/
-COPY app.json /opt/zenera/app/package.json
-RUN cd /opt/zenera/app \\
- && npm install --omit=dev --ignore-scripts --no-audit --no-fund \\
- && mkdir -p /opt/zenera/bin \\
- && cp "$(command -v node)" /opt/zenera/bin/node \\
- && rm -rf /opt/zenera/pkgs \\
- && ${ZEN_LAUNCHER} \\
- && ${ZEN_PATH_DIR}/zen version
-`,
+              packedRuntimeStage(),
               `${BWRAP_STAGE}\n`,
               `FROM ${base}`,
               'USER root',
@@ -541,6 +549,65 @@ COPY --from=runtime /opt/zenera /opt/zenera
 COPY --from=bwrap /src/build/bwrap /opt/zenera/bin/bwrap
 LABEL zenera.agent-runtime=1 zenera.version=$ZEN_VERSION \\
       org.opencontainers.image.source=https://github.com/zenera-ai/ZeneraNeo
+`;
+}
+
+let localRuntime: Promise<string | null> | undefined;
+
+/**
+ * The runtime image this zen's podman sandboxes mount (zenRuntimeImage()), on podman: a released
+ * zen's is pulled by the sandbox; one for a checkout (`npm run cli:link`) is built here from the
+ * packed packages - the code in the checkout - unless podman has it, so once per change. Once per
+ * process; a failed build is not remembered.
+ */
+export function ensureLocalRuntime(say: (line: string) => void = note): Promise<string | null> {
+    localRuntime ??= buildLocalRuntime(say).catch((err: unknown) => {
+        localRuntime = undefined;
+        throw err;
+    });
+    return localRuntime;
+}
+
+async function buildLocalRuntime(say: (line: string) => void): Promise<string | null> {
+    const image = zenRuntimeImage();
+    if (!image?.startsWith(`${LOCAL_RUNTIME_REPO}:`)) return image;
+    const present = await runProcess('podman', ['image', 'exists', image], { timeoutMs: 30_000 });
+    if (present.code === 0) return image;
+    say(`building zen's runtime for the sandbox from this checkout (${image}): once per change`);
+    const ctx = join(home(), 'images', `ctx-${randomBytes(4).toString('hex')}`);
+    mkdirSync(join(ctx, 'pkgs'), { recursive: true });
+    try {
+        const tarballs: Record<string, string> = {};
+        for (const name of PACKAGES) {
+            tarballs[`@zenera/${name}`] = await pack(packageDir(name), join(ctx, 'pkgs'));
+        }
+        writeFileSync(join(ctx, 'app.json'), JSON.stringify(appManifest(tarballs), null, 2));
+        writeFileSync(join(ctx, 'Dockerfile'), localRuntimeDockerfile());
+        const built = await runProcess(
+            'podman',
+            ['build', '-t', image, '-f', join(ctx, 'Dockerfile'), ctx],
+            { timeoutMs: 30 * 60_000, maxBytes: 4 * 1024 * 1024 },
+        );
+        if (built.code !== 0) {
+            throw new CliError(
+                `could not build ${image}: ${(built.stderr.trim() || `exit ${built.code}`).split('\n').at(-1)}`,
+                EXIT.sandbox,
+            );
+        }
+        say(`  ${green('✓')} ${dim(`built ${image}`)}`);
+        return image;
+    } finally {
+        rmSync(ctx, { recursive: true, force: true });
+    }
+}
+
+/** A runtime image from this checkout: what the prebuilt one holds, less bwrap, which a sandbox does not use. */
+export function localRuntimeDockerfile(): string {
+    return `# Generated by zen for a checkout's sandboxes: its own @zenera packages, as a runtime to mount.
+${packedRuntimeStage()}
+FROM scratch
+COPY --from=runtime /opt/zenera /opt/zenera
+LABEL zenera.agent-runtime=1 zenera.version=dev
 `;
 }
 

@@ -28,9 +28,12 @@ import {
     mkdirSync,
     readdirSync,
     readFileSync,
+    realpathSync,
     renameSync,
     rmSync,
+    statSync,
 } from 'node:fs';
+import { createRequire } from 'node:module';
 import { basename, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { stderrLogger, type Logger } from './errors.ts';
@@ -237,7 +240,7 @@ export const PODMAN_PROVIDER = 'podman (this machine)';
 // zen, inside the sandbox
 //
 // Commands run `zen` too (`zen page` checks a page an agent built), and it has
-// to be this zen. The sandbox base no longer carries one (@zenera/sandbox
+// to be this zen - for a checkout of zen, the code in the checkout. The sandbox base no longer carries one (@zenera/sandbox
 // base.ts): it would tie the base, and every project layer on it, to a zen
 // release. A podman sandbox mounts this release's runtime image instead —
 // read-only, nothing copied, the same image an agent image copies /opt/zenera
@@ -256,19 +259,40 @@ export const ZEN_PATH_DIR = '/opt/zenera/path';
 /** Where a podman sandbox mounts the runtime image; its /opt/zenera is under this. */
 export const ZEN_RUNTIME_MOUNT = '/opt/zenera/zen';
 
+/** Where a runtime built from a checkout of zen is tagged: `<repo>:dev-<fingerprint>`. */
+export const LOCAL_RUNTIME_REPO = 'localhost/zenera-agent-runtime';
+
+/** The @zenera packages a runtime holds, in an order npm can install from files. */
+export const RUNTIME_PACKAGES = [
+    'sandbox',
+    'neo',
+    'view',
+    'engine',
+    'browser',
+    'server',
+    'cli',
+] as const;
+
 /**
- * The runtime image for this zen, or null when there is none to mount: a dev checkout runs code
- * no image has. ZEN_AGENT_RUNTIME_IMAGE names another (a mirror); ZEN_AGENT_RUNTIME=local, which
- * builds an agent image's runtime from this checkout, leaves sandboxes without one.
+ * The runtime image for this zen, or null when there is none to mount. A released zen mounts its
+ * release's. A dev checkout (`npm run cli:link`) runs code no published image has, so it mounts one
+ * built from the checkout itself, tagged by a fingerprint of the files it packs: the CLI's
+ * preflight builds it (`ensureLocalRuntime`), again only after the code changes.
+ * ZEN_AGENT_RUNTIME=local builds from the installed packages the same way; ZEN_AGENT_RUNTIME_IMAGE
+ * names an image outright (a mirror).
  */
 export function zenRuntimeImage(
     env: NodeJS.ProcessEnv = process.env,
     self: { version: string; installed: boolean } = ownRelease(),
+    checkout: () => string | null = checkoutFingerprint,
 ): string | null {
-    if (env.ZEN_AGENT_RUNTIME?.trim() === 'local') return null;
     const override = env.ZEN_AGENT_RUNTIME_IMAGE?.trim();
     if (override) return override;
-    return self.installed ? `${AGENT_RUNTIME_REPO}:${self.version}` : null;
+    if (self.installed && env.ZEN_AGENT_RUNTIME?.trim() !== 'local') {
+        return `${AGENT_RUNTIME_REPO}:${self.version}`;
+    }
+    const print = checkout();
+    return print ? `${LOCAL_RUNTIME_REPO}:dev-${print}` : null;
 }
 
 /** This package's version, and whether it came from npm; a release pins every @zenera package to one. */
@@ -276,6 +300,62 @@ function ownRelease(): { version: string; installed: boolean } {
     const manifest = fileURLToPath(new URL('../package.json', import.meta.url));
     const { version } = JSON.parse(readFileSync(manifest, 'utf8')) as { version: string };
     return { version, installed: manifest.split(/[\\/]/).includes('node_modules') };
+}
+
+const require = createRequire(import.meta.url);
+
+/**
+ * Where an @zenera package is: the first node_modules on Node's search path that has it, real.
+ * By directory rather than by entry, since not every package exports one (`@zenera/cli` does not).
+ */
+export function zenPackageDir(name: (typeof RUNTIME_PACKAGES)[number]): string {
+    for (const dir of require.resolve.paths(`@zenera/${name}`) ?? []) {
+        const at = join(dir, '@zenera', name);
+        if (existsSync(join(at, 'package.json'))) return realpathSync(at);
+    }
+    throw new Error(`@zenera/${name} is not installed beside @zenera/engine`);
+}
+
+let fingerprint: string | null | undefined;
+
+/**
+ * What a runtime built from these packages would hold, cheaply: every file `npm pack` ships
+ * (package.json's `files`), by path, size and mtime. A rebuild moves it; reading is a stat per
+ * file, once per process. Null when a package cannot be found.
+ */
+function checkoutFingerprint(): string | null {
+    if (fingerprint !== undefined) return fingerprint;
+    const hash = createHash('sha256');
+    try {
+        for (const name of RUNTIME_PACKAGES) {
+            const dir = zenPackageDir(name);
+            const manifest = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8')) as {
+                files?: string[];
+            };
+            const shipped = ['package.json', ...(manifest.files ?? ['dist'])].filter(
+                (f) => !f.startsWith('!'),
+            );
+            const visit = (rel: string): void => {
+                const path = join(dir, rel);
+                if (!existsSync(path) || /(^|[\\/])(node_modules|__pycache__)$/.test(rel)) return;
+                const st = statSync(path);
+                if (st.isDirectory()) {
+                    for (const entry of readdirSync(path).sort()) visit(join(rel, entry));
+                } else if (!rel.endsWith('.map')) {
+                    hash.update(`${name}\0${rel}\0${st.size}\0${st.mtimeMs}\0`);
+                }
+            };
+            shipped.forEach(visit);
+        }
+        fingerprint = hash.digest('hex').slice(0, 12);
+    } catch (err) {
+        // A layout this cannot read (a bundled zen, say): no runtime to build, the sandbox runs without zen.
+        stderrLogger.warn(
+            `cannot fingerprint the @zenera packages (${err instanceof Error ? err.message : String(err)}); sandboxes get no zen`,
+        );
+        fingerprint = null;
+    }
+    return fingerprint;
 }
 
 /**

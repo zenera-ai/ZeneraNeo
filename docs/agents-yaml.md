@@ -1001,7 +1001,10 @@ mounts this release's runtime image
 (`ghcr.io/zenera-ai/zenera-agent-runtime:<zen version>`, read-only, at
 `/opt/zenera/zen`) and puts its `zen` first on `PATH` for every command, whatever
 image the project runs. When it cannot be pulled the sandbox starts without it.
-`ZEN_AGENT_RUNTIME_IMAGE` names a mirror; a dev checkout of zen mounts none. An
+A checkout of zen (`npm run cli:link`) has no published runtime: before a run
+it builds one from the checkout (`localhost/zenera-agent-runtime:dev-<hash>`,
+again only after the code changes), so `zen` in the sandbox is the code you
+are editing. `ZEN_AGENT_RUNTIME_IMAGE` names an image instead (a mirror). An
 agent image (`zen server build`) has the same `zen` at `/usr/local/bin/zen`.
 
 **`python` and `python3` are one interpreter** in every image zen builds. The
