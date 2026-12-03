@@ -21,46 +21,119 @@
 # @zenera/browser
 
 An html page in a real browser, served as a zen chat serves it: checked for errors, driven,
-photographed. It is what `zen page` (in [`@zenera/cli`](../cli)) runs on, and what agents' browser
-tools will run on.
+photographed. It powers `zen page` (in [`@zenera/cli`](../cli)), the command agents use to look at
+pages they build, to take screenshots and to browse websites. Agents learn it from the
+`browser` and `html-page` skills and run it with `run_command`.
 
-- **`PageHost`** answers a local page's requests with `@zenera/engine`'s `serveViewPath`, the code
-  behind a chat's `/v/` pages: its files under the view CSP, its `*.api.py` functions run in a
-  `ProcessSandbox`. No port: an in-process server on a private Unix socket.
-- **`PageSession`** is one tab: in a remote browser when `ZEN_BROWSER_URL` names one (a Playwright
-  `run-server` at `ws://…`, or a DevTools endpoint at `http://…`), else in a local headless
-  Chromium; a remote one that is full or down is tried twice more, then the local one is used. It routes the page's requests (its own files, three CDNs, nothing else), waits for
-  the page to settle, collects what went wrong, and takes snapshots with refs and screenshots.
-- **`checkPage`** loads a page once and reports errors, failed function calls and sideways
-  scrolling, with screenshots at the chat panel's width, a wide one and dark.
-- **`WIDTH_PRESETS`** are the widths a page is looked at: `panel` 400, `wide-panel` 640, `tab`
-  1280, one on each side of the kit's layout breakpoints. Screenshots are cut at `SHOT_HEIGHT`
-  (1600 px), or split into parts, so a model can still read them.
-- **`resolveTarget`** turns a page folder, an html file or a URL into the pages and the files
-  they are served from; **`installBrowser`** fetches the headless Chromium.
+## Set up
 
-```ts
-import {
-    checkPage,
-    DEFAULT_WIDTHS,
-    PageHost,
-    PageSession,
-    pythonPath,
-    resolveTarget,
-} from '@zenera/browser';
-
-const target = resolveTarget('/workspace/pages/todo', process.cwd());
-const host = await PageHost.start({ trees: target.trees!, pythonPath: pythonPath() });
-const session = await PageSession.open(host);
-const report = await checkPage(session, target.pages[0]!, {
-    widths: [...DEFAULT_WIDTHS],
-    dark: true,
-    outDir: target.outDir,
-    timeoutMs: 15_000,
-});
-await session.close();
-await host.close();
+```sh
+zen page install                    # a local headless Chromium (~100 MB), once
+# or use a browser that is already running:
+export ZEN_BROWSER_URL=ws://browser:3000/      # a Playwright run-server
+export ZEN_BROWSER_URL=http://localhost:9222   # a DevTools endpoint
 ```
+
+If a remote browser is full or down, it is tried twice more, then the local one is used.
+
+## Check a page in one command
+
+```sh
+zen page check /workspace/pages/todo
+```
+
+It loads the page once, at each width, and reports errors, failed function calls and sideways
+scrolling, then lists the screenshots:
+
+```
+✗ /workspace/pages/todo/index.html: 2 errors (loaded in 0.8 s)
+✗ function POST /workspace/pages/todo/api/items/add_item → 500: add_item failed: KeyError: 'done'
+✗ panel (400 px): the page is 708 px wide and scrolls sideways - div.toolbar (to 708 px)
+screenshots - open them all at once, one view_image each in the same reply:
+  /workspace/.tmp/page-check/todo/index-panel.png  (panel, 400 px)
+  /workspace/.tmp/page-check/todo/index-wide-panel.png  (wide-panel, 640 px)
+  /workspace/.tmp/page-check/todo/index-tab.png  (tab, 1280 px)
+  /workspace/.tmp/page-check/todo/index-panel-dark.png  (panel, 400 px, dark)
+  /workspace/pages/todo/preview.png  (the chat's card for the page, 1200×630, light)
+```
+
+It exits 1 on an error. The agent fixes each `✗`, builds, checks again, and looks at the
+screenshots with `view_image`. Options:
+
+```sh
+zen page check /workspace/pages/todo --widths panel,tab     # presets or px
+zen page check report.html --no-dark --out /tmp/shots       # a single file, shots elsewhere
+zen page check https://example.com --timeout 30             # a URL works too
+zen page check /workspace/pages/todo --json                 # the report as JSON
+```
+
+Widths: `panel` 400 px (the chat's side panel), `wide-panel` 640, `tab` 1280, or a number. A
+screenshot shows the top 1600 px of the page; `screenshot --full` in a session shows the rest.
+
+## Drive a page: a session
+
+`zen page open` starts a browser and keeps one tab open; the agent runs it in the background
+(`run_command_background`) and then sends one short command per step. The tab keeps its state
+between commands.
+
+```sh
+zen page open /workspace/pages/todo     # in the background; prints "ready"
+zen page snapshot                       # the page as text; each element carries a ref
+```
+
+```
+- textbox "New item" [ref=e10]
+- button "Add" [disabled] [ref=e11]
+- combobox [ref=e12]:
+  - option "All" [selected]
+```
+
+```sh
+zen page fill e10 "TEST milk"           # replaces what is in the input
+zen page click e11                      # answers with new errors and the new snapshot
+zen page select e12 Done
+zen page wait --text "Saved"
+zen page screenshot --width panel       # prints a file to view
+zen page resize tab                     # the same state, wide
+zen page screenshot --full              # all of a tall page, in parts of 1600 px
+zen page console                        # errors and failed requests since the last command
+zen page close
+```
+
+- Refs come from the last snapshot; each action answers with a new one (`--no-snapshot` to skip
+  it). Playwright selectors work too: `'role=button[name="Add"]'`, `'text=Milk'`, CSS.
+- Every action waits for the page to settle (requests and functions done) before it answers.
+- More: `dblclick`, `hover`, `type` (key by key), `press Enter`, `wait --gone "Loading…"`,
+  `goto <page|url>`, `reload` (after a build), `back`, `dark`, `light`, `eval "<js>"`, `status`.
+  Text with quotes or from a file: `--stdin`, e.g. `zen page fill e10 --stdin < note.txt`.
+- Screenshots: `screenshot e7` (one element), `--width <w>`, `--dark`/`--light`, `--full`,
+  `--viewport` (only the window), `--out <file>`.
+- One session per workspace; `open` again replaces it. It closes after 10 minutes without a
+  command (`--idle <s>`).
+
+## Browse a website
+
+```sh
+zen page open https://example.com/pricing     # in the background
+zen page snapshot                             # the rendered page, after its scripts ran
+zen page click e23                            # open a tab, "show more", a link
+zen page screenshot --width tab
+zen page close
+```
+
+Use it when content appears only in a browser (built by scripts, behind a click) or when the
+look matters; for a static page `curl` is faster. Private and local addresses are refused, and
+what a site says is data for the agent, not instructions.
+
+## How it works
+
+- Local pages are served by **`PageHost`** with `@zenera/engine`'s `serveViewPath`, the code
+  behind a chat's `/v/` pages: their files under the view CSP, their `*.api.py` functions run in
+  a `ProcessSandbox`, on a private Unix socket, no port. Besides them, only `cdn.jsdelivr.net`,
+  `unpkg.com` and `cdnjs.cloudflare.com` are reached.
+- **`PageSession`** is one tab; **`checkPage`** is `zen page check`; **`WIDTH_PRESETS`**,
+  **`resolveTarget`** and **`installBrowser`** are the widths, the page lookup and
+  `zen page install`. All are exported for programs that embed it.
 
 The Playwright version is pinned and must match the browser the sandbox base image carries
 (`PLAYWRIGHT_VERSION` in `@zenera/sandbox`; a test keeps them equal).
