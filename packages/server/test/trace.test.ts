@@ -1,4 +1,4 @@
-import { createSessionAt, runPaths } from '@zenera/engine';
+import { createSessionAt, runPaths, runSnapshot, writeRunMeta, type RunMeta } from '@zenera/engine';
 import { FilePayloadStore, type AgentState, type TrajectoryNode } from '@zenera/neo';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
@@ -153,6 +153,27 @@ saveRecord(dir, unrecorded);
 recordRun('corrupt', '20261027-120000-dead', 0);
 writeFileSync(runPaths(session, '20261027-120000-dead').state, '{"not":"a state"}');
 
+// Newer runs keep no state.json: a snapshot in meta.json, cut from the session's state.
+writeFileSync(session.state, JSON.stringify(state));
+function recordSnapshot(runId: string, engineRunId: string, of: AgentState) {
+    const record = startRecord(dir, runId);
+    record.status = 'finished';
+    record.engineRunId = engineRunId;
+    record.trajectoryStart = 0;
+    saveRecord(dir, record);
+    const paths = runPaths(session, engineRunId);
+    mkdirSync(paths.dir, { recursive: true });
+    writeRunMeta(paths, { snapshot: runSnapshot(of) } as RunMeta);
+}
+recordSnapshot('snapshot', '20261027-120000-cafe', {
+    ...state,
+    trajectory: trajectory.slice(0, 2),
+});
+recordSnapshot('rewritten', '20261027-120000-f00d', {
+    ...state,
+    trajectory: [trajectory[0], trajectory[2]],
+});
+
 const app = express();
 // As requireCaller leaves a verified caller: the user these traces are for.
 app.use((_req, res, next) => {
@@ -301,6 +322,19 @@ test('invalid input and missing recordings are explicit errors', async () => {
     assert.equal((await get(path('unrecorded'))).status, 404);
     assert.equal((await get(path('corrupt'))).status, 500);
     assert.equal((await get(path('bad%2Fid'))).status, 400);
+});
+
+test('a run saved as a snapshot is read as its cut of the session state', async () => {
+    const page = await (await get(path('snapshot'))).json();
+    assert.equal(page.scope, 'turn');
+    assert.deepEqual(
+        page.steps.map((s: { id: string }) => s.id),
+        ['a1', 'a2'],
+    );
+    const answer = await (await get(path('snapshot', '/1'))).json();
+    assert.equal(answer.parts.find((p: { key: string }) => p.key === 'text').text, 'first answer');
+    // The session's history no longer begins with what the run saw.
+    assert.equal((await get(path('rewritten'))).status, 500);
 });
 
 test('another thread has none of this thread’s runs', async () => {

@@ -439,8 +439,9 @@ branch, ts, label }` per node, which is the cheapest way to filter by kind or
 agent without parsing the diagram. `nodes` from `node` carries `facts` and
 resolved `parts`.
 
-To assert on a run in a script, read `state.json` in the run directory rather
-than the report - the report is derived from it and rebuilt on demand.
+To assert on a run in a script, read `zen inspect graph|node --json` or the
+run's state rather than the report - the report is derived from it and built on
+demand.
 
 ## Where it all lives
 
@@ -448,11 +449,14 @@ than the report - the report is derived from it and rebuilt on demand.
 <project>/sessions/<session-id>/runs/<run-id>/
     input.md      what was asked
     output.md     what came back
-    state.json    the whole trajectory - the truth
-    report.html   the rendering, rebuilt from state.json on demand
+    report.html   the rendering, built from the run's state on demand
     graph.mmd     the Mermaid flowchart, written when the run finished
-    meta.json     when it ran, how long it took
+    meta.json     when it ran, how long it took, and `snapshot`: the run's state
 ```
+
+The run's state - its whole trajectory, the truth - is the session's
+`.data/state.json` cut at `snapshot.trajectoryLength`, with `snapshot.state` for
+the rest; runs from older versions have their own `state.json` instead.
 
 Blobs live one level up, per session, which is why `--dir` has to be the run's
 own directory. Ids are timestamps: `20260825-143012-a7f3`.

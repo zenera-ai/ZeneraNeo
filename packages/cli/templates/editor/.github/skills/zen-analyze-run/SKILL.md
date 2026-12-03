@@ -37,7 +37,7 @@ Without a brief:
 - If it is a run id (`20260825-143012-a7f3`) rather than a path, turn it into
   the directory once: `zen inspect graph --run <id> --no-style`. Keep that
   graph and its `%% dir` row; do not fetch the graph again in §3.
-- If the directory has no `state.json` (`test -f <dir>/state.json`), **stop**
+- If `zen inspect graph --dir <dir>` says the run has no saved state, **stop**
   and say the run cannot be analyzed - it never got far enough to save state.
 
 Every `zen inspect` call below carries `--dir <run dir>`. Never run a bare

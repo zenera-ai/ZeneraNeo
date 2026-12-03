@@ -66,7 +66,6 @@ and stdout is left empty.
         "dir": "<project>/sessions/<id>/runs/<run-id>",
         "input": ".../input.md",
         "output": ".../output.md",
-        "state": ".../state.json",
         "meta": ".../meta.json",
         "report": ".../report.html",
         "graph": ".../graph.mmd"
@@ -364,9 +363,10 @@ run history. Ids look like `20260825-143012-a7f3`.
 ```
 <project>/sessions/<id>/
     workspace/          what the agent sees, unless --workspace said otherwise
-    runs/<run-id>/      input.md, output.md, state.json, report.html, graph.mmd, meta.json
+    runs/<run-id>/      input.md, output.md, graph.mmd, meta.json (report.html on demand)
     .data/
-        state.json      the live, resumable state, rewritten after every run
+        state.json      the live, resumable state, rewritten after every run; a
+                        run's state is its first meta.json `snapshot.trajectoryLength` nodes
         session.json    when it was made, and the workspace it is rooted at
         blobs/
         sandbox/home/   /home/agent inside the container

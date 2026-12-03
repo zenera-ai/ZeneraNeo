@@ -9,6 +9,7 @@ import type { MemoryOpSpec, MemoryRecallSpec } from './memory/types.ts';
 import type { ModelRequest, ModelResponse } from './model.ts';
 import { hash, type Payload } from './payload.ts';
 import { composePrompt } from './prompt.ts';
+import { putRequest } from './recordedRequest.ts';
 import type { Services } from './services.ts';
 import {
     allows,
@@ -669,7 +670,7 @@ export async function applyLlmResponse<TCtx>(
         model,
         ...(opts.ref ? { ref: opts.ref } : {}),
         requestDigest: opts.digest ?? (opts.request ? requestDigest(opts.request) : ''),
-        request: opts.request ? await put(env, serializeRequest(opts.request)) : undefined,
+        request: opts.request ? await putRequest((v) => put(env, v), opts.request) : undefined,
         text: await put(env, res.text),
         thinking: res.thinking ? await put(env, res.thinking) : undefined,
         toolCalls,

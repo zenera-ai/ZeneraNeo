@@ -308,11 +308,16 @@ answer, whole and ready to paste.
 <project>/sessions/<session-id>/runs/<run-id>/
     input.md      what was asked
     output.md     what came back
-    state.json    the whole trajectory
-    report.html   the rendering, rebuilt from state.json on demand
+    report.html   the rendering, built from the run's state on demand
     graph.mmd     the Mermaid flowchart, written when the run finished
-    meta.json     when it ran, how long it took
+    meta.json     when it ran, how long it took, and `snapshot`: the run's state
 ```
+
+The run's state - its whole trajectory - is the session's `.data/state.json`
+cut at `snapshot.trajectoryLength`, with `snapshot.state` for the rest. The
+session's history only grows, so every run's is the start of it, and keeping a
+copy per run would store the conversation once per turn. Runs from older
+versions have their own `state.json` instead.
 
 Ids are timestamps: `20260825-143012-a7f3`. Listing them is `zen list --sessions`,
 or `zen list --runs` for the most recent runs across every project — with
@@ -333,7 +338,7 @@ resolves them back.
 `report` prints the path to `report.html` on stdout - it is the answer, so it
 pipes. `--json` gives `{ session, run, dir, report }` instead. A report that is
 missing is built before either; `--rebuild` builds one that already exists
-again, which is always safe because the report is derived and `state.json` is
+again, which is always safe because the report is derived and the run's state is
 the truth. That is also what makes an old run readable by a newer renderer.
 
 The memory pane is filled from the graph the run itself recorded in `meta.json`,
@@ -352,4 +357,5 @@ nodes }` with `facts` and resolved `parts`.
 model, query, answer, usage }`, where `node` is `{ id, nodeId, agent, model }` -
 the model the run used - and `model` is the ref that answered.
 
-To assert on a run in a script, read `state.json` rather than the report.
+To assert on a run in a script, read `zen inspect graph|node --json` or the
+run's state (see above) rather than the report.

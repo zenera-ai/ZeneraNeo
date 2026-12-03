@@ -3,7 +3,9 @@ import {
     renderRunReport,
     runPaths,
     runReportAvailable,
+    runStateAvailable,
     type RunOutcome,
+    type RunPaths,
     type SessionPaths,
 } from '@zenera/engine';
 import { turns, type TokenUsage } from '@zenera/neo';
@@ -187,19 +189,19 @@ export async function recordedReport(
     return renderRunReport(session, run, { title: title ? `${title} · ${run.id}` : run.id });
 }
 
-/** The run's record and its recorded engine state file, or 404 when it was never recorded. */
+/** The run's record and its engine run, or 404 when its state was never recorded. */
 export function recordedRun(
     dir: string,
     session: SessionPaths | null,
     runId: string,
-): { record: RunRecord; session: SessionPaths; statePath: string } {
+): { record: RunRecord; session: SessionPaths; run: RunPaths } {
     const file = recordFile(dir, runId);
     if (!existsSync(file)) throw new HttpError(404, 'no recording for this run');
     const record = readRecord(dir, runId);
     if (!session || !record.engineRunId) {
         throw new HttpError(404, 'this run has no engine recording');
     }
-    const statePath = runPaths(session, record.engineRunId).state;
-    if (!existsSync(statePath)) throw new HttpError(404, 'the recorded run state is missing');
-    return { record, session, statePath };
+    const run = runPaths(session, record.engineRunId);
+    if (!runStateAvailable(run)) throw new HttpError(404, 'the recorded run state is missing');
+    return { record, session, run };
 }

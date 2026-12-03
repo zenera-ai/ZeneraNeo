@@ -83,11 +83,10 @@ sessions that ran against it.
                 20260825-143012-b104/
                     input.md
                     output.md
-                    state.json    immutable snapshot of this run
-                    report.html   `renderReportHtml` output
+                    report.html   `renderReportHtml` output, built when asked
                     graph.mmd     the same run as one Mermaid flowchart
-                    meta.json     usage, duration, exit, and the workspace and
-                                  memory it read
+                    meta.json     usage, duration, exit, the workspace and
+                                  memory it read, and the run's state snapshot
 ```
 
 `agents.yaml` is the marker, and there is no second one. A directory the loader
@@ -95,10 +94,20 @@ can read is a project - by path, from anywhere, on a machine that has never seen
 it. Being _named_ is the registry's business, and a name the directory already
 has is not worth a file of its own to hold.
 
-Two `state.json` files, deliberately. The one under `.data/` is mutable - it is
-what `zen run` resumes from. The one under `runs/<id>/` is a snapshot taken when
-that run finished and is never written again; it is what `report.html` was built
-from, and what makes a run reproducible after the session has moved on.
+One `state.json`, and a snapshot per run. The one under `.data/` is mutable - it
+is what `zen run` resumes from. Its trajectory only grows, so a finished run's
+state is its first `n` nodes: `meta.json` keeps that length, a digest of those
+nodes, and the rest of the state (`RunSnapshot`; `loadRunState` puts them back).
+That is what the report is built from and what makes a run reproducible after
+the session has moved on, without storing the conversation once per turn. A
+session whose history no longer begins with the run's - a different state put
+in its place - is refused rather than misread. Runs from before this kept a
+whole `runs/<id>/state.json`, which is still read first.
+
+Recorded model requests (`llm_call.request`) are stored the same way: as a
+manifest of references to the system prompt, the tool schemas and one blob per
+message (`putRequest` in `@zenera/neo`), so each request costs its new
+messages; `loadRecordedRequest` gives back the text a whole recording held.
 
 ### 3.3 Sessions and runs
 
@@ -1065,7 +1074,7 @@ takes the next free worker ahead of any new case.
   There is no HTML copy: `start` (and `serve`, when no tuning runs) serves the
   project with `@zenera/view`, which renders each `.md` in the browser and
   pushes it again when it changes. `finetune/view.json` holds the address.
-  A try's metrics are read from its run's `state.json` and kept in `run.json`;
+  A try's metrics are read from its run's state and kept in `run.json`;
   time is the gap between node stamps in one lane, as in report.html.
 
 ## 7.7. Reading a run - `zen inspect`

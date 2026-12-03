@@ -4,11 +4,13 @@ import {
     listRuns,
     listSessions,
     loadProjectEnv,
+    loadRunState,
     newestRun,
     readRunMeta,
     requireSession,
     runPaths,
     runPathsAt,
+    runStateAvailable,
     sessionIds,
     sessionPaths,
     type RunMeta,
@@ -20,6 +22,7 @@ import {
     buildRunReport,
     FilePayloadStore,
     isMemory,
+    loadRecordedRequest,
     memoryDir,
     MemoryStore,
     PayloadResolver,
@@ -285,7 +288,7 @@ async function report(at: Located, values: Flags, cwd: string, asJson: boolean):
  */
 async function graph(at: Located, values: Flags, cwd: string, asJson: boolean): Promise<void> {
     const { project, session, run } = at;
-    const state = await readState(run);
+    const state = await readState(session, run);
     const meta = await readRunMeta(run);
     const workspace = meta.workspace ?? session.workspace;
     const memoryAt = values.memory ? resolve(cwd, values.memory) : memoryPath(project, meta);
@@ -331,7 +334,7 @@ async function nodes(
     if (ids.length === 0) {
         throw usageError('node takes at least one id', 'zen inspect node n7 n9..n12');
     }
-    const trace = traceOf(await readState(run));
+    const trace = traceOf(await readState(session, run));
     let wanted: string[];
     try {
         wanted = parseNodeIds(ids, trace.byKey);
@@ -512,7 +515,7 @@ async function ask(
     interactive: boolean,
 ): Promise<void> {
     const { project, session, run } = at;
-    const trace = traceOf(await readState(run));
+    const trace = traceOf(await readState(session, run));
     let [id, ...words] = rest;
     if (!id && interactive) {
         const calls = replayableCalls(trace);
@@ -589,7 +592,7 @@ async function ask(
     const payloads = new PayloadResolver(new FilePayloadStore({ dir: session.blobs, id: 'file' }));
     // Deliberately not the preview fallback `node` uses: a truncated request is
     // not the call that happened, and an answer about it would be about nothing.
-    const recorded = parseRecordedRequest(await payloads.get(node.request));
+    const recorded = parseRecordedRequest(await loadRecordedRequest(payloads, node.request));
     const answer = await payloads.get(node.text);
     const toolCalls = await Promise.all(
         node.toolCalls.map(async (c) => ({
@@ -903,7 +906,7 @@ async function pickRun(
  * readable by a newer renderer.
  */
 async function rebuild(session: SessionPaths, run: RunPaths, store?: MemoryStore): Promise<void> {
-    const state = await readState(run);
+    const state = await readState(session, run);
     const payloads = new PayloadResolver(new FilePayloadStore({ dir: session.blobs, id: 'file' }));
     const { workspace } = await readRunMeta(run);
     const report = await buildRunReport(state, payloads, {
@@ -916,20 +919,20 @@ async function rebuild(session: SessionPaths, run: RunPaths, store?: MemoryStore
 }
 
 /**
- * The run itself. Everything here is derived from this file, which is why a
- * run directory is enough to ask any of these questions about one.
+ * The run itself. Everything here is derived from it, which is why a run
+ * directory (with its session) is enough to ask any of these questions.
  */
-async function readState(run: RunPaths): Promise<AgentState> {
-    if (!existsSync(run.state)) {
+async function readState(session: SessionPaths, run: RunPaths): Promise<AgentState> {
+    if (!runStateAvailable(run)) {
         throw invalidError(
             `run ${run.id} has no state to read`,
             'only a run that got far enough to save state can be inspected',
         );
     }
     try {
-        return assertState(JSON.parse(await readFile(run.state, 'utf8')));
+        return await loadRunState(session, run);
     } catch (err) {
-        throw invalidError(`${run.state}: ${err instanceof Error ? err.message : String(err)}`);
+        throw invalidError(`run ${run.id}: ${err instanceof Error ? err.message : String(err)}`);
     }
 }
 

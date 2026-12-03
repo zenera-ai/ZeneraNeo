@@ -1,5 +1,13 @@
-import { claimLock, ownLock, type RunIdentity } from '@zenera/neo';
-import { existsSync, mkdirSync, rmSync } from 'node:fs';
+import {
+    assertState,
+    claimLock,
+    hash,
+    ownLock,
+    type AgentState,
+    type RunIdentity,
+} from '@zenera/neo';
+import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
 import { basename, dirname, join, relative, resolve } from 'node:path';
 import { EngineError, EXIT, invalidError, usageError } from './errors.ts';
 import { readJson, writeJson } from './home.ts';
@@ -213,6 +221,7 @@ export interface RunPaths {
     dir: string;
     input: string;
     output: string;
+    /** the run's whole final state; written by older runs only, see `RunMeta.snapshot` */
     state: string;
     report: string;
     /** the same run as one Mermaid flowchart, for a model to read */
@@ -278,9 +287,9 @@ export function runPathsAt(dir: string): {
     if (resolve(run.dir) !== full) {
         throw wrong();
     }
-    if (!existsSync(run.state)) {
+    if (!runStateAvailable(run)) {
         throw invalidError(
-            `run ${runId} has no state.json`,
+            `run ${runId} has no saved state`,
             'only a run that got far enough to save state can be inspected',
         );
     }
@@ -303,6 +312,89 @@ export interface RunMeta {
     /** who the run acted for, when anyone */
     user?: RunIdentity;
     error?: string;
+    /** the run's final state, as a length of the session's; absent: `state.json` holds it */
+    snapshot?: RunSnapshot;
+}
+
+/**
+ * A run's final state without its trajectory, which is the session's own cut
+ * at a length. The session's trajectory only grows, so every run's is a prefix
+ * of it: storing it again per run would hold the conversation once per turn.
+ */
+export interface RunSnapshot {
+    trajectoryLength: number;
+    /** sha256 of that prefix as JSON: a session state the run did not grow into is refused */
+    trajectoryDigest: string;
+    state: Omit<AgentState, 'trajectory'>;
+}
+
+export function runSnapshot(state: AgentState): RunSnapshot {
+    const { trajectory, ...rest } = state;
+    return {
+        trajectoryLength: trajectory.length,
+        trajectoryDigest: hash(JSON.stringify(trajectory)),
+        state: rest,
+    };
+}
+
+/** Whether the run saved its final state: whole (`state.json`, older runs) or as a snapshot. */
+export function runStateAvailable(run: RunPaths): boolean {
+    if (existsSync(run.state)) return true;
+    let text: string;
+    try {
+        text = readFileSync(run.meta, 'utf8');
+    } catch (err) {
+        // A run killed before it recorded anything has no meta.
+        if ((err as NodeJS.ErrnoException).code === 'ENOENT') return false;
+        throw err;
+    }
+    return (JSON.parse(text) as Partial<RunMeta>).snapshot !== undefined;
+}
+
+/**
+ * The run's final state: its `state.json` when it wrote one, else its snapshot
+ * on the session's trajectory, which must still begin with the run's.
+ */
+export async function loadRunState(session: SessionPaths, run: RunPaths): Promise<AgentState> {
+    if (existsSync(run.state)) {
+        return assertState(JSON.parse(await readFile(run.state, 'utf8')));
+    }
+    const { snapshot } = await readRunMeta(run);
+    return fromSnapshot(run, snapshot, snapshot ? await readFile(session.state, 'utf8') : '');
+}
+
+/** `loadRunState` for a caller that cannot wait. */
+export function readRunState(session: SessionPaths, run: RunPaths): AgentState {
+    if (existsSync(run.state)) {
+        return assertState(JSON.parse(readFileSync(run.state, 'utf8')));
+    }
+    const { snapshot } = JSON.parse(readFileSync(run.meta, 'utf8')) as Partial<RunMeta>;
+    return fromSnapshot(run, snapshot, snapshot ? readFileSync(session.state, 'utf8') : '');
+}
+
+/** The run's state cut from the session's (`liveState`, its state.json text). */
+function fromSnapshot(
+    run: RunPaths,
+    snapshot: RunSnapshot | undefined,
+    liveState: string,
+): AgentState {
+    if (!snapshot) {
+        throw invalidError(
+            `run ${run.id} has no saved state`,
+            'only a run that got far enough to save state can be inspected',
+        );
+    }
+    const live = assertState(JSON.parse(liveState));
+    const trajectory = live.trajectory.slice(0, snapshot.trajectoryLength);
+    if (
+        trajectory.length !== snapshot.trajectoryLength ||
+        hash(JSON.stringify(trajectory)) !== snapshot.trajectoryDigest
+    ) {
+        throw invalidError(
+            `run ${run.id}'s state is gone: the session's history no longer begins with it`,
+        );
+    }
+    return { ...snapshot.state, trajectory } as AgentState;
 }
 
 export function writeRunMeta(p: RunPaths, meta: RunMeta): void {

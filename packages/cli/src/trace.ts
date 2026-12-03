@@ -1,6 +1,7 @@
 import {
     contentToText,
     coveredIds,
+    loadRecordedRequest,
     totalUsage,
     type AgentState,
     type Message,
@@ -901,6 +902,11 @@ export async function nodeDetail(
             .filter((p): p is Payload => !!p)
             .map((p) => [p.sha256, p]),
     );
+    const requests = new Set(
+        [...named.values()]
+            .flatMap((parts) => parts.filter((p) => p.name === 'request'))
+            .map((p) => p.payload?.sha256),
+    );
     // Resolved one at a time so that one missing blob costs one part rather
     // than the whole answer. A store can be pruned, copied without its blobs,
     // or simply older than the run — and a preview is still worth reading.
@@ -908,7 +914,7 @@ export async function nodeDetail(
         await Promise.all(
             [...wanted.values()].map(async (p): Promise<[string, string]> => [
                 p.sha256,
-                await resolve(payloads, p),
+                await resolve(payloads, p, requests.has(p.sha256)),
             ]),
         ),
     );
@@ -985,9 +991,9 @@ export function requestParts(json: string): NodePart[] {
 
 const GONE = '(the blob is not in this session’s store; only the preview survives)';
 
-async function resolve(payloads: PayloadResolver, p: Payload): Promise<string> {
+async function resolve(payloads: PayloadResolver, p: Payload, request = false): Promise<string> {
     try {
-        return await payloads.get(p);
+        return request ? await loadRecordedRequest(payloads, p) : await payloads.get(p);
     } catch {
         return p.preview ? `${p.preview}\n\n${GONE}` : GONE;
     }

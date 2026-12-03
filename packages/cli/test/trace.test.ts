@@ -707,7 +707,7 @@ describe('runPathsAt', () => {
 
     it('refuses a run that never saved state', () => {
         const dir = layout('20260101-120000-aaaa', '20260101-120500-bbbb');
-        expect(() => runPathsAt(dir)).toThrow(/no state.json/);
+        expect(() => runPathsAt(dir)).toThrow(/no saved state/);
     });
 });
 

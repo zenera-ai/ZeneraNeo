@@ -1,5 +1,6 @@
+import { isStamp, readRunState, runPaths, sessionPathsAt } from '@zenera/engine';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
-import { join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 
 // ---------------------------------------------------------------------------
 // Tokens per stage and model
@@ -130,18 +131,28 @@ const cache = new Map<string, { key: string; metrics: RunMetrics }>();
  */
 export function runMetrics(runDir: string): RunMetrics | undefined {
     const file = join(runDir, 'state.json');
-    if (!existsSync(file)) {
+    // A newer run keeps its state as a cut of its session's, so both files decide it.
+    const session = sessionPathsAt(dirname(dirname(runDir)));
+    const snapshot = !existsSync(file) && isStamp(basename(runDir));
+    const files = snapshot ? [join(runDir, 'meta.json'), session.state] : [file];
+    if (!files.every((f) => existsSync(f))) {
         return undefined;
     }
-    const st = statSync(file);
-    const key = `${st.mtimeMs}:${st.size}`;
-    const hit = cache.get(file);
+    const key = files
+        .map((f) => {
+            const st = statSync(f);
+            return `${st.mtimeMs}:${st.size}`;
+        })
+        .join('|');
+    const hit = cache.get(runDir);
     if (hit?.key === key) {
         return hit.metrics;
     }
     let root: unknown;
     try {
-        root = JSON.parse(readFileSync(file, 'utf8'));
+        root = snapshot
+            ? readRunState(session, runPaths(session, basename(runDir)))
+            : JSON.parse(readFileSync(file, 'utf8'));
     } catch {
         return undefined;
     }
@@ -247,7 +258,7 @@ export function runMetrics(runDir: string): RunMetrics | undefined {
         }
     };
     walk(root, undefined);
-    cache.set(file, { key, metrics: m });
+    cache.set(runDir, { key, metrics: m });
     return m;
 }
 

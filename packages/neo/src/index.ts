@@ -32,6 +32,7 @@ export * from './payload-stores/index.ts';
 export * from './payload.ts';
 export * from './project/index.ts';
 export * from './prompt.ts';
+export * from './recordedRequest.ts';
 export * from './runner.ts';
 export * from './services.ts';
 export * from './skill-providers/index.ts';

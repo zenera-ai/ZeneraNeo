@@ -3,6 +3,7 @@ import { buildMemorySlice, type ReportNode } from '../memory/report.ts';
 import type { MemoryStore } from '../memory/store.ts';
 import type { MemoryEdge } from '../memory/types.ts';
 import { collectPayloads, type Payload, type PayloadResolver } from '../payload.ts';
+import { expandRecordedRequest } from '../recordedRequest.ts';
 import type { AgentState } from '../state.ts';
 import type { TrajectoryNode } from '../trajectory.ts';
 
@@ -125,6 +126,17 @@ export async function buildRunReport(
     const limit = opts.maxBlobBytes ?? MAX_BLOB_BYTES;
     const refs: Payload[] = collectPayloads(state);
     const values = await payloads.getMany(refs);
+    // A request recorded as references is shown as the request it stands for.
+    for (const node of state.trajectory) {
+        if (node.type !== 'llm_call' || !node.request) continue;
+        const value = values.get(node.request.sha256);
+        if (value !== undefined) {
+            values.set(
+                node.request.sha256,
+                await expandRecordedRequest(value, node.request.store, payloads),
+            );
+        }
+    }
     const blobs: Record<string, string> = {};
     const truncated: string[] = [];
     const media: string[] = [];

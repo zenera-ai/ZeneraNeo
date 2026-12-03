@@ -17,7 +17,7 @@ import {
     type SandboxOptions,
 } from '@zenera/sandbox';
 import { runtimeDir } from '@zenera/engine';
-import { MemoryStore, isMemory } from '@zenera/neo';
+import { MemoryStore, isMemory, isRequestManifest, type AgentState } from '@zenera/neo';
 import { spawnSync } from 'node:child_process';
 import { generateKeyPairSync, randomUUID, sign, type KeyObject } from 'node:crypto';
 import { once } from 'node:events';
@@ -674,6 +674,31 @@ describe('a turn', () => {
         expect(html).toContain('id="run-data"');
         expect(html).toContain(PROJECT);
         expect(reports()).toEqual([]);
+
+        // Nor a whole state per turn; each run still reads back, recorded request included.
+        expect(
+            readdirSync(runsDir).filter((id) => existsSync(join(runsDir, id, 'state.json'))),
+        ).toEqual([]);
+        for (const { runId } of listed.runs) {
+            const trace = `${url}/api/sessions/${thread}/runs/${runId}/trace`;
+            const calls = (await (await call(`${trace}?types=llm_call`)).json()) as {
+                steps: { index: number }[];
+            };
+            expect(calls.steps.length).toBeGreaterThan(0);
+            const { part } = (await (
+                await call(`${trace}/${calls.steps[0].index}?part=request`)
+            ).json()) as { part: { text: string } };
+            expect(JSON.parse(part.text).messages.length).toBeGreaterThan(0);
+            expect(part.text).toContain('say hello');
+        }
+        const live = JSON.parse(
+            readFileSync(join(runsDir, '..', '.data', 'state.json'), 'utf8'),
+        ) as AgentState;
+        const requests = live.trajectory.flatMap((n) =>
+            n.type === 'llm_call' && n.request ? [n.request] : [],
+        );
+        expect(requests.length).toBeGreaterThan(0);
+        expect(requests.every((r) => isRequestManifest(r.preview ?? ''))).toBe(true);
     });
 
     describe('attached files', () => {

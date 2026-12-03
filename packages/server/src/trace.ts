@@ -11,15 +11,16 @@
 import {
     assertState,
     FilePayloadStore,
+    isRequestManifest,
+    loadRecordedRequest,
     PayloadResolver,
     type AgentState,
     type Payload,
     type TokenUsage,
     type TrajectoryNode,
 } from '@zenera/neo';
-import { runPaths } from '@zenera/engine';
+import { loadRunState, type RunPaths, type SessionPaths } from '@zenera/engine';
 import { Router, type Request } from 'express';
-import { readFile } from 'node:fs/promises';
 import { HttpError } from './http.ts';
 import { recordedRun } from './runRecords.ts';
 import type { ChatStore } from './store.ts';
@@ -209,9 +210,9 @@ export function toStep(f: Flat, index: number): TraceStep {
     return step;
 }
 
-async function loadState(statePath: string): Promise<AgentState> {
+async function loadState(session: SessionPaths, run: RunPaths): Promise<AgentState> {
     try {
-        return assertState(JSON.parse(await readFile(statePath, 'utf8')));
+        return await loadRunState(session, run);
     } catch (err) {
         throw new HttpError(
             500,
@@ -239,14 +240,14 @@ function only(req: Request, allowed: string[]): void {
 
 export async function openTrace(store: ChatStore, req: Request) {
     const t = store.thread(req);
-    const { record, session, statePath } = recordedRun(
+    const { record, session, run } = recordedRun(
         store.runsDir(t),
         store.existingSession(t),
         String(req.params.runId),
     );
-    const state = await loadState(statePath);
+    const state = await loadState(session, run);
     const payloads = new PayloadResolver(new FilePayloadStore({ dir: session.blobs, id: 'file' }));
-    const runDir = runPaths(session, record.engineRunId!).dir;
+    const runDir = run.dir;
     return { thread: t, record, runDir, state, payloads, flat: flatten(state.trajectory) };
 }
 
@@ -265,15 +266,16 @@ async function payloadPart(
     label: string,
     p: Payload,
     max = MAX_PART_CHARS,
+    read: (p: Payload) => Promise<string> = (q) => payloads.get(q),
 ): Promise<TracePart> {
     try {
-        const text = await payloads.get(p);
+        const text = await read(p);
         return {
             key,
             label,
             kind: 'text',
             text: text.length > max ? text.slice(0, max) : text,
-            bytes: p.size,
+            bytes: Buffer.byteLength(text),
             ...(text.length > max ? { truncated: true } : {}),
         };
     } catch (err) {
@@ -368,7 +370,10 @@ export async function stepParts(
                     key: 'request',
                     label: 'Recorded request',
                     kind: 'text',
-                    bytes: n.request.size,
+                    // A manifest's size is not the request's; that is known once it is rebuilt.
+                    ...(isRequestManifest(n.request.preview ?? '')
+                        ? {}
+                        : { bytes: n.request.size }),
                     deferred: true,
                 });
             }
@@ -491,6 +496,7 @@ export function traceRouter(store: ChatStore): Router {
                     'Recorded request',
                     f.node.request,
                     MAX_REQUEST_CHARS,
+                    (p) => loadRecordedRequest(payloads, p),
                 ),
             });
             return;

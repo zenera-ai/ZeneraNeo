@@ -30,12 +30,17 @@
 `@zenera/neo` is the runtime. This package is the wiring around it that makes a project folder
 runnable on a machine: the keyring and the project's `.env`, the sandbox (image, mounts, forwarded
 credentials), a session directory that persists the conversation, and the record every turn leaves
-behind (`state.json`, `report.html`, run metadata).
+behind (run metadata with the run's state snapshot, and `report.html`).
 
 Pass `report: false` to leave `report.html` out of that record. Each report embeds the session's
 whole history, so a long chat would otherwise keep one copy of it per turn; with it off, recording
 a turn also removes the reports earlier turns wrote. `renderRunReport(session, run)` builds the same
-page from the run's `state.json` when someone asks for it.
+page from the run's saved state when someone asks for it.
+
+A run's state is not stored whole: the session's trajectory only grows, so `meta.json` keeps its
+length and a digest (`RunSnapshot`), and `loadRunState(session, run)` (or `readRunState`) cuts it
+from the session's `.data/state.json`. Runs recorded before keep their own `state.json`, which is
+read first.
 
 It never prints and never prompts. Warnings go to the `Logger` you pass, errors are `EngineError`s
 with a code, and installing a container engine is a `preflight` the host supplies.

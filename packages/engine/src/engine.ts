@@ -68,6 +68,7 @@ import {
     acquire,
     createRun,
     readSessionMeta,
+    runSnapshot,
     writeRunMeta,
     writeSessionMeta,
     type Held,
@@ -535,7 +536,6 @@ export function envelope(engine: Engine, outcome: RunOutcome): Record<string, un
             dir: outcome.run.dir,
             input: outcome.run.input,
             output: outcome.run.output,
-            state: outcome.run.state,
             meta: outcome.run.meta,
             ...(outcome.report ? { report: outcome.report } : {}),
             ...(outcome.graph ? { graph: outcome.graph } : {}),
@@ -677,7 +677,6 @@ async function record(
 
     await writeFile(run.input, `${asText(input)}\n`, 'utf8');
     await writeFile(run.output, `${text}\n`, 'utf8');
-    writeJson(run.state, result.state, 0o644);
 
     let report: string | undefined;
     if (engine.report) {
@@ -745,6 +744,7 @@ async function record(
         memory: engine.memory,
         ...(engine.user ? { user: engine.user } : {}),
         error: result.state.error,
+        snapshot: runSnapshot(result.state),
     });
 
     return { run, result, text, durationMs, report, graph };

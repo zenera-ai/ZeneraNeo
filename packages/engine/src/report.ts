@@ -2,11 +2,10 @@
 // A report embeds the session's whole trajectory, so writing one per turn costs a long chat one
 // copy of its history per message; servers open their engines with `report: false` and call this
 // from their report route instead (zen server's and ZeneraLite's project pod's run debug routers).
-//   renderRunReport(session, run, opts) - the HTML for one recorded run, from its state.json
+//   renderRunReport(session, run, opts) - the HTML for one recorded run, from its saved state
 //   runReportAvailable(run)             - whether that run saved enough to build one
 //   dropRunReports(session)             - removes the reports earlier turns wrote, when they still did
 import {
-    assertState,
     buildRunReport,
     FilePayloadStore,
     isMemory,
@@ -15,12 +14,17 @@ import {
     renderReportHtml,
     WORKSPACE_MOUNT,
 } from '@zenera/neo';
-import { existsSync } from 'node:fs';
-import { readdir, readFile, rm } from 'node:fs/promises';
+import { readdir, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { invalidError } from './errors.ts';
-import { readRunMeta, type RunPaths, type SessionPaths } from './session.ts';
+import {
+    loadRunState,
+    readRunMeta,
+    runStateAvailable,
+    type RunPaths,
+    type SessionPaths,
+} from './session.ts';
 
 export interface RunReportOptions {
     /** the page title; the run id when unset */
@@ -29,7 +33,7 @@ export interface RunReportOptions {
 
 /** Whether the run got far enough to save the state a report is built from. */
 export function runReportAvailable(run: RunPaths): boolean {
-    return existsSync(run.state);
+    return runStateAvailable(run);
 }
 
 /** The run's report, built from its saved state and the session's payloads; nothing is written. */
@@ -41,7 +45,7 @@ export async function renderRunReport(
     if (!runReportAvailable(run)) {
         throw invalidError(`run ${run.id} has no state to build a report from`);
     }
-    const state = assertState(JSON.parse(await readFile(run.state, 'utf8')));
+    const state = await loadRunState(session, run);
     const meta = await readRunMeta(run);
     const payloads = new PayloadResolver(new FilePayloadStore({ dir: session.blobs, id: 'file' }));
     // The graph the run remembered into, for the words of what it recalled.
