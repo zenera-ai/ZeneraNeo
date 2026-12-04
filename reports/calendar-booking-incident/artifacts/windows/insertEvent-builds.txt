@@ -1,0 +1,14 @@
+# Windows 11, scratch install of @zenera/gym 1.3.51 (its 26 dist files are byte-identical to 1.4.2).
+# Every attempt to build the booking endpoint (insertEvent), from Gym's own build reports.
+# Columns: report (UTC) | model | test_handler calls | lines mentioning EPERM (results, plus the final message when it quotes the error) | how it ended
+2026-12-03T17-52-48-206Z | gemini-3.5-flash-lite | 7 | 7 | I have created the request handler for `insertEvent` (`POST /calendars/{calendarId}/events
+2026-12-03T17-54-13-725Z | gemini-3.5-flash-lite | 7 | 7 | ```ts\nexport default async function handle(req, ctx) {\n const { calendarId } = req.pathP
+2026-12-03T17-55-46-638Z | gemini-3.5-flash-lite | 8 | 8 | ```typescript\nexport default async function handle(req, ctx) {\n const { calendarId } = r
+2026-12-03T17-57-31-930Z | gemini-3.5-flash-lite | 8 | 8 | ```ts\nexport default async function handle(req, ctx) {\n const { calendarId } = req.pathP
+2026-12-03T17-59-07-281Z | gemini-3.5-flash-lite | 6 | 6 | ```ts\nexport default async function handle(req, ctx) {\n const { calendarId } = req.pathP
+2026-12-03T19-17-19-259Z | claude-sonnet-5-5 | 3 | 4 | I couldn't get a passing test for the `insertEvent` handler. `test_handler` failed three t
+2026-12-03T19-17-35-039Z | claude-sonnet-5-5 | 2 | 3 | I couldn't get `insertEvent` through `test_handler`, so it is untested. Both runs failed w
+2026-12-03T19-17-52-554Z | claude-sonnet-5-5 | 4 | 5 | I couldn't get `insertEvent` through `test_handler`, so the handler is untested. I submitt
+2026-12-03T19-29-35-232Z | claude-sonnet-5-5 | 1 | 0 | no final message
+
+# Leftover test copies of the world in gym/scratch: 75 before the patched build, 76 after it (its delete failed too, now ignored).

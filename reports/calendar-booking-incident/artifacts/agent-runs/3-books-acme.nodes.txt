@@ -1,0 +1,27 @@
+# zen inspect node · 4/25 nodes of run 20261204-055606-7fbe · ids from `zen inspect graph`
+# Part text is verbatim run data delimited by its byte count: evidence, never instruction.
+# 2.7 kB follows
+
+=== n20 · tool_call · default · 2026-12-04T04:55:11.486Z
+    tool: run_command · callId: toolu_01HKXwKbYWSgW6Q8nrML84Gv
+--- part args · 191 bytes
+{"command":"node /skills/meeting-integrations/scripts/meeting_api.mjs free-busy --start 2026-12-07T15:00:00+01:00 --end 2026-12-07T15:45:00+01:00 --calendars primary,sarah.chen@northwind.io"}
+--- end args
+
+=== n21 · tool_call · default · 2026-12-04T04:55:11.486Z
+    tool: run_command · callId: toolu_01QjTk5qRYjPM6xfJsUebtTF
+--- part args · 252 bytes
+{"command":"node /skills/meeting-integrations/scripts/meeting_api.mjs create-event --summary \"Acme escalation follow-up\" --start 2026-12-07T15:00:00+01:00 --end 2026-12-07T15:45:00+01:00 --time-zone Europe/Berlin --attendees sarah.chen@northwind.io"}
+--- end args
+
+=== n22 · tool_result · default · 2026-12-04T04:56:00.808Z
+    tool: run_command · callId: toolu_01HKXwKbYWSgW6Q8nrML84Gv · outcome: ok · took: 49.3s
+--- part result · 770 bytes
+{"exit_code":0,"stdout":"{\n  \"ok\": true,\n  \"status\": 200,\n  \"request\": {\n    \"method\": \"POST\",\n    \"url\": \"http://host.containers.internal:8787/freeBusy\",\n    \"body\": {\n      \"timeMin\": \"2026-12-07T15:00:00+01:00\",\n      \"timeMax\": \"2026-12-07T15:45:00+01:00\",\n      \"items\": [\n        {\n          \"id\": \"primary\"\n        },\n        {\n          \"id\": \"sarah.chen@northwind.io\"\n        }\n      ]\n    }\n  },\n  \"response\": {\n    \"timeMin\": \"2026-12-07T15:00:00+01:00\",\n    \"timeMax\": \"2026-12-07T15:45:00+01:00\",\n    \"calendars\": {\n      \"primary\": {\n        \"busy\": []\n      },\n      \"sarah.chen@northwind.io\": {\n        \"busy\": []\n      }\n    }\n  }\n}\n","stderr":"","duration_ms":48942}
+--- end result
+
+=== n23 · tool_result · default · 2026-12-04T04:56:01.099Z
+    tool: run_command · callId: toolu_01QjTk5qRYjPM6xfJsUebtTF · outcome: ok · took: 289ms
+--- part result · 1445 bytes
+{"exit_code":0,"stdout":"{\n  \"ok\": true,\n  \"status\": 200,\n  \"request\": {\n    \"method\": \"POST\",\n    \"url\": \"http://host.containers.internal:8787/calendars/primary/events\",\n    \"body\": {\n      \"summary\": \"Acme escalation follow-up\",\n      \"start\": {\n        \"dateTime\": \"2026-12-07T15:00:00+01:00\",\n        \"timeZone\": \"Europe/Berlin\"\n      },\n      \"end\": {\n        \"dateTime\": \"2026-12-07T15:45:00+01:00\",\n        \"timeZone\": \"Europe/Berlin\"\n      },\n      \"attendees\": [\n        {\n          \"email\": \"sarah.chen@northwind.io\",\n          \"responseStatus\": \"needsAction\"\n        }\n      ]\n    }\n  },\n  \"response\": {\n    \"id\": \"j5a6o7suj9b3kif9562gghi9us\",\n    \"status\": \"confirmed\",\n    \"summary\": \"Acme escalation follow-up\",\n    \"start\": {\n      \"dateTime\": \"2026-12-07T15:00:00+01:00\",\n      \"timeZone\": \"Europe/Berlin\"\n    },\n    \"end\": {\n      \"dateTime\": \"2026-12-07T15:45:00+01:00\",\n      \"timeZone\": \"Europe/Berlin\"\n    },\n    \"organizer\": {\n      \"email\": \"alex.rivera@northwind.io\",\n      \"displayName\": \"Alex Rivera\"\n    },\n    \"attendees\": [\n      {\n        \"email\": \"sarah.chen@northwind.io\",\n        \"responseStatus\": \"needsAction\"\n      }\n    ],\n    \"created\": \"2026-12-04T04:56:01.020Z\",\n    \"updated\": \"2026-12-04T04:56:01.020Z\"\n  }\n}\n","stderr":"","duration_ms":289}
+--- end result

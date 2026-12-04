@@ -1,0 +1,26 @@
+# Console output of reproduce.sh, clean zen home (only a model key; no cached endpoint code),
+# WSL2 Ubuntu 24.04.2, zen/@zenera/gym 1.4.2, Node 24.23.0, GYM_MODEL=anthropic/claude-sonnet-5-5.
+# Command: ZENERA_HOME=<fresh dir> GYM_MODEL=anthropic/claude-sonnet-5-5 OUT=<dir> reports/calendar-booking-incident/reproduce.sh
+# The "curl: (7)" line is the first health probe before Gym was listening; the script now hides it.
+
+curl: (7) Failed to connect to 127.0.0.1 port 8787 after 0 ms: Couldn't connect to server
+Gym is up on port 8787, world calendar-incident-1796360936, seed 42
+1. Book A and read it back from the listing
+      POST /calendars/primary/events "Tempo launch retro" -> HTTP 200, id j5a6o7suj9b3kif9562gghi9us
+PASS  A is in the calendar after a 200: Gym keeps state
+2. Book B (different title, time and attendee) on the same calendar
+      POST /calendars/primary/events "Acme escalation follow-up" -> HTTP 200, id j5a6o7suj9b3kif9562gghi9us
+      A's receipt: HTTP 200, id j5a6o7suj9b3kif9562gghi9us
+      GET A by id: HTTP 200, title "Acme escalation follow-up"
+      A by listing: NOT_BOOKED
+PASS  B got A's id and replaced A: a confirmed booking is gone
+PASS  fetching A by id still returns 200 (another meeting): that check cannot see the loss
+3. Check an event id nobody created
+      GET abcde12345: HTTP 200, title "Tempo 4.0 launch checklist check-in"
+      abcde12345 by listing: NOT_BOOKED
+PASS  the listing check rejects an id that was never booked
+PASS  Gym answers 200 for an id nobody created (it invents the record), so GET-by-id cannot verify a booking
+
+All checks passed.
+evidence: ~/zen-scratch/repro-run1
+exit: 0

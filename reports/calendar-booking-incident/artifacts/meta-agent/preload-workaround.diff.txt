@@ -1,0 +1,11 @@
+diff --git a/agents.yaml b/agents.yaml
+index 08056d2..7eee61a 100644
+--- a/agents.yaml
++++ b/agents.yaml
+@@ -55,4 +55,5 @@ agents:
+       # case needs one — among them a2ui and a2ui-charts, for forms and charts,
+       # data-analysis, and html-page for dashboards and for pages that call
+       # Python to read and change data.
+-      skills: {}
++      skills:
++          preload: [meeting-integrations]
