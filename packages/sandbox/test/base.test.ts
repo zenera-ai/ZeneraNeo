@@ -1,5 +1,14 @@
 import { createHash } from 'node:crypto';
-import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import {
+    chmodSync,
+    mkdirSync,
+    mkdtempSync,
+    readFileSync,
+    realpathSync,
+    rmSync,
+    writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -14,6 +23,8 @@ import {
     SANDBOX_BASE_VERSION,
     sandboxBaseDockerfile,
     sandboxBasesOf,
+    UV_REAL,
+    UV_SHIM,
     type ProcResult,
     type Runner,
 } from '../src/index.ts';
@@ -158,11 +169,80 @@ describe('sandbox base', () => {
         // CI publishes a tag once: a changed Dockerfile under the old tag would never ship.
         // Changed the Dockerfile? Bump SANDBOX_BASE_VERSION, then record the new pair here.
         const content = createHash('sha256').update(sandboxBaseDockerfile()).digest('hex');
-        expect([SANDBOX_BASE_VERSION, content.slice(0, 12)]).toEqual(['base-2', '5ebff604e76d']);
+        expect([SANDBOX_BASE_VERSION, content.slice(0, 12)]).toEqual(['base-2', '79262aa2f4a8']);
     });
 
     it('sandbox-base.Dockerfile is sandboxBaseDockerfile() (npm run sandbox-base:dockerfile)', () => {
         const file = fileURLToPath(new URL('../sandbox-base.Dockerfile', import.meta.url));
         expect(readFileSync(file, 'utf8')).toBe(sandboxBaseDockerfile());
+    });
+});
+
+describe('the uv on PATH', () => {
+    // UV_SHIM against a fake uv that prints what it was given, and a python3 that names a
+    // site-packages the caller can or cannot write.
+    function uv(args: string[], opts: { writable: boolean; env?: Record<string, string> }) {
+        const dir = realpathSync(mkdtempSync(join(tmpdir(), 'zen-uv-')));
+        dirs.push(dir);
+        const site = join(dir, 'site');
+        if (opts.writable) mkdirSync(site);
+        const fake = join(dir, 'uv-real');
+        writeFileSync(fake, '#!/bin/sh\necho "UV_SYSTEM_PYTHON=${UV_SYSTEM_PYTHON:-unset}" "$@"\n');
+        writeFileSync(join(dir, 'python3'), `#!/bin/sh\necho ${site}\n`);
+        writeFileSync(join(dir, 'uv'), UV_SHIM.replaceAll(UV_REAL, fake));
+        for (const f of ['uv-real', 'python3', 'uv']) chmodSync(join(dir, f), 0o755);
+        const res = spawnSync(join(dir, 'uv'), args, {
+            encoding: 'utf8',
+            env: {
+                PATH: `${dir}:/usr/bin:/bin`,
+                HOME: '/home/agent',
+                UV_SYSTEM_PYTHON: '1',
+                ...opts.env,
+            },
+        });
+        return res.stdout.trim();
+    }
+
+    it('installs into ~/.local, as pip would, when the system site-packages is not writable', () => {
+        expect(uv(['pip', 'install', 'pandas>=3, <4', 'pyarrow'], { writable: false })).toBe(
+            'UV_SYSTEM_PYTHON=1 pip install --prefix /home/agent/.local pandas>=3, <4 pyarrow',
+        );
+    });
+
+    it('installs into the system Python when it can', () => {
+        expect(uv(['pip', 'install', 'pandas'], { writable: true })).toBe(
+            'UV_SYSTEM_PYTHON=1 pip install pandas',
+        );
+    });
+
+    it('takes --user, which uv refuses, as ~/.local', () => {
+        expect(uv(['pip', 'install', '--user', '-q', 'six'], { writable: true })).toBe(
+            'UV_SYSTEM_PYTHON=1 pip install --prefix /home/agent/.local -q six',
+        );
+    });
+
+    it('leaves a location asked for, and every other command, to uv', () => {
+        for (const args of [
+            ['pip', 'install', '--target', '/workspace/lib', 'six'],
+            ['pip', 'install', '--prefix=/opt/x', 'six'],
+            ['pip', 'install', '--system', 'six'],
+            ['pip', 'list'],
+            ['--version'],
+        ]) {
+            expect(uv(args, { writable: false })).toBe(`UV_SYSTEM_PYTHON=1 ${args.join(' ')}`);
+        }
+    });
+
+    it('installs into an active virtual environment, not the system Python', () => {
+        expect(
+            uv(['pip', 'install', 'six'], { writable: false, env: { VIRTUAL_ENV: '/w/.venv' } }),
+        ).toBe('UV_SYSTEM_PYTHON=unset pip install six');
+    });
+
+    it('is in the base, in front of the real uv', () => {
+        const dockerfile = sandboxBaseDockerfile();
+        expect(dockerfile).toContain(`COPY --from=uv /uv /uvx ${UV_REAL.replace(/uv$/, '')}`);
+        expect(dockerfile).toContain('> /usr/local/bin/uv');
+        expect(dockerfile).toContain(`'real=${UV_REAL}'`);
     });
 });

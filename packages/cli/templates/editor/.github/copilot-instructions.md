@@ -1057,7 +1057,7 @@ needs goes into the project's image, so every agent has it.
 **Write `persist: true` unless you have a reason not to.** By default the
 container is _removed_ when the session closes, and only two paths survive it:
 `/workspace`, and `/home/agent` - which is `$HOME` inside, backed by the session
-directory. That covers `uv pip install --prefix ~/.local`, `npm config` and `~/.cache`, but it
+directory. That covers a user's own `uv pip install` (`~/.local`), `npm config` and `~/.cache`, but it
 does **not** cover the ordinary thing an agent actually does: `uv pip install X` or
 `apt-get install X` as root writes to the container's system paths, and those
 are gone on the next `zen run`. The agent then reinstalls, silently, every

@@ -29,9 +29,9 @@ TOKEN='[~.]?/?[A-Za-z0-9_.-]*(/[A-Za-z0-9_.*-]+)+'
 MOUNTS='^/(workspace|assets|skills)(/|$)'
 
 # English that happens to contain a slash, the placeholder paths of a worked
-# example, and `~/.local`: where `uv pip install --prefix ~/.local` puts a
-# package in the agent's own home, not a file it is told to open. Add to this
-# rather than teaching a reviewer to skip the same line every run.
+# example, and `~/.local`: where a user's own `uv pip install` puts a package
+# in the agent's home, not a file it is told to open. Add to this rather than
+# teaching a reviewer to skip the same line every run.
 NOISE='^(and/or|he/she|his/her|input/output|read/write|w/o|n/a|N/A|24/7|km/h|~/\.local)$|^(path|foo)/'
 
 # A url, stripped before tokenising rather than filtered after it — the token

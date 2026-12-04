@@ -1306,7 +1306,7 @@ model call:
 Two directories are bind-mounted into every container: the session's workspace
 at `/workspace`, and `sessions/<id>/.data/sandbox/home` as `$HOME`. The second
 is what makes a session self-contained the way the rest of it already is - a
-`uv pip install --prefix ~/.local` is still there when the session is reopened, and travels
+user's own `uv pip install` (into `~/.local`) is still there when the session is reopened, and travels
 with the directory when it is copied. Everything outside the two mounts is
 thrown away when the session closes, unless `sandbox.persist` says otherwise.
 

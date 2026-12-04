@@ -1059,7 +1059,7 @@ can be handed straight to a file tool, and a path a file tool reported can be
 handed straight to `run_command`, without the model having to translate either
 way. Changing `workdir` moves both names together.
 
-So `uv pip install --prefix ~/.local`, `npm config`, `~/.cache` and anything else an agent
+So a user's own `uv pip install` (into `~/.local`), `npm config`, `~/.cache` and anything else an agent
 puts in its home directory are still there when the session is opened again,
 and they travel with the session directory when it is copied.
 

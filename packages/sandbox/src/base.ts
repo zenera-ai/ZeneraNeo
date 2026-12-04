@@ -53,6 +53,56 @@ export const UV_VERSION = '0.13.12';
 /** Where the base keeps that browser; an ENV of the image, so every command finds it. */
 export const PLAYWRIGHT_BROWSERS_PATH = '/opt/ms-playwright';
 
+/** Where the base keeps the real uv; `uv` on PATH is UV_SHIM in front of it. */
+export const UV_REAL = '/usr/local/libexec/uv/uv';
+
+/**
+ * `uv` as the base runs it. uv has no `--user` and, unlike pip, does not fall back to the user's
+ * own site-packages when the system's is not writable, so a model writing `uv pip install pandas`
+ * (or the `pip install --user` habit, as `uv pip install --user`) as an unprivileged user would
+ * be refused. This puts such an install where pip would: under ~/.local, which the session's
+ * home keeps and python finds. A location asked for (`--prefix`, `--target`, `--python`,
+ * `--system`) and every other command go to uv unchanged; with a virtual environment active,
+ * uv installs into it (UV_SYSTEM_PYTHON, the base's default, would send it to the system's).
+ * No single quote anywhere: the Dockerfile writes it with printf '…'.
+ */
+export const UV_SHIM = `#!/bin/sh
+# The zen sandbox base: uv pip install as pip would do it, into ~/.local when the system
+# site-packages is not writable or --user is given (uv has neither). The real uv: ${UV_REAL}.
+real=${UV_REAL}
+# An active virtual environment is where uv installs, as pip does: UV_SYSTEM_PYTHON would
+# otherwise send every install to the system Python.
+if [ -n "\${VIRTUAL_ENV:-}" ]; then
+    exec env -u UV_SYSTEM_PYTHON "$real" "$@"
+fi
+if [ "$1" = pip ] && [ "$2" = install ]; then
+    user= located=
+    for a do
+        shift
+        case "$a" in
+            --user) user=1; continue ;;
+            --prefix|--prefix=*|--target|--target=*|-t|--python|--python=*|-p|--system) located=1 ;;
+        esac
+        set -- "$@" "$a"
+    done
+    if [ -z "$located" ] && { [ -n "$user" ] || [ ! -w "$(python3 -c "import site; print(site.getsitepackages()[0])")" ]; }; then
+        shift 2
+        exec "$real" pip install --prefix "\${HOME:-/tmp}/.local" "$@"
+    fi
+fi
+exec "$real" "$@"
+`;
+
+/** A text as the printf arguments of a Dockerfile RUN, one quoted line each. */
+function printfLines(text: string): string {
+    if (text.includes("'")) throw new Error('a printf-written file cannot hold a single quote');
+    return text
+        .trimEnd()
+        .split('\n')
+        .map((line) => `        '${line}' \\\n`)
+        .join('');
+}
+
 const REAL_EXECUTABLE = `-c 'import os, sys; print(os.path.realpath(sys.executable))'`;
 
 /**
@@ -81,11 +131,15 @@ FROM docker.io/library/node:24-bookworm-slim AS node
 FROM ghcr.io/astral-sh/uv:${UV_VERSION} AS uv
 FROM docker.io/library/python:3.14-slim-bookworm
 
-# uv installs Python packages: \`uv pip install <pkg>\` into the system Python (root, image
-# builds), \`uv pip install --prefix ~/.local <pkg>\` into the user's own (what \`pip install
-# --user\` did: uv has no --user). It never downloads a Python of its own, and keeps no cache:
-# installed files are copies, not links into one. pip stays, for Dockerfiles that call it.
-COPY --from=uv /uv /uvx /usr/local/bin/
+# uv installs Python packages: \`uv pip install <pkg>\` into the system Python, or into ~/.local
+# for a user who cannot write it (and for \`--user\`), as pip would: \`uv\` on PATH is a script
+# that adds \`--prefix ~/.local\` then. It never downloads a Python of its own, and keeps no
+# cache: installed files are copies, not links into one. pip stays, for Dockerfiles that call it.
+COPY --from=uv /uv /uvx /usr/local/libexec/uv/
+RUN printf '%s\\n' \\
+${printfLines(UV_SHIM)}        > /usr/local/bin/uv \\
+    && chmod 755 /usr/local/bin/uv \\
+    && ln -s /usr/local/libexec/uv/uvx /usr/local/bin/uvx
 ENV UV_SYSTEM_PYTHON=1 UV_PYTHON_DOWNLOADS=never UV_LINK_MODE=copy UV_NO_CACHE=1
 
 # Command-line tools agents reach for first: fetching, JSON, searching, archives.

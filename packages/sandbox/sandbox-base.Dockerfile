@@ -10,11 +10,40 @@ FROM docker.io/library/node:24-bookworm-slim AS node
 FROM ghcr.io/astral-sh/uv:0.13.12 AS uv
 FROM docker.io/library/python:3.14-slim-bookworm
 
-# uv installs Python packages: `uv pip install <pkg>` into the system Python (root, image
-# builds), `uv pip install --prefix ~/.local <pkg>` into the user's own (what `pip install
-# --user` did: uv has no --user). It never downloads a Python of its own, and keeps no cache:
-# installed files are copies, not links into one. pip stays, for Dockerfiles that call it.
-COPY --from=uv /uv /uvx /usr/local/bin/
+# uv installs Python packages: `uv pip install <pkg>` into the system Python, or into ~/.local
+# for a user who cannot write it (and for `--user`), as pip would: `uv` on PATH is a script
+# that adds `--prefix ~/.local` then. It never downloads a Python of its own, and keeps no
+# cache: installed files are copies, not links into one. pip stays, for Dockerfiles that call it.
+COPY --from=uv /uv /uvx /usr/local/libexec/uv/
+RUN printf '%s\n' \
+        '#!/bin/sh' \
+        '# The zen sandbox base: uv pip install as pip would do it, into ~/.local when the system' \
+        '# site-packages is not writable or --user is given (uv has neither). The real uv: /usr/local/libexec/uv/uv.' \
+        'real=/usr/local/libexec/uv/uv' \
+        '# An active virtual environment is where uv installs, as pip does: UV_SYSTEM_PYTHON would' \
+        '# otherwise send every install to the system Python.' \
+        'if [ -n "${VIRTUAL_ENV:-}" ]; then' \
+        '    exec env -u UV_SYSTEM_PYTHON "$real" "$@"' \
+        'fi' \
+        'if [ "$1" = pip ] && [ "$2" = install ]; then' \
+        '    user= located=' \
+        '    for a do' \
+        '        shift' \
+        '        case "$a" in' \
+        '            --user) user=1; continue ;;' \
+        '            --prefix|--prefix=*|--target|--target=*|-t|--python|--python=*|-p|--system) located=1 ;;' \
+        '        esac' \
+        '        set -- "$@" "$a"' \
+        '    done' \
+        '    if [ -z "$located" ] && { [ -n "$user" ] || [ ! -w "$(python3 -c "import site; print(site.getsitepackages()[0])")" ]; }; then' \
+        '        shift 2' \
+        '        exec "$real" pip install --prefix "${HOME:-/tmp}/.local" "$@"' \
+        '    fi' \
+        'fi' \
+        'exec "$real" "$@"' \
+        > /usr/local/bin/uv \
+    && chmod 755 /usr/local/bin/uv \
+    && ln -s /usr/local/libexec/uv/uvx /usr/local/bin/uvx
 ENV UV_SYSTEM_PYTHON=1 UV_PYTHON_DOWNLOADS=never UV_LINK_MODE=copy UV_NO_CACHE=1
 
 # Command-line tools agents reach for first: fetching, JSON, searching, archives.

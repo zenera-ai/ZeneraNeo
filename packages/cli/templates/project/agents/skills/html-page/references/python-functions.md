@@ -93,7 +93,7 @@ The rules:
   them. Never write a secret into a file of the page, and never return it.
 - Packages: prefer the standard library (`sqlite3`, `json`, `csv`,
   `urllib.request`). Anything else must be installed in the sandbox
-  (`uv pip install --prefix ~/.local <pkg>`); say which in your reply.
+  (`uv pip install <pkg>`); say which in your reply.
 
 ## Who is calling
 
