@@ -816,7 +816,7 @@ Rules that follow from the mount:
   file. Grant them, or the skill's own instructions cannot be followed (§3.5).
 - **The interpreter must already be in the sandbox image.** A skill whose
   script needs `pandas` is a `sandbox/Dockerfile` line that was never written -
-  not a first line that runs `pip install` on every turn (§3.7).
+  not a first line that runs `uv pip install` on every turn (§3.7).
 - **`/skills` is read-only.** A script that produces a file must take an output
   path and write it under `/workspace`.
 - **Write the absolute `/skills/<name>/...` path** in the skill body. The text is
@@ -1057,8 +1057,8 @@ needs goes into the project's image, so every agent has it.
 **Write `persist: true` unless you have a reason not to.** By default the
 container is _removed_ when the session closes, and only two paths survive it:
 `/workspace`, and `/home/agent` - which is `$HOME` inside, backed by the session
-directory. That covers `pip install --user`, `npm config` and `~/.cache`, but it
-does **not** cover the ordinary thing an agent actually does: `pip install X` or
+directory. That covers `uv pip install --prefix ~/.local`, `npm config` and `~/.cache`, but it
+does **not** cover the ordinary thing an agent actually does: `uv pip install X` or
 `apt-get install X` as root writes to the container's system paths, and those
 are gone on the next `zen run`. The agent then reinstalls, silently, every
 single time - and usually does not realise it has, because the previous run's

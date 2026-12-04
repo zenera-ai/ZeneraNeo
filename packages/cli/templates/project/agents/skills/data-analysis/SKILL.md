@@ -27,7 +27,7 @@ The project's sandbox image is expected to provide:
 | `pdftotext` (poppler-utils), `pandoc`                                                          | Pulling tables and text out of PDFs and documents                                                   |
 | `node`                                                                                         | Scripts, if easier than Python                                                                      |
 
-If an import fails, `pip install --user <package>` for this run and suggest
+If an import fails, `uv pip install --prefix ~/.local <package>` for this run and suggest
 adding it to the project's sandbox image (its `Dockerfile`).
 
 ## 1. Look at the data first

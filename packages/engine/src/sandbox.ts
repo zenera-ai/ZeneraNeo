@@ -52,7 +52,7 @@ import type { SessionPaths } from './session.ts';
 //
 // It lives in the session directory, which is the whole point. A session is
 // already a self-contained thing — copy the directory and its conversation,
-// memory and blobs travel with it — and a `pip install --user` that vanished
+// memory and blobs travel with it — and a `uv pip install --prefix ~/.local` that vanished
 // on close would be the only part of a session that did not. So `$HOME` is a
 // bind mount into `.data/sandbox/home`, and what the agent installs for itself
 // is still there when the session is opened again. Everything *outside* the

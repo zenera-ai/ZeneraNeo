@@ -231,7 +231,18 @@ async function obtain(
                     ...args,
                     build.context,
                 ],
-                { timeoutMs: BUILD_MS, signal: opts.signal },
+                {
+                    timeoutMs: BUILD_MS,
+                    signal: opts.signal,
+                    // The engine's own step lines, so a host watching a build of several
+                    // minutes sees which step it is on rather than the last thing said before it.
+                    onLine: (line) => {
+                        const step = buildStep(line);
+                        if (step) {
+                            say(`  ${step}`);
+                        }
+                    },
+                },
             ),
         );
         tail(built);
@@ -290,4 +301,20 @@ function first(res: ProcResult): string {
 function last(res: ProcResult): string {
     const lines = (res.stderr.trim() || res.stdout.trim()).split('\n').filter((l) => l.trim());
     return lines.slice(-2).join(' — ');
+}
+
+const STEP_LINE = /^(?:\[[^\]]*\]\s*)?STEP \d+\/\d+:/;
+const STEP_MAX = 160;
+
+/**
+ * An engine build line worth showing as progress — podman's `STEP 3/5: RUN pip install …` — cut
+ * to one short line; '' for everything else (the steps' own output).
+ */
+export function buildStep(line: string): string {
+    const text = line.trim();
+    if (!STEP_LINE.test(text)) {
+        return '';
+    }
+    const flat = text.replace(/\s+/g, ' ');
+    return flat.length > STEP_MAX ? `${flat.slice(0, STEP_MAX - 1)}…` : flat;
 }

@@ -39,7 +39,7 @@ commit the new version as superseding the old one.
    model cannot vouch for who someone is, and the run already knows. An argument
    is right only for a _different_ user the question names - `--assignee` - and
    then the script still checks `require_identity().role` before acting for them.
-7. **Use only what the sandbox image already has.** Do not `pip install` from
+7. **Use only what the sandbox image already has.** Do not `uv pip install` from
    the script or before running it.
 8. **Write it to a file and run the file**:
    `python /workspace/scripts/<name>.py --resource-id 42`. Never run Python

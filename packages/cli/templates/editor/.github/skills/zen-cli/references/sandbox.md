@@ -74,7 +74,7 @@ The shell's environment wins over the file; the keyring fills in the rest.
 ## `persist: true` is usually what you want
 
 Only `/workspace` and `/home/agent` survive an ephemeral container. A
-`pip install` as root, or an `apt-get install`, lands in the image's system
+`uv pip install` as root, or an `apt-get install`, lands in the image's system
 paths and is gone by the next run - so the agent silently reinstalls its
 toolchain every single time. `zen init` scaffolds `persist: true` for that
 reason.
@@ -107,7 +107,7 @@ policy, podman's own seccomp profile (never turned off), and never
 `--privileged`.
 
 `hardening: standard` (the default) stops there. `--cap-drop=ALL` breaks `apt`
-and `pip`, and installing a package is the ordinary use of a shell - so the
+and `uv`, and installing a package is the ordinary use of a shell - so the
 container is the boundary and nothing inside it is taken away.
 
 ```yaml

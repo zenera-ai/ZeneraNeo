@@ -107,6 +107,37 @@ describe('ensurePodmanImage', () => {
         );
     });
 
+    it('says each build step while the build runs, and none of the steps’ own output', async () => {
+        const output = [
+            'STEP 1/3: FROM base:1',
+            'STEP 2/3: RUN apt-get update   && apt-get install -y pandoc',
+            'Reading package lists...',
+            'STEP 3/3: RUN pip install pandas',
+            'Successfully installed pandas',
+        ];
+        const lines: string[] = [];
+        const run: Runner = async (bin, args, opts) => {
+            const line = [bin, ...args].join(' ');
+            if (line.startsWith('podman image exists')) {
+                return { code: 1, stdout: '', stderr: '', truncated: false, timedOut: false };
+            }
+            if (line.startsWith('podman build')) {
+                output.forEach((l) => opts?.onLine?.(l));
+            }
+            return { code: 0, stdout: '', stderr: '', truncated: false, timedOut: false };
+        };
+        await ensurePodmanImage(
+            { image: 'local:steps', build: { dockerfile: '/p/D', context: '/p' } },
+            { exec: run },
+            { onProgress: (l) => lines.push(l) },
+        );
+        expect(lines.filter((l) => l.includes('STEP'))).toEqual([
+            '  STEP 1/3: FROM base:1',
+            '  STEP 2/3: RUN apt-get update && apt-get install -y pandoc',
+            '  STEP 3/3: RUN pip install pandas',
+        ]);
+    });
+
     it('runs a step through the host’s slow wrapper', async () => {
         const f = engine({ 'podman image exists': { code: 1 } });
         const labels: string[] = [];

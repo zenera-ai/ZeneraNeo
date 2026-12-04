@@ -6,15 +6,17 @@
 # tools need, `requests`, `jsonschema`, `pyyaml`, `python-dateutil`,
 # `beautifulsoup4`, `numpy`, `pandas`, `scipy`, `matplotlib`, `pillow` and `lxml`
 # (Python), `axios` (Node), the command-line tools curl, jq,
-# ripgrep and unzip, and a headless Chromium for `zen page` (the html-page
-# skill's browser check). The tag is the base's own version, not zen's: zen
-# reaches the container from its runtime, so a zen upgrade rebuilds nothing
-# here (`zen check --fix` moves the tag when a new base comes out).
-# Pulled once; built here if it cannot be pulled.
+# ripgrep and unzip, a headless Chromium for `zen page` (the html-page
+# skill's browser check), and uv, which installs Python packages (`uv pip
+# install`: it fetches them in parallel, where pip fetches one at a time).
+# The tag is the base's own version, not zen's: zen reaches the container from
+# its runtime, so a zen upgrade rebuilds nothing here (`zen check --fix` moves
+# the tag when a new base comes out). Pulled once; built here if it cannot be
+# pulled.
 #
 # Add what this project always needs below rather than letting an agent install
-# it at run time: a root `pip install` or `apt-get` lands in the container's own
-# filesystem, which is thrown away.
+# it at run time: a root `uv pip install` or `apt-get` lands in the container's
+# own filesystem, which is thrown away.
 
 FROM ghcr.io/zenera-ai/zenera-sandbox:{{sandboxBase}}
 
@@ -28,7 +30,7 @@ RUN apt-get update \
 # Python libraries for data analysis and spreadsheets: dataframes, Excel, SQL
 # over files (DuckDB), Parquet/Arrow, and machine learning (scikit-learn,
 # LightGBM).
-RUN pip install --no-cache-dir \
+RUN uv pip install \
         "pandas>=3.1,<4" \
         "openpyxl>=3.1,<4" \
         "duckdb>=2.0,<3" \
@@ -46,5 +48,5 @@ RUN pip install --no-cache-dir \
 #     && rm -rf /var/lib/apt/lists/*
 #
 # More Python libraries for PDFs:
-# RUN pip install --no-cache-dir \
+# RUN uv pip install \
 #     pypdf

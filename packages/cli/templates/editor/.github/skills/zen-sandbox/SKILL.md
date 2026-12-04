@@ -137,7 +137,7 @@ zn-<key>-<digest>
 
 ### The Persistence Rule (`persist: true` vs `persist: false`)
 
-- **`persist: false` (ephemeral):** when the session finishes, the container is deleted (`podman rm --force --volumes`). Changes made to `/workspace` and `/home/agent` survive on the host; changes made to the root filesystem (such as `apt-get` or root `pip install`) are discarded.
+- **`persist: false` (ephemeral):** when the session finishes, the container is deleted (`podman rm --force --volumes`). Changes made to `/workspace` and `/home/agent` survive on the host; changes made to the root filesystem (such as `apt-get` or root `uv pip install`) are discarded.
 - **`persist: true` (recommended for development):** the container is stopped (`podman stop --time 2`) rather than removed. System packages and global caches survive between runs.
 - **Caveat:** because the container name depends on its configuration, **any edit to `sandbox:` in `agents.yaml` generates a new container name**, abandoning the persisted container rootfs. When dependencies must be permanent across config changes, bake them into the image using `sandbox.build`.
 
@@ -215,13 +215,13 @@ Every container runs with baseline safety controls:
 | Security Dimension   | `standard` (default)                        | `strict`                                          |
 | -------------------- | ------------------------------------------- | ------------------------------------------------- |
 | **Intended Use**     | General development, testing, builds        | Executing unreviewed or untrusted code            |
-| **Kernel Caps**      | Default set kept (allows `apt`, `pip`)      | `--cap-drop ALL` (all capabilities dropped)       |
+| **Kernel Caps**      | Default set kept (allows `apt`, `uv`)       | `--cap-drop ALL` (all capabilities dropped)       |
 | **Root Filesystem**  | Writable                                    | `--read-only` (immutable rootfs)                  |
 | **Temporary Space**  | Standard `/tmp`                             | `--tmpfs /tmp:rw,noexec,nosuid,nodev,size=64m`    |
 | **User Namespace**   | Rootless default (uid 0 inside = host user) | `--userns keep-id` (host uid inside, owns mounts) |
 | **Default Network**  | `bridge`                                    | `none`                                            |
 | **Default Ceilings** | `cpus: 4`, `memory: 4096`                   | `cpus: 2`, `memory: 2048`                         |
-| **Package Installs** | Allowed (`apt-get`, `pip`, `npm`)           | Refused (must pre-bake into Dockerfile)           |
+| **Package Installs** | Allowed (`apt-get`, `uv`, `npm`)            | Refused (must pre-bake into Dockerfile)           |
 | **Workspace**        | `/workspace` is read-write                  | `/workspace` is read-write                        |
 
 ### Key Strict Mode Nuances

@@ -158,7 +158,7 @@ describe('sandbox base', () => {
         // CI publishes a tag once: a changed Dockerfile under the old tag would never ship.
         // Changed the Dockerfile? Bump SANDBOX_BASE_VERSION, then record the new pair here.
         const content = createHash('sha256').update(sandboxBaseDockerfile()).digest('hex');
-        expect([SANDBOX_BASE_VERSION, content.slice(0, 12)]).toEqual(['base-1', 'cdd2ffe5480c']);
+        expect([SANDBOX_BASE_VERSION, content.slice(0, 12)]).toEqual(['base-2', '5ebff604e76d']);
     });
 
     it('sandbox-base.Dockerfile is sandboxBaseDockerfile() (npm run sandbox-base:dockerfile)', () => {

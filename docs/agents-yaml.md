@@ -917,7 +917,7 @@ restart policy, never `--privileged`, and podman's own seccomp profile, which
 is never turned off.
 
 `standard` stops there, deliberately. Dropping the kernel capabilities breaks
-`apt` and `pip`, and installing a package is the ordinary use of a shell - so
+`apt` and `uv`, and installing a package is the ordinary use of a shell - so
 under `standard` the container is the boundary and nothing inside it is taken
 away.
 
@@ -945,7 +945,7 @@ Name any of those keys yourself and your value wins - `network: bridge` under
 
 Two consequences worth stating plainly:
 
-- **Nothing can be installed at run time.** `apt`, `pip install`, `npm i` and
+- **Nothing can be installed at run time.** `apt`, `uv pip install`, `npm i` and
   anything else that writes outside the mounts stop working, so a strict
   project bakes its dependencies into the image with `build:` above. The
   persistent `$HOME` still works, but an install that needs the capabilities
@@ -1059,14 +1059,14 @@ can be handed straight to a file tool, and a path a file tool reported can be
 handed straight to `run_command`, without the model having to translate either
 way. Changing `workdir` moves both names together.
 
-So `pip install --user`, `npm config`, `~/.cache` and anything else an agent
+So `uv pip install --prefix ~/.local`, `npm config`, `~/.cache` and anything else an agent
 puts in its home directory are still there when the session is opened again,
 and they travel with the session directory when it is copied.
 
 ### `persist: true`, and why to write it
 
 What the two mounts do **not** cover is the ordinary case. An agent that runs
-`pip install duckdb` or `apt-get install` is root in its container, so the
+`uv pip install duckdb` or `apt-get install` is root in its container, so the
 package lands in the image's system paths - not under `$HOME` - and the next
 `zen run` starts from a fresh rootfs without it. The agent reinstalls on every
 run, and its own transcript from last time claims the install succeeded, so it

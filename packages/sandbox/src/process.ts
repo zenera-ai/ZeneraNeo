@@ -27,6 +27,11 @@ export interface ProcOptions {
      * would otherwise outlive it and hold its output open.
      */
     group?: boolean;
+    /**
+     * Each complete line of stdout and stderr as it arrives, uncapped by `maxBytes`: how a long
+     * build reports its steps while it runs. Runners other than `runProcess` may ignore it.
+     */
+    onLine?(line: string): void;
 }
 
 export interface ProcResult {
@@ -87,8 +92,36 @@ export const runProcess: Runner = (bin, args, opts = {}) =>
             return size + chunk.length;
         };
 
-        child.stdout.on('data', (c: Buffer) => (outSize = keep(out, outSize, c)));
-        child.stderr.on('data', (c: Buffer) => (errSize = keep(err, errSize, c)));
+        // A line split across chunks is kept until its end arrives; the last one, at close.
+        const lines = (): { add(chunk: Buffer): void; end(): void } => {
+            let partial = '';
+            return {
+                add(chunk) {
+                    const parts = (partial + chunk.toString('utf8')).split(/\r?\n|\r/);
+                    partial = parts.pop() ?? '';
+                    for (const line of parts) {
+                        opts.onLine?.(line);
+                    }
+                },
+                end() {
+                    if (partial) {
+                        opts.onLine?.(partial);
+                    }
+                    partial = '';
+                },
+            };
+        };
+        const outLines = opts.onLine ? lines() : undefined;
+        const errLines = opts.onLine ? lines() : undefined;
+
+        child.stdout.on('data', (c: Buffer) => {
+            outSize = keep(out, outSize, c);
+            outLines?.add(c);
+        });
+        child.stderr.on('data', (c: Buffer) => {
+            errSize = keep(err, errSize, c);
+            errLines?.add(c);
+        });
 
         // SIGTERM first so a well-behaved process can flush; SIGKILL after, so
         // one that ignores it cannot hold the turn open forever.
@@ -134,6 +167,8 @@ export const runProcess: Runner = (bin, args, opts = {}) =>
         });
 
         child.on('close', (code) => {
+            outLines?.end();
+            errLines?.end();
             finish(() =>
                 settle({
                     code: code ?? (timedOut ? 124 : 1),
