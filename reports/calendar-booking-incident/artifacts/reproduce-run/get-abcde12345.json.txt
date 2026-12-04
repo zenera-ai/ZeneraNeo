@@ -1,0 +1,39 @@
+{
+  "id": "abcde12345",
+  "status": "confirmed",
+  "summary": "Tempo 4.0 launch checklist check-in",
+  "description": "Go through the remaining launch checklist sign-offs (3 items left).\nhttps://meet.northwind.io/product-launch-checklist",
+  "location": "Berlin HQ · Havel",
+  "start": {
+    "dateTime": "2026-12-03T16:00:00+01:00",
+    "timeZone": "Europe/Berlin"
+  },
+  "end": {
+    "dateTime": "2026-12-03T16:30:00+01:00",
+    "timeZone": "Europe/Berlin"
+  },
+  "organizer": {
+    "email": "sarah.chen@northwind.io",
+    "displayName": "Sarah Chen"
+  },
+  "attendees": [
+    {
+      "email": "alex.rivera@northwind.io",
+      "displayName": "Alex Rivera",
+      "responseStatus": "accepted"
+    },
+    {
+      "email": "sarah.chen@northwind.io",
+      "displayName": "Sarah Chen",
+      "responseStatus": "accepted"
+    },
+    {
+      "email": "priya.n@northwind.io",
+      "displayName": "Priya Natarajan",
+      "optional": true,
+      "responseStatus": "accepted"
+    }
+  ],
+  "created": "2026-11-30T09:20:00.000Z",
+  "updated": "2026-12-02T11:05:00.000Z"
+}

@@ -1,0 +1,8 @@
+export default async function handle(req, ctx) {
+    const { calendarId, eventId } = req.pathParams;
+    const rec: any = await ctx.lookup('Event', eventId, { where: { calendarId } });
+    if (!rec) return ctx.fail(404, { error: 'Event not found' });
+    const { calendarId: _c, ...out } = rec;
+    if (!/^[a-v0-9]{5,1024}$/.test(String(out.id))) out.id = ctx.newId('[0-9a-f]{16}');
+    return out;
+}

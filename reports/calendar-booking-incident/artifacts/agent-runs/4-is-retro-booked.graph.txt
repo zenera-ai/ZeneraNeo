@@ -1,0 +1,86 @@
+%% Zenera Neo run trajectory — every node of one run, in order.
+%% run       20261204-055632-456c
+%% dir       ~/zen-scratch/api-integration/sessions/20261204-055004-fb2f/runs/20261204-055632-456c
+%% workspace ~/zen-scratch/api-integration/sessions/20261204-055004-fb2f/workspace
+%% agent     default · started as default
+%% phase     done
+%% nodes     31 · 9 llm · 6 tool calls · 0 forks
+%% tokens    137k in · 3.7k out
+%% elapsed   6m24s
+%% tools     run_command x6
+%% ---
+%% reading   nN is a node id · t+ counts from the start of the turn
+%%           dotted edges are fork/join and calls answered out of order
+%%           nodes are declared in run order; every edge is in one block below
+%% detail    zen inspect node n1 n2 n5..n9 --dir ~/zen-scratch/api-integration/sessions/20261204-055004-fb2f/runs/20261204-055632-456c
+%% why       zen inspect ask n5 "why did you do that?" --dir ~/zen-scratch/api-integration/sessions/20261204-055004-fb2f/runs/20261204-055632-456c
+%% ---
+flowchart TD
+    n1[/"n1 user input · @default · t+0.0s"/]
+    n2[/"n2 system prompt instructions.md a2ui-instructions.md files-instructions.md markdown-instructions.md tools-instru · t+0.0s · took 26ms"/]
+    n3["n3 skills meeting-integrations · t+0.0s"]
+    n4["n4 llm claude-sonnet-5-5 · 13k in 329 out · calls run_command · t+0.0s · took 4.1s"]
+    n5["n5 run_command node /skills/meeting-integrations/scripts/meeting_api.mjs free-busy --start 2026-12-07T10:00:00+01 · t+4.2s"]
+    n6["n6 run_command = exit code 0 · t+4.2s · took 95.6s"]
+    n7["n7 llm claude-sonnet-5-5 · 13k in 427 out · t+99.8s · took 8.7s"]
+    n8(["n8 final output · t+1m48s"])
+    n9[/"n9 user input · t+0.0s"/]
+    n10["n10 llm claude-sonnet-5-5 · 13k in 149 out · calls run_command · t+0.0s · took 3.0s"]
+    n11["n11 run_command node /skills/meeting-integrations/scripts/meeting_api.mjs create-event --summary Tempo launch retr · t+3.0s"]
+    n12["n12 run_command = exit code 1 · t+3.0s · took 791ms"]
+    n13["n13 llm claude-sonnet-5-5 · 14k in 259 out · calls run_command · t+3.8s · took 2.5s"]
+    n14["n14 run_command node /skills/meeting-integrations/scripts/meeting_api.mjs create-event --summary Tempo launch retr · t+6.2s"]
+    n15["n15 run_command = exit code 0 · t+6.2s · took 316ms"]
+    n16["n16 llm claude-sonnet-5-5 · 15k in 262 out · t+6.5s · took 3.2s"]
+    n17(["n17 final output · t+9.7s"])
+    n18[/"n18 user input · t+0.0s"/]
+    n19["n19 llm claude-sonnet-5-5 · 16k in 422 out · calls run_command run_command · t+0.0s · took 5.0s"]
+    n20["n20 run_command node /skills/meeting-integrations/scripts/meeting_api.mjs free-busy --start 2026-12-07T15:00:00+01 · t+5.0s"]
+    n21["n21 run_command node /skills/meeting-integrations/scripts/meeting_api.mjs create-event --summary Acme escalation f · t+5.0s"]
+    n22["n22 run_command = exit code 0 · t+5.0s · took 49.3s"]
+    n23["n23 run_command = exit code 0 · t+54.3s · took 291ms"]
+    n24["n24 llm claude-sonnet-5-5 · 17k in 508 out · t+54.6s · took 5.1s"]
+    n25(["n25 final output · t+59.7s"])
+    n26[/"n26 user input · t+0.0s"/]
+    n27["n27 llm claude-sonnet-5-5 · 17k in 235 out · calls run_command · t+0.0s · took 4.0s"]
+    n28["n28 run_command node /skills/meeting-integrations/scripts/meeting_api.mjs free-busy --start 2026-12-07T00:00:00+01 · t+4.0s"]
+    n29["n29 run_command = exit code 0 · t+4.0s · took 1.1s"]
+    n30["n30 llm claude-sonnet-5-5 · 19k in 1.1k out · t+5.1s · took 9.2s"]
+    n31(["n31 final output · t+14.3s"])
+
+%% flow — the order things happened
+    n1 --> n2
+    n2 --> n3
+    n3 --> n4
+    n4 --> n5
+    n5 --> n6
+    n6 --> n7
+    n7 --> n8
+    n8 --> n9
+    n9 --> n10
+    n10 --> n11
+    n11 --> n12
+    n12 --> n13
+    n13 --> n14
+    n14 --> n15
+    n15 --> n16
+    n16 --> n17
+    n17 --> n18
+    n18 --> n19
+    n19 --> n20
+    n20 --> n21
+    n21 --> n22
+    n22 --> n23
+    n23 --> n24
+    n24 --> n25
+    n25 --> n26
+    n26 --> n27
+    n27 --> n28
+    n28 --> n29
+    n29 --> n30
+    n30 --> n31
+
+%% calls — a call and the answer it waited for, when they are apart
+    n19 -.-> n21
+    n20 -.-> n22
+    n21 -.-> n23
