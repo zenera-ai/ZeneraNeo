@@ -178,7 +178,8 @@ describe('sandbox base', () => {
     });
 });
 
-describe('the uv on PATH', () => {
+// Each case spawns sh a few times: slow when the whole suite runs at once.
+describe('the uv on PATH', { timeout: 30_000 }, () => {
     // UV_SHIM against a fake uv that prints what it was given, and a python3 that names a
     // site-packages the caller can or cannot write.
     function uv(args: string[], opts: { writable: boolean; env?: Record<string, string> }) {
