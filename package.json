@@ -37,7 +37,7 @@
         "cli:unlink": "npm rm -g @zenera/cli",
         "release": "node scripts/release.mjs",
         "release:check": "npm run format:check && npm run typecheck && npx vitest run --exclude '**/live-*' && npm pack --dry-run $(node scripts/release.mjs workspaces)",
-        "release:publish": "npm publish --access public $(node scripts/release.mjs workspaces)",
+        "release:publish": "npm publish --access public --tag next $(node scripts/release.mjs workspaces)",
         "check:node": "node -e \"if (+process.versions.node.split('.')[0] < 24) { console.error('Node >=24 required (running ' + process.version + '). Run: nvm use'); process.exit(1); }\"",
         "demo": "npm run demo --silent -w examples/sdk --"
     },
