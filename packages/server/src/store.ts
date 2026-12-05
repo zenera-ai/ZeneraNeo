@@ -226,9 +226,6 @@ export async function imageReady(setup: SandboxSetup): Promise<void> {
     }
 }
 
-/** Where the agent image installs zen and the server. */
-const AGENT_APP_DIR = '/opt/zenera/app';
-
 /** The sandbox the server's sessions get: its factory, or none for podman on this machine. */
 export function serverSandbox(): SandboxFactory | undefined {
     const s = settings();
@@ -239,17 +236,11 @@ export function serverSandbox(): SandboxFactory | undefined {
 function sandboxFactory(s: ServerSettings): SandboxFactory {
     if (s.sandbox !== 'bwrap') return s.sandbox as SandboxFactory;
     // Every user's chats and graphs, the seed (the server's to read and write, through its
-    // tools), the zen home (its keyring), the project (its .env) and, in the agent image, the
-    // server's own install are not the command's; its own workspace and home are bound back in.
+    // tools), the zen home (its keyring) and the project (its .env) are not the command's; its
+    // own workspace and home are bound back in. The agent image's /opt/zenera/app stays visible:
+    // it is the `zen` commands run (/usr/local/bin/zen), and holds only published packages.
     const seed = memorySeed();
-    const hidden = [
-        s.root,
-        ...(seed ? [seed] : []),
-        home(),
-        s.projectDir,
-        ...(existsSync(AGENT_APP_DIR) ? [AGENT_APP_DIR] : []),
-        ...s.hidden,
-    ];
+    const hidden = [s.root, ...(seed ? [seed] : []), home(), s.projectDir, ...s.hidden];
     return (opts) => new BwrapSandbox(opts, { hidden, limits: s.commandLimits });
 }
 

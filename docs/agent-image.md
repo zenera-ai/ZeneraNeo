@@ -98,8 +98,8 @@ limits… })`; `listen({ port, host = '127.0.0.1' })`.
 - **Memory**: `<root>/users/<user>/memory/`, copied from the seed (the project's memory,
   `memorySeed`, or none) the first time the user needs one — single-flight, tmp + rename, `seed.json`
   recorded — then shared by that user's chats only.
-- bwrap hides the root, the seed, the zen home, the project and (in the image) `/opt/zenera/app` from
-  commands; their workspace and home are bound back in.
+- bwrap hides the root, the seed, the zen home and the project from commands; their workspace and
+  home are bound back in. `/opt/zenera/app` stays visible: commands' `zen` runs from it.
 - Limits: `maxRuns` overall, `maxUserRuns` per user.
 - Sandbox: `defaultSandbox()` — bwrap inside the agent image, podman anywhere else; or a factory.
 - `GET /api/status`: versions, auth mode, sandbox, image identity, root (`dir`, `version`, error),
