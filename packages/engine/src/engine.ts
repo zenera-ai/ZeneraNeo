@@ -433,6 +433,8 @@ function closingOnce(plugin: ZenPlugin): ZenPlugin {
         name: plugin.name,
         ...(plugin.tools ? { tools: (ctx) => plugin.tools!(ctx) } : {}),
         ...(plugin.sandbox ? { sandbox: (ctx) => plugin.sandbox!(ctx) } : {}),
+        // Dropped here, a refused model call would fail the run instead of suspending it.
+        ...(plugin.modelError ? { modelError: (err, ctx) => plugin.modelError!(err, ctx) } : {}),
         close: () => (closing ??= Promise.resolve(plugin.close?.())),
     };
 }

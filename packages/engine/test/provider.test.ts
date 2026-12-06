@@ -1,5 +1,6 @@
 // Tests for where an engine's sandbox comes from: a plugin that provides one, the host's own
-// factory, or podman — and the plugin closed exactly once whichever way the open goes.
+// factory, or podman — and the plugin closed exactly once whichever way the open goes. Also that a
+// plugin's modelError reaches the engine's runner (a refused model call suspends the run).
 import {
     InMemoryFs,
     PodmanSandbox,
@@ -10,6 +11,8 @@ import {
     type SandboxOptions,
 } from '@zenera/neo';
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -17,6 +20,7 @@ import {
     createSessionAt,
     openEngine,
     PODMAN_PROVIDER,
+    runEngine,
     readProjectEnv,
     type Engine,
     type SandboxContext,
@@ -237,5 +241,45 @@ describe('the host’s own variables', () => {
         const env = readProjectEnv(dir);
         expect(env?.refused.sort()).toEqual(['ZEN_SANDBOX_TOKEN', 'ZEN_SANDBOX_URL']);
         expect(env?.values).toEqual({ FOO: 'bar' });
+    });
+});
+
+describe('plugin hooks through openEngine', () => {
+    it('a plugin’s modelError reaches the runner: a refused model call suspends the run', async () => {
+        // Bifrost's refusal for a spent budget, before any provider call.
+        const gateway = createServer((_req, res) => {
+            res.writeHead(402, { 'content-type': 'application/json' });
+            res.end(
+                JSON.stringify({
+                    type: 'budget_exceeded',
+                    error: {
+                        message: 'Budget exceeded: customer acme budget exceeded: 1 >= 1 dollars',
+                    },
+                }),
+            );
+        });
+        await new Promise<void>((ok) => gateway.listen(0, '127.0.0.1', ok));
+        const { port } = gateway.address() as AddressInfo;
+        vi.stubEnv('OPENAI_BASE_URL', `http://127.0.0.1:${port}/v1`);
+        const asked: { callId: string; outOfCredits: boolean }[] = [];
+        const credits: ZenPlugin = {
+            name: 'credits',
+            modelError(_err, ctx) {
+                asked.push({ callId: ctx.callId, outOfCredits: ctx.outOfCredits });
+                return { reason: 'out_of_credits' };
+            },
+        };
+        const engine = await open(project('model: openai:gpt-4o-mini\nagents:\n  - name: solo\n'), {
+            plugins: [credits],
+            modelRetry: { windowMs: 0 },
+        });
+        try {
+            const outcome = await runEngine(engine, 'hello');
+            expect(asked).toEqual([{ callId: 'llm:0', outOfCredits: true }]);
+            expect(outcome.result.stopReason).toBe('suspended');
+        } finally {
+            await engine.close();
+            gateway.close();
+        }
     });
 });
