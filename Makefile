@@ -4,7 +4,9 @@ SHELL := /bin/bash
 
 .PHONY: patch minor
 
-# Waits on the last package in publish order: once it is on npm, all of them are.
+# Waits until the last package in publish order is `latest`: the release is published under
+# `next` and only the promote job moves `latest`, so "released" means users get it. A promote
+# that stops half-way shows in the Release workflow (and in `release.mjs status`), not here.
 patch minor:
 	npm run release:check
 	npm run release -- $@
@@ -14,10 +16,10 @@ patch minor:
 	last=$$(node scripts/release.mjs workspaces --paths | tail -1); \
 	name=$$(node -p "require('./$$last/package.json').name"); \
 	start=$$SECONDS; \
-	until npm view "$$name@$$version" version --prefer-online >/dev/null 2>&1; do \
+	until [ "$$(npm view "$$name" dist-tags.latest --prefer-online 2>/dev/null)" = "$$version" ]; do \
 		elapsed=$$((SECONDS - start)); \
 		if [ $$elapsed -ge 1200 ]; then echo "gave up after 20m - check the Release workflow on GitHub"; exit 1; fi; \
-		echo "waiting for $$name@$$version on npm ($${elapsed}s)..."; \
+		echo "waiting for $$name@$$version to become latest on npm ($${elapsed}s)..."; \
 		sleep 15; \
 	done; \
 	echo "released $$tag"
