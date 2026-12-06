@@ -4,9 +4,16 @@
 // survives JSON round-trips; fork branches cannot suspend. Also suspending at a model call through
 // `onModelError` (`site: 'llm'`): resume makes the call again, cancel ends the run, a new message
 // releases it, and nothing suspends once the answer started streaming or inside a fork branch.
-import { describe, expect, it } from 'vitest';
+// A refused auto-recall embedding before the call suspends at that call too, and recalls again.
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterAll, describe, expect, it } from 'vitest';
+import type { Embedder } from '../src/embedding.ts';
+import { isOutOfCredits, ProviderError } from '../src/failure.ts';
+import { MemoryIndex } from '../src/memory/index.ts';
+import { MemoryStore } from '../src/memory/store.ts';
 import type { Model, ModelRequest, ModelResponse } from '../src/model.ts';
-import { isOutOfCredits } from '../src/failure.ts';
 import { AgentRunner, SUPERSEDED_MESSAGE } from '../src/runner.ts';
 import { assertState, type AgentState } from '../src/state.ts';
 import { suspend, tool, zeroUsage, type ToolCall } from '../src/types.ts';
@@ -405,5 +412,111 @@ describe('suspending at a model call (onModelError)', () => {
         expect(res.stopReason).toBe('final');
         expect(res.state.suspended).toBeUndefined();
         expect(world.asked).toBe(0);
+    });
+});
+
+describe('suspending when the auto-recall before a model call is refused', () => {
+    const refused = () =>
+        new ProviderError(
+            { doing: 'embedding', api: 'embeddings.create', model: 'embed-small' },
+            'Budget exceeded: customer acme budget exceeded: 1 >= 1 dollars',
+            402,
+            new Error('402'),
+        );
+    const WAIT = { reason: 'out_of_credits', data: { kind: 'billing' } };
+    const dirs: string[] = [];
+    afterAll(() => dirs.forEach((d) => rmSync(d, { recursive: true, force: true })));
+
+    /** Recall embeds every new message; the embedder is refused while `world.broke`. */
+    async function setupRecall(opts: { onModelError?: boolean } = {}) {
+        const world = {
+            broke: true,
+            refusal: refused as () => Error,
+            embeds: 0,
+            calls: 0,
+            asked: [] as string[],
+        };
+        const embedder: Embedder = {
+            id: 'embed-small',
+            async embed(req) {
+                world.embeds++;
+                if (world.broke) throw world.refusal();
+                return { vectors: req.input.map(() => [1, 0]), dimensions: 2 };
+            },
+        };
+        const dir = mkdtempSync(join(tmpdir(), 'neo-suspend-recall-'));
+        dirs.push(dir);
+        const memory = new MemoryIndex({ store: await MemoryStore.open(dir), embedder });
+        const model: Model = {
+            id: 'scripted',
+            async generate(req: ModelRequest): Promise<ModelResponse> {
+                world.calls++;
+                return { usage: zeroUsage(), ...say(`you said: ${lastUser(req)}`) };
+            },
+        };
+        const runner = new AgentRunner({
+            model,
+            memory,
+            onModelError:
+                opts.onModelError === false
+                    ? undefined
+                    : (err, ctx) => {
+                          world.asked.push(ctx.model);
+                          return isOutOfCredits(err) ? WAIT : undefined;
+                      },
+        });
+        runner.agent({
+            name: 'main',
+            instructions: 'MAIN',
+            memory: { access: 'read', autoRecall: { query: 'last_user_input', limit: 3 } },
+        });
+        return { world, runner };
+    }
+
+    it('stops suspended at the model call before making it', async () => {
+        const { runner, world } = await setupRecall();
+        const res = await runner.run('main', 'hello');
+        expect(res.stopReason).toBe('suspended');
+        expect(res.state.suspended).toEqual([
+            expect.objectContaining({
+                callId: 'llm:0',
+                name: 'scripted',
+                site: 'llm',
+                reason: 'out_of_credits',
+            }),
+        ]);
+        expect(world.asked).toEqual(['embed-small']);
+        expect(world.calls).toBe(0);
+    });
+
+    it('resolved recalls again, then makes the call', async () => {
+        const { runner, world } = await setupRecall();
+        const paused = persist((await runner.run('main', 'hello')).state);
+        world.broke = false;
+        const res = await runner.resume(paused, {
+            answers: { 'llm:0': { status: 'resolved', rerun: true } },
+        });
+        expect(res.stopReason).toBe('final');
+        expect(res.output).toBe('you said: hello');
+        expect(world.embeds).toBe(2);
+        expect(world.calls).toBe(1);
+    });
+
+    it('fails as before when no handler is set, or the handler declines', async () => {
+        const none = await setupRecall({ onModelError: false });
+        await expect(none.runner.run('main', 'hello')).rejects.toThrow(/Budget exceeded/);
+
+        // Any other provider error is offered too; this handler answers nothing for it.
+        const declined = await setupRecall();
+        declined.world.refusal = () =>
+            new ProviderError(
+                { doing: 'embedding', api: 'embeddings.create', model: 'embed-small' },
+                'bad request',
+                400,
+                new Error('400'),
+            );
+        await expect(declined.runner.run('main', 'hello')).rejects.toThrow(/bad request/);
+        expect(declined.world.asked).toEqual(['embed-small']);
+        expect(declined.world.calls).toBe(0);
     });
 });

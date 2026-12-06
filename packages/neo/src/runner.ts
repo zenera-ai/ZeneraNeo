@@ -13,6 +13,7 @@ import {
     type RetryNotice,
     type StreamDelta,
 } from './events.ts';
+import { ProviderError } from './failure.ts';
 import { systemClock, type IdClock } from './ids.ts';
 import * as Kernel from './kernel.ts';
 import type { AgentFiles } from './tools/workspace.ts';
@@ -145,9 +146,12 @@ export interface RunnerOptions<TCtx = unknown> {
      * Asked when a model call fails, before the run fails with it. Returning a
      * `SuspendSpec` suspends the run at that call instead (`site: 'llm'` in
      * `state.suspended`); resuming makes the call again. For refusals that
-     * something outside the run can cure — a spending limit topped up. Only
-     * asked on the trunk, never in a fork branch, and only when nothing of the
-     * answer was streamed yet; an abort is never offered.
+     * something outside the run can cure — a spending limit topped up. Also
+     * asked when the auto-recall before a model call fails with a provider
+     * error (its embedding is refused first); a suspension then waits at that
+     * model call and resuming recalls again. Only asked on the trunk, never in
+     * a fork branch, and only when nothing of the answer was streamed yet; an
+     * abort is never offered.
      */
     onModelError?: ModelErrorHandler;
     /**
@@ -183,7 +187,7 @@ const DEFAULT_MODEL_RETRY: Required<ModelRetryPolicy> = {
 export interface ModelErrorContext {
     /** the suspension's id if it suspends: `llm:<n>`, `n` being the model calls made so far */
     callId: string;
-    /** the model's id */
+    /** the refused model's id: the model call's, or the recall embedding's */
     model: string;
     state: AgentState;
 }
@@ -457,7 +461,31 @@ export class AgentRunner<TCtx = unknown> {
                     }
                     state = await Kernel.applySystemPrompt(state, this.registry, env);
                     state = await this.#preload(state, env);
-                    state = await this.#autoRecall(state, env);
+                    try {
+                        state = await this.#autoRecall(state, env);
+                    } catch (err) {
+                        // The recall's embedding is the turn's first provider call, so a
+                        // spending limit refuses it before the model call: it may wait like
+                        // that call. A failed recall leaves no node, so resuming recalls again.
+                        const spec =
+                            branch || signal?.aborted || !(err instanceof ProviderError)
+                                ? undefined
+                                : await this.#onModelError?.(err, {
+                                      callId: modelCallId(state),
+                                      model: err.site.model,
+                                      state,
+                                  });
+                        if (!spec) {
+                            throw err;
+                        }
+                        state = Kernel.applyModelSuspension(
+                            state,
+                            { callId: modelCallId(state), name: this.#modelFor(state).id },
+                            spec,
+                            this.#clock.now(),
+                        );
+                        return yield* this.#finish(state, branch, 'suspended');
+                    }
                     yield tag(state, branch, { type: 'before_llm_call', state });
 
                     const req = await Kernel.buildRequest(state, this.registry, env);

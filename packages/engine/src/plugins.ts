@@ -64,8 +64,9 @@ export interface ZenPlugin {
         ctx: SandboxContext,
     ): SandboxProvider | undefined | Promise<SandboxProvider | undefined>;
     /**
-     * A model call failed: return a `SuspendSpec` to suspend the run at that
-     * call instead of failing it (see `RunnerOptions.onModelError`), e.g. to
+     * A model call failed, or the auto-recall embedding just before it: return
+     * a `SuspendSpec` to suspend the run at that model call instead of failing
+     * it (see `RunnerOptions.onModelError`), e.g. to
      * wait for a spending limit to be topped up; nothing lets the run fail as
      * usual. Plugins are asked in order and the first answer wins. A plugin
      * that throws is logged and skipped. Only asked for plugins asked for tools.
@@ -85,7 +86,7 @@ export interface ZenPlugin {
 export interface ModelErrorPluginContext {
     /** the suspension's id if the run suspends: `llm:<n>` */
     callId: string;
-    /** the model's id */
+    /** the refused model's id: the model call's, or the recall embedding's */
     model: string;
     /** the HTTP status, when the error carried one */
     status?: number;
