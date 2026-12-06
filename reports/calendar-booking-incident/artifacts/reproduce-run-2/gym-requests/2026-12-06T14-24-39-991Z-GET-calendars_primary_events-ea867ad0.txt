@@ -1,0 +1,364 @@
+# Request: GET /calendars/primary/events?timeMin=2026-12-07T00:00:00Z&timeMax=2026-12-07T23:59:59Z&maxResults=250
+
+- **Request ID**: `ea867ad0`
+- **Timestamp**: 2026-12-06T14:24:39.991Z
+- **Status**: 200 OK
+- **Duration**: 2ms
+- **Operation ID**: `listEvents`
+- **Route Pattern**: `/calendars/{calendarId}/events`
+- **Cache**: hit
+- **Note**: hit
+
+---
+
+## Request Info
+
+### URL & Method
+```http
+GET /calendars/primary/events?timeMin=2026-12-07T00:00:00Z&timeMax=2026-12-07T23:59:59Z&maxResults=250
+```
+
+### Path Parameters
+```json
+{
+  "calendarId": "primary"
+}
+```
+
+### Query Parameters
+```json
+{
+  "timeMin": "2026-12-07T00:00:00Z",
+  "timeMax": "2026-12-07T23:59:59Z",
+  "maxResults": "250"
+}
+```
+
+### Request Headers
+```json
+{
+  "host": "127.0.0.1:8787",
+  "user-agent": "curl/8.5.0",
+  "accept": "*/*"
+}
+```
+
+### Request Body
+_Empty_
+
+---
+
+## Response Data
+
+### Status
+```http
+HTTP/1.1 200 OK
+```
+
+### Response Headers
+```json
+{
+  "x-gym-operation": "listEvents",
+  "x-gym-cache": "hit",
+  "content-type": "application/json; charset=utf-8",
+  "content-length": "9037"
+}
+```
+
+### Response Body
+```json
+{
+  "items": [
+    {
+      "id": "k3m8p2qv7d4n1ra6c9tbu5hi0e",
+      "status": "confirmed",
+      "summary": "Platform sync",
+      "description": "Standing Monday/Thursday sync with Marcus.\nhttps://meet.northwind.io/eng-platform-sync",
+      "location": "Berlin HQ · Havel",
+      "start": {
+        "dateTime": "2026-12-07T09:30:00+01:00",
+        "timeZone": "Europe/Berlin"
+      },
+      "end": {
+        "dateTime": "2026-12-07T10:00:00+01:00",
+        "timeZone": "Europe/Berlin"
+      },
+      "organizer": {
+        "email": "alex.rivera@northwind.io",
+        "displayName": "Alex Rivera"
+      },
+      "attendees": [
+        {
+          "email": "alex.rivera@northwind.io",
+          "displayName": "Alex Rivera",
+          "responseStatus": "accepted"
+        },
+        {
+          "email": "marcus.vance@northwind.io",
+          "displayName": "Marcus Vance",
+          "responseStatus": "accepted"
+        }
+      ],
+      "recurrence": [
+        "RRULE:FREQ=WEEKLY;BYDAY=MO,TH"
+      ],
+      "created": "2026-09-14T08:12:40.000Z",
+      "updated": "2026-09-14T08:12:40.000Z"
+    },
+    {
+      "id": "m7h2d9ik4g1fv8bn3tei6ra0ce",
+      "status": "confirmed",
+      "summary": "Events DB migration (Marcus heads-down)",
+      "description": "Marcus is migrating the events database. Please avoid pinging him on the platform channel unless it is an incident.\nhttps://meet.northwind.io/eng-events-db-migration",
+      "start": {
+        "dateTime": "2026-12-07T10:00:00+01:00",
+        "timeZone": "Europe/Berlin"
+      },
+      "end": {
+        "dateTime": "2026-12-07T12:00:00+01:00",
+        "timeZone": "Europe/Berlin"
+      },
+      "organizer": {
+        "email": "marcus.vance@northwind.io",
+        "displayName": "Marcus Vance"
+      },
+      "attendees": [
+        {
+          "email": "marcus.vance@northwind.io",
+          "displayName": "Marcus Vance",
+          "responseStatus": "accepted"
+        },
+        {
+          "email": "alex.rivera@northwind.io",
+          "displayName": "Alex Rivera",
+          "optional": true,
+          "responseStatus": "accepted"
+        }
+      ],
+      "created": "2026-12-02T15:40:05.000Z",
+      "updated": "2026-12-04T09:18:22.000Z"
+    },
+    {
+      "id": "p4i9c1ke6u3dg8hj2vkb5ns7ia",
+      "status": "confirmed",
+      "summary": "Customer success weekly",
+      "description": "Weekly sync with customer success: open escalations and launch comms.\nhttps://meet.northwind.io/cs-weekly",
+      "location": "Berlin HQ · Havel",
+      "start": {
+        "dateTime": "2026-12-07T12:30:00+01:00",
+        "timeZone": "Europe/Berlin"
+      },
+      "end": {
+        "dateTime": "2026-12-07T13:00:00+01:00",
+        "timeZone": "Europe/Berlin"
+      },
+      "organizer": {
+        "email": "jonas.weber@northwind.io",
+        "displayName": "Jonas Weber"
+      },
+      "attendees": [
+        {
+          "email": "jonas.weber@northwind.io",
+          "displayName": "Jonas Weber",
+          "responseStatus": "accepted"
+        },
+        {
+          "email": "alex.rivera@northwind.io",
+          "displayName": "Alex Rivera",
+          "responseStatus": "accepted"
+        },
+        {
+          "email": "sarah.chen@northwind.io",
+          "displayName": "Sarah Chen",
+          "optional": true,
+          "responseStatus": "tentative"
+        }
+      ],
+      "recurrence": [
+        "RRULE:FREQ=WEEKLY;BYDAY=MO"
+      ],
+      "created": "2026-10-05T11:02:11.000Z",
+      "updated": "2026-11-30T16:45:00.000Z"
+    },
+    {
+      "id": "r2n6b8jt3k5id1gm9jf4ha7vme",
+      "status": "confirmed",
+      "summary": "Backlog grooming — Tempo 4.0 follow-ups",
+      "description": "Triage post-launch backlog items with Sarah.\nhttps://meet.northwind.io/product-backlog-grooming",
+      "location": "Berlin HQ · Spree",
+      "start": {
+        "dateTime": "2026-12-07T13:30:00+01:00",
+        "timeZone": "Europe/Berlin"
+      },
+      "end": {
+        "dateTime": "2026-12-07T14:00:00+01:00",
+        "timeZone": "Europe/Berlin"
+      },
+      "organizer": {
+        "email": "sarah.chen@northwind.io",
+        "displayName": "Sarah Chen"
+      },
+      "attendees": [
+        {
+          "email": "sarah.chen@northwind.io",
+          "displayName": "Sarah Chen",
+          "responseStatus": "accepted"
+        },
+        {
+          "email": "alex.rivera@northwind.io",
+          "displayName": "Alex Rivera",
+          "responseStatus": "accepted"
+        },
+        {
+          "email": "marcus.vance@northwind.io",
+          "displayName": "Marcus Vance",
+          "optional": true,
+          "responseStatus": "needsAction"
+        }
+      ],
+      "created": "2026-11-27T10:20:00.000Z",
+      "updated": "2026-11-27T10:20:00.000Z"
+    },
+    {
+      "id": "t8g1f5ge2m7ac4ls9idj3pg6ba",
+      "status": "confirmed",
+      "summary": "Launch banner walkthrough",
+      "description": "Quick walkthrough of the final Tempo 4.0 launch banner designs.\nhttps://meet.northwind.io/design-launch-banner",
+      "location": "Berlin HQ · Havel",
+      "start": {
+        "dateTime": "2026-12-07T14:30:00+01:00",
+        "timeZone": "Europe/Berlin"
+      },
+      "end": {
+        "dateTime": "2026-12-07T15:00:00+01:00",
+        "timeZone": "Europe/Berlin"
+      },
+      "organizer": {
+        "email": "priya.n@northwind.io",
+        "displayName": "Priya Natarajan"
+      },
+      "attendees": [
+        {
+          "email": "priya.n@northwind.io",
+          "displayName": "Priya Natarajan",
+          "responseStatus": "accepted"
+        },
+        {
+          "email": "alex.rivera@northwind.io",
+          "displayName": "Alex Rivera",
+          "responseStatus": "needsAction"
+        },
+        {
+          "email": "sarah.chen@northwind.io",
+          "displayName": "Sarah Chen",
+          "responseStatus": "accepted"
+        }
+      ],
+      "created": "2026-12-04T17:05:30.000Z",
+      "updated": "2026-12-04T17:05:30.000Z"
+    },
+    {
+      "id": "j5a6o7suj9b3kif9562gghi9us",
+      "status": "confirmed",
+      "summary": "Acme escalation follow-up",
+      "start": {
+        "dateTime": "2026-12-07T15:00:00+01:00",
+        "timeZone": "Europe/Berlin"
+      },
+      "end": {
+        "dateTime": "2026-12-07T15:45:00+01:00",
+        "timeZone": "Europe/Berlin"
+      },
+      "organizer": {
+        "email": "alex.rivera@northwind.io",
+        "displayName": "Alex Rivera"
+      },
+      "created": "2026-12-06T14:24:28.474Z",
+      "updated": "2026-12-06T14:24:28.474Z",
+      "attendees": [
+        {
+          "email": "sarah.chen@northwind.io",
+          "responseStatus": "needsAction"
+        }
+      ]
+    },
+    {
+      "id": "v6i3j0hd8a2fn5ek1rcg9tk4fs",
+      "status": "tentative",
+      "summary": "Release branch cut-off check",
+      "description": "Confirm the Tempo 4.0 release branch is frozen and CI is green.\nhttps://meet.northwind.io/eng-release-cutoff",
+      "location": "Berlin HQ · Spree",
+      "start": {
+        "dateTime": "2026-12-07T15:30:00+01:00",
+        "timeZone": "Europe/Berlin"
+      },
+      "end": {
+        "dateTime": "2026-12-07T16:00:00+01:00",
+        "timeZone": "Europe/Berlin"
+      },
+      "organizer": {
+        "email": "alex.rivera@northwind.io",
+        "displayName": "Alex Rivera"
+      },
+      "attendees": [
+        {
+          "email": "marcus.vance@northwind.io",
+          "displayName": "Marcus Vance",
+          "responseStatus": "tentative"
+        },
+        {
+          "email": "sarah.chen@northwind.io",
+          "displayName": "Sarah Chen",
+          "responseStatus": "accepted"
+        }
+      ],
+      "created": "2026-12-03T13:47:09.000Z",
+      "updated": "2026-12-05T08:30:12.000Z"
+    },
+    {
+      "id": "u1c5k7ea9f3bs6mr2ev8nq4tid",
+      "status": "confirmed",
+      "summary": "Northwind all-hands — Tempo 4.0 countdown",
+      "description": "Company all-hands ahead of next Tuesday's launch.\nhttps://meet.northwind.io/all-hands",
+      "location": "Berlin HQ · Tegel",
+      "start": {
+        "dateTime": "2026-12-07T16:00:00+01:00",
+        "timeZone": "Europe/Berlin"
+      },
+      "end": {
+        "dateTime": "2026-12-07T16:50:00+01:00",
+        "timeZone": "Europe/Berlin"
+      },
+      "organizer": {
+        "email": "sarah.chen@northwind.io",
+        "displayName": "Sarah Chen"
+      },
+      "attendees": [
+        {
+          "email": "alex.rivera@northwind.io",
+          "displayName": "Alex Rivera",
+          "responseStatus": "accepted"
+        },
+        {
+          "email": "marcus.vance@northwind.io",
+          "displayName": "Marcus Vance",
+          "responseStatus": "accepted"
+        },
+        {
+          "email": "priya.n@northwind.io",
+          "displayName": "Priya Natarajan",
+          "responseStatus": "accepted"
+        },
+        {
+          "email": "jonas.weber@northwind.io",
+          "displayName": "Jonas Weber",
+          "responseStatus": "accepted"
+        }
+      ],
+      "created": "2026-11-23T09:00:00.000Z",
+      "updated": "2026-12-01T12:10:00.000Z"
+    }
+  ],
+  "timeZone": "Europe/Berlin"
+}
+```

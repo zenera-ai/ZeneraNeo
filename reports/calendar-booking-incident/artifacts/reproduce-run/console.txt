@@ -1,3 +1,4 @@
+# Earlier cold-cache run before stricter listing and overwrite checks were added; see ../reproduce-run-2/ for the current run.
 # Console output of reproduce.sh, clean zen home (only a model key; no cached endpoint code),
 # WSL2 Ubuntu 24.04.2, zen/@zenera/gym 1.4.2, Node 24.23.0, GYM_MODEL=anthropic/claude-sonnet-5-5.
 # Command: ZENERA_HOME=<fresh dir> GYM_MODEL=anthropic/claude-sonnet-5-5 OUT=<dir> reports/calendar-booking-incident/reproduce.sh

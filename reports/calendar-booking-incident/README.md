@@ -2,7 +2,7 @@
 
 > **Customer report:** "The agent told me it booked the call, but the meeting is not in the calendar."
 
-This report reproduces that failure mode using example 02 (`examples/projects/02-api-integration`) against Zenera Gym, traces what happened across the agent, integration tooling, and mock service layers, and outlines concrete changes to cut future triage time to a few minutes. All tests were run on 2026-12-04 against `zen` 1.4.2 (commit `28fb6a8`); full version details are in [Environment](#environment).
+This report reproduces that failure mode using example 02 (`examples/projects/02-api-integration`) against Zenera Gym, traces what happened across the agent, integration tooling, and mock service layers, and outlines concrete changes to cut future triage time to a few minutes. All tests were run on 2026-12-04 and 2026-12-06 against `zen` 1.4.2 (commit `28fb6a8`); full version details are in [Environment](#environment).
 
 ## Summary
 
@@ -28,24 +28,28 @@ GYM_MODEL=anthropic/claude-sonnet-5-5 reports/calendar-booking-incident/reproduc
 
 The script exits non-zero if any assertion fails, stops Gym on exit (verifying that the port is released), and deletes its temporary world. On a cold cache, the first run takes a few minutes while Gym generates handler code for the three calendar endpoints.
 
-Below is the output from a cold-cache run using an isolated `ZENERA_HOME` initialized only with the provider keyring entry (no cached handlers or prior worlds), captured in [`artifacts/reproduce-run/console.txt`](artifacts/reproduce-run/console.txt):
+Below is the output from a cold-cache run using an isolated `ZENERA_HOME` initialized only with the provider keyring entry (no cached handlers or prior worlds), captured in [`artifacts/reproduce-run-2/console.txt`](artifacts/reproduce-run-2/console.txt). An earlier cold-cache run from before the stricter listing and overwrite checks were added is in [`artifacts/reproduce-run/console.txt`](artifacts/reproduce-run/console.txt).
 
 ```text
 1. Book A and read it back from the listing
       POST /calendars/primary/events "Tempo launch retro" -> HTTP 200, id j5a6o7suj9b3kif9562gghi9us
 PASS  A is in the calendar after a 200: Gym keeps state
-2. Book B (different title, time and attendee) on the same calenda
+2. Book B (different title, time and attendee) on the same calendar
       POST /calendars/primary/events "Acme escalation follow-up" -> HTTP 200, id j5a6o7suj9b3kif9562gghi9us
+      A's receipt: HTTP 200, id j5a6o7suj9b3kif9562gghi9us
       GET A by id: HTTP 200, title "Acme escalation follow-up"
       A by listing: NOT_BOOKED
+      B by listing: BOOKED
 PASS  B got A's id and replaced A: a confirmed booking is gone
 PASS  fetching A by id still returns 200 (another meeting): that check cannot see the loss
 3. Check an event id nobody created
-      GET abcde12345: HTTP 200, title "Tempo 4.0 launch checklist check-in"
+      GET abcde12345: HTTP 200, title "Alex / Sarah 1:1"
       abcde12345 by listing: NOT_BOOKED
 PASS  the listing check rejects an id that was never booked
 PASS  Gym answers 200 for an id nobody created (it invents the record), so GET-by-id cannot verify a booking
 ```
+
+If the listing request itself fails (non-200 HTTP status, invalid JSON, or missing `items` array), `verify_booking` returns `ERROR (…)` rather than `NOT_BOOKED`, ensuring a broken read never satisfies a check.
 
 Step 3 serves as the negative control (intentional failure case): passing a fabricated ID (`abcde12345`) fools the naive `GET`-by-ID check into returning 200, whereas `verify_booking` rejects it.
 
@@ -93,7 +97,7 @@ Gym validates its own outgoing responses against the OpenAPI spec at runtime. Tw
 
 ### Observed in this reproduction
 
-1. **Deterministic ID collision under `--seed` silently overwrites prior bookings.** `seedFor()` derives the per-request seed solely from operation, path parameters, and query string ([server.ts:773](../../packages/gym/src/server.ts#L773)), `ctx.newId()` draws from that seeded generator ([runtime.ts:301](../../packages/gym/src/runtime.ts#L301)), and `WorldStore` writes via `ON CONFLICT DO UPDATE` ([store.ts:43](../../packages/gym/src/store.ts#L43)). This reproduced both with the agent and via `reproduce.sh` across two independently generated builds of the booking handler.
+1. **Deterministic ID collision under `--seed` silently overwrites prior bookings.** `seedFor()` derives the per-request seed solely from operation, path parameters, and query string ([server.ts:773](../../packages/gym/src/server.ts#L773)), `ctx.newId()` draws from that seeded generator ([runtime.ts:301](../../packages/gym/src/runtime.ts#L301)), and `WorldStore` writes via `ON CONFLICT DO UPDATE` ([store.ts:43](../../packages/gym/src/store.ts#L43)). This reproduced both with the agent and via `reproduce.sh` across three independently generated builds of the booking handler.
 2. **No read-back tool in the generated skill, and a mock design that defeats naive ID lookups.** The generated skill includes no `get-event` or `list-events` command. Even if `get-event` existed, `ctx.lookup()` asks the world agent to synthesize missing records on demand ([runtime.ts:253](../../packages/gym/src/runtime.ts#L253)), causing any well-formed ID lookup to return HTTP 200.
 3. **Masked command failures and orphaned server-side writes on timeout.** In the runtime, a non-zero script exit is still recorded as a successful tool call (`outcome: ok`) because `isError` is set only when the tool runner throws ([runner.ts:872](../../packages/neo/src/runner.ts#L872)). Separately, when the sandbox killed a slow free/busy check at the 120 s timeout, it returned `exit_code: 0` alongside `timed_out: true` ([process.ts:139](../../packages/sandbox/src/process.ts#L139) evaluates `code ?? (timedOut ? 124 : 1)`, keeping the `0` exit of the stopped `podman exec` client). Gym finished processing that abandoned request after **192 s** (72 s after the command was killed) and wrote new calendar events while nobody was waiting. I did not test timing out a booking write directly, though the same disconnect would allow a slow write to commit in Gym after the agent gave up waiting for a receipt.
 
@@ -162,7 +166,7 @@ Ranked by how directly each mechanism explains a user holding a booking confirma
 - **Live calendar and mail APIs.** The live-calendar root causes listed above are engineering inferences.
 - **Whether adding a `pattern` constraint to `eventId` in `calendar.yaml`** (recommendation 6) stops generated handlers from rewriting IDs.
 - **Attendee free/busy visibility.** Organizer bookings missing from attendees' calendars were observed by the agent via free/busy queries, not checked directly in the SQLite store.
-- **Cross-build handler variation.** Because Gym generates endpoint code with a model on a cold cache, another reviewer's Gym will synthesize its own handlers. Here, the seeded overwrite reproduced across two independent builds, and [`reproduce.sh`](reproduce.sh) reports explicitly if a fresh build behaves differently.
+- **Cross-build handler variation.** Because Gym generates endpoint code with a model on a cold cache, another reviewer's Gym will synthesize its own handlers. Here, the seeded overwrite reproduced across three independent builds, and [`reproduce.sh`](reproduce.sh) reports explicitly if a fresh build behaves differently.
 
 ## Environment
 
@@ -178,14 +182,15 @@ Ranked by how directly each mechanism explains a user holding a booking confirma
 
 ## Artifacts
 
-| Path                                                                               | Contents                                                                                                                                                                       |
-| ---------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| [`reproduce.sh`](reproduce.sh)                                                     | Self-contained reproduction and verification script                                                                                                                            |
-| [`artifacts/reproduce-run/`](artifacts/reproduce-run/)                             | One clean script run: console output, raw HTTP responses, Gym console log, and request dumps                                                                                   |
-| [`artifacts/gym-handlers/`](artifacts/gym-handlers/)                               | Endpoint handlers generated in that run (`insertEvent`, `listEvents`, `getEvent`), plus two earlier builds that rewrote IDs (`earlier-build-linux/`, `earlier-build-windows/`) |
-| [`artifacts/gym-console-regeneration.txt`](artifacts/gym-console-regeneration.txt) | Gym console capture when it regenerated the listing handler after a schema failure (Linux and Windows)                                                                         |
-| [`artifacts/agent-runs/`](artifacts/agent-runs/)                                   | Agent run artifacts: `zen inspect` graphs and nodes, final answers, Gym write logs, post-run world state, mailbox growth query, and the first-turn HTTP 400 log                |
-| [`artifacts/meta-agent/`](artifacts/meta-agent/)                                   | Meta-agent build summary, `SPECIFICATION.md` feedback questions, prompt diff, `--ask` failure log, and the `preload` workaround diff                                           |
-| [`artifacts/windows/`](artifacts/windows/)                                         | Windows-only `EPERM` defect: booking-endpoint build summaries, one trace per model, and the local diagnostic patch (not part of this change)                                   |
+| Path                                                                               | Contents                                                                                                                                                                                    |
+| ---------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [`reproduce.sh`](reproduce.sh)                                                     | Self-contained reproduction and verification script                                                                                                                                         |
+| [`artifacts/reproduce-run-2/`](artifacts/reproduce-run-2/)                         | Clean run of the current script: console output, raw HTTP responses, Gym console log, request dumps, and the endpoint code Gym wrote                                                        |
+| [`artifacts/reproduce-run/`](artifacts/reproduce-run/)                             | Earlier clean run, first version of the script: console output, raw HTTP responses, Gym console log, and request dumps                                                                      |
+| [`artifacts/gym-handlers/`](artifacts/gym-handlers/)                               | Endpoint handlers generated in the earlier clean run (`insertEvent`, `listEvents`, `getEvent`), plus two earlier builds that rewrote IDs (`earlier-build-linux/`, `earlier-build-windows/`) |
+| [`artifacts/gym-console-regeneration.txt`](artifacts/gym-console-regeneration.txt) | Gym console capture when it regenerated the listing handler after a schema failure (Linux and Windows)                                                                                      |
+| [`artifacts/agent-runs/`](artifacts/agent-runs/)                                   | Agent run artifacts: `zen inspect` graphs and nodes, final answers, Gym write logs, post-run world state, mailbox growth query, and the first-turn HTTP 400 log                             |
+| [`artifacts/meta-agent/`](artifacts/meta-agent/)                                   | Meta-agent build summary, `SPECIFICATION.md` feedback questions, prompt diff, `--ask` failure log, and the `preload` workaround diff                                                        |
+| [`artifacts/windows/`](artifacts/windows/)                                         | Windows-only `EPERM` defect: booking-endpoint build summaries, one trace per model, and the local diagnostic patch (not part of this change)                                                |
 
 Evidence files use `.txt` extensions so the repository's Prettier hook leaves captured logs and dumps byte-for-byte untouched. Local home-directory paths have been replaced with `~`.

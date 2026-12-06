@@ -1,7 +1,7 @@
 # The first turn of example 02 with Claude failed before the agent did anything, twice.
 # zen/@zenera/* 1.4.2, project built by `zen meta run /spec-sync-project` (Claude Sonnet 5.5).
 # No run record exists for either attempt: the session folders contain only .data/session.json and
-# payload blobs, and runs/ is empty (see README, "Other defects found on the way").
+# payload blobs, and runs/ is empty (see README, "Additional defects found").
 
 ## Interactive (`zen run`, question typed in the chat)
     1ms  load skill meeting-integrations  loaded: meeting-integrations

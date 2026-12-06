@@ -67,33 +67,52 @@ curl -fsS --retry 90 --retry-delay 2 --retry-connrefused "$BASE/__gym/health" >/
 say "Gym is up on port ${PORT}, world ${WORLD}, seed 42"
 
 # --- HTTP helpers (first calls are slow while Gym writes each endpoint's code) -------------
-# json <file> <expression over r>: evaluate a JavaScript expression against a JSON file.
-json() { node -e 'const r=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));console.log(eval(process.argv[2]) ?? "")' "$1" "$2"; }
+# Values reach node as arguments, never pasted into code, so quotes in a title cannot break it.
+# A failed connection leaves the HTTP status as 000 and reaches a FAIL line instead of aborting.
+
+# field <file> <key>: print one top-level field of a JSON file; nothing if absent or unreadable.
+field() {
+    node -e 'try { const v = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"))[process.argv[2]]; if (v != null) console.log(v); } catch {}' "$1" "$2"
+}
 
 # book <label> <summary> <start> <end> <attendee>  ->  sets STATUS and ID
 book() {
     local file="$OUT/book-$1.json"
-    STATUS=$(curl -sS --max-time 600 -o "$file" -w '%{http_code}' -X POST "$BASE/calendars/primary/events" \
-        -H 'Content-Type: application/json' --data-binary @- <<EOF
-{"summary":"$2","start":{"dateTime":"$3","timeZone":"Europe/Berlin"},"end":{"dateTime":"$4","timeZone":"Europe/Berlin"},"attendees":[{"email":"$5","responseStatus":"needsAction"}]}
-EOF
-    )
-    ID=$( [ "$STATUS" = 200 ] && json "$file" 'r.id' || true )
+    STATUS=$(node -e '
+        const [summary, start, end, email] = process.argv.slice(1);
+        const when = (dateTime) => ({ dateTime, timeZone: "Europe/Berlin" });
+        console.log(JSON.stringify({ summary, start: when(start), end: when(end),
+            attendees: [{ email, responseStatus: "needsAction" }] }));' "$2" "$3" "$4" "$5" |
+        curl -sS --max-time 600 -o "$file" -w '%{http_code}' -X POST "$BASE/calendars/primary/events" \
+            -H 'Content-Type: application/json' --data-binary @-) || true
+    ID=$( [ "$STATUS" = 200 ] && field "$file" id || true )
     say "      POST /calendars/primary/events \"$2\" -> HTTP ${STATUS}, id ${ID:-none}"
 }
 
 # naive_check <id>: what "fetch it back to confirm" sees. Prints the HTTP status.
 naive_check() {
-    curl -sS --max-time 600 -o "$OUT/get-$1.json" -w '%{http_code}' "$BASE/calendars/primary/events/$1"
+    curl -sS --max-time 600 -o "$OUT/get-$1.json" -w '%{http_code}' "$BASE/calendars/primary/events/$1" || true
 }
 
 # verify_booking <id> <summary> <start>: booked only if the day's listing holds an event with
-# this id AND this title AND this start. Prints BOOKED or NOT_BOOKED.
+# this id AND this title AND this start. Prints BOOKED, NOT_BOOKED, or ERROR (...) when the listing
+# itself failed; ERROR satisfies no check, so a failed read can never pass as "not booked".
 verify_booking() {
-    local day="${3%%T*}" file="$OUT/list-$1-$(date +%s%N).json"
-    curl -sS --max-time 600 -o "$file" \
-        "$BASE/calendars/primary/events?timeMin=${day}T00:00:00Z&timeMax=${day}T23:59:59Z&maxResults=250"
-    json "$file" "(r.items||[]).some(e => e.id === '$1' && e.summary === '$2' && e.start && e.start.dateTime === '$3') ? 'BOOKED' : 'NOT_BOOKED'"
+    local day="${3%%T*}" file="$OUT/list-$1-$(date +%s%N).json" code
+    code=$(curl -sS --max-time 600 -o "$file" -w '%{http_code}' \
+        "$BASE/calendars/primary/events?timeMin=${day}T00:00:00Z&timeMax=${day}T23:59:59Z&maxResults=250") || true
+    if [ "$code" != 200 ]; then
+        echo "ERROR (listing returned HTTP ${code:-none})"
+        return
+    fi
+    node -e '
+        const [file, id, summary, start] = process.argv.slice(1);
+        let r;
+        try { r = JSON.parse(require("fs").readFileSync(file, "utf8")); }
+        catch { console.log("ERROR (listing is not JSON)"); process.exit(0); }
+        if (!Array.isArray(r.items)) { console.log("ERROR (listing has no items array)"); process.exit(0); }
+        const found = r.items.some((e) => e.id === id && e.summary === summary && e.start?.dateTime === start);
+        console.log(found ? "BOOKED" : "NOT_BOOKED");' "$file" "$1" "$2" "$3"
 }
 
 A_SUM='Tempo launch retro'; A_START='2026-12-07T10:00:00+01:00'; A_END='2026-12-07T10:30:00+01:00'
@@ -104,31 +123,39 @@ say "1. Book A and read it back from the listing"
 book A "$A_SUM" "$A_START" "$A_END" marcus.vance@northwind.io
 A_ID="$ID"
 [ "$STATUS" = 200 ] && [ -n "$A_ID" ] || { fail "booking A was not accepted (HTTP $STATUS)"; exit 1; }
-if [ "$(verify_booking "$A_ID" "$A_SUM" "$A_START")" = BOOKED ]; then
+A_FIRST=$(verify_booking "$A_ID" "$A_SUM" "$A_START")
+if [ "$A_FIRST" = BOOKED ]; then
     pass "A is in the calendar after a 200: Gym keeps state"
 else
-    fail "A is not in the calendar right after a 200"
+    fail "A is not in the calendar right after a 200 (A by listing: $A_FIRST)"
 fi
 
 # --- 2. a second booking overwrites the first under --seed ---------------------------------
 say "2. Book B (different title, time and attendee) on the same calendar"
 book B "$B_SUM" "$B_START" "$B_END" sarah.chen@northwind.io
 B_ID="$ID"
-[ "$STATUS" = 200 ] || fail "booking B was not accepted (HTTP $STATUS)"
+[ "$STATUS" = 200 ] && [ -n "$B_ID" ] || fail "booking B was not accepted (HTTP $STATUS, id ${B_ID:-none})"
 A_NAIVE=$(naive_check "$A_ID")
-A_NAIVE_TITLE=$(json "$OUT/get-$A_ID.json" 'r.summary' || true)
+A_NAIVE_TITLE=$(field "$OUT/get-$A_ID.json" summary)
 A_VERIFIED=$(verify_booking "$A_ID" "$A_SUM" "$A_START")
+B_VERIFIED=$(verify_booking "$B_ID" "$B_SUM" "$B_START")
 say "      A's receipt: HTTP 200, id $A_ID"
 say "      GET A by id: HTTP $A_NAIVE, title \"$A_NAIVE_TITLE\""
 say "      A by listing: $A_VERIFIED"
-if [ "$A_ID" = "$B_ID" ] && [ "$A_VERIFIED" = NOT_BOOKED ]; then
+say "      B by listing: $B_VERIFIED"
+# An overwrite, not just a lost write: B is stored under A's id, and A is not.
+if [ "$A_ID" = "$B_ID" ] && [ "$A_VERIFIED" = NOT_BOOKED ] && [ "$B_VERIFIED" = BOOKED ]; then
     pass "B got A's id and replaced A: a confirmed booking is gone"
 else
-    fail "expected B to reuse A's id and replace it (A id $A_ID, B id $B_ID, A $A_VERIFIED). Gym's" \
-        "booking code is written by a model; if this build does not draw ids from the seed, the overwrite does not occur"
+    fail "expected B to be stored under A's id and A to be gone (A id $A_ID, B id $B_ID, A $A_VERIFIED," \
+        "B $B_VERIFIED). Gym's booking code is written by a model; if this build does not draw ids from the" \
+        "seed, the overwrite does not occur"
 fi
-if [ "$A_NAIVE" = 200 ] && [ "$A_VERIFIED" = NOT_BOOKED ]; then
+if [ "$A_NAIVE" = 200 ] && [ "$A_NAIVE_TITLE" = "$B_SUM" ] && [ "$A_VERIFIED" = NOT_BOOKED ]; then
     pass "fetching A by id still returns 200 (another meeting): that check cannot see the loss"
+else
+    fail "expected GET A by id to return 200 with B's title (got HTTP $A_NAIVE, title \"$A_NAIVE_TITLE\"," \
+        "A by listing $A_VERIFIED)"
 fi
 
 # --- 3. a fabricated id: the naive check confirms it, the listing check does not ----------
@@ -136,12 +163,12 @@ say "3. Check an event id nobody created"
 FAKE_ID='abcde12345'
 FAKE_NAIVE=$(naive_check "$FAKE_ID")
 FAKE_VERIFIED=$(verify_booking "$FAKE_ID" "$A_SUM" "$A_START")
-say "      GET $FAKE_ID: HTTP $FAKE_NAIVE, title \"$(json "$OUT/get-$FAKE_ID.json" 'r.summary' || true)\""
+say "      GET $FAKE_ID: HTTP $FAKE_NAIVE, title \"$(field "$OUT/get-$FAKE_ID.json" summary)\""
 say "      $FAKE_ID by listing: $FAKE_VERIFIED"
 if [ "$FAKE_VERIFIED" = NOT_BOOKED ]; then
     pass "the listing check rejects an id that was never booked"
 else
-    fail "the listing check accepted an id that was never booked"
+    fail "expected the listing check to reject an id that was never booked (got $FAKE_VERIFIED)"
 fi
 if [ "$FAKE_NAIVE" = 200 ]; then
     pass "Gym answers 200 for an id nobody created (it invents the record), so GET-by-id cannot verify a booking"

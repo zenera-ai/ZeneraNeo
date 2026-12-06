@@ -1,0 +1,90 @@
+# Request: GET /calendars/primary/events/j5a6o7suj9b3kif9562gghi9us
+
+- **Request ID**: `2f7b8d0c`
+- **Timestamp**: 2026-12-06T14:24:28.541Z
+- **Status**: 200 OK
+- **Duration**: 11314ms
+- **Operation ID**: `getEvent`
+- **Route Pattern**: `/calendars/{calendarId}/events/{eventId}`
+- **Cache**: miss
+- **Note**: miss
+
+---
+
+## Request Info
+
+### URL & Method
+```http
+GET /calendars/primary/events/j5a6o7suj9b3kif9562gghi9us
+```
+
+### Path Parameters
+```json
+{
+  "calendarId": "primary",
+  "eventId": "j5a6o7suj9b3kif9562gghi9us"
+}
+```
+
+### Query Parameters
+_None_
+
+### Request Headers
+```json
+{
+  "host": "127.0.0.1:8787",
+  "user-agent": "curl/8.5.0",
+  "accept": "*/*"
+}
+```
+
+### Request Body
+_Empty_
+
+---
+
+## Response Data
+
+### Status
+```http
+HTTP/1.1 200 OK
+```
+
+### Response Headers
+```json
+{
+  "x-gym-operation": "getEvent",
+  "x-gym-cache": "miss",
+  "content-type": "application/json; charset=utf-8",
+  "content-length": "588"
+}
+```
+
+### Response Body
+```json
+{
+  "id": "j5a6o7suj9b3kif9562gghi9us",
+  "status": "confirmed",
+  "summary": "Acme escalation follow-up",
+  "start": {
+    "dateTime": "2026-12-07T15:00:00+01:00",
+    "timeZone": "Europe/Berlin"
+  },
+  "end": {
+    "dateTime": "2026-12-07T15:45:00+01:00",
+    "timeZone": "Europe/Berlin"
+  },
+  "organizer": {
+    "email": "alex.rivera@northwind.io",
+    "displayName": "Alex Rivera"
+  },
+  "created": "2026-12-06T14:24:28.474Z",
+  "updated": "2026-12-06T14:24:28.474Z",
+  "attendees": [
+    {
+      "email": "sarah.chen@northwind.io",
+      "responseStatus": "needsAction"
+    }
+  ]
+}
+```

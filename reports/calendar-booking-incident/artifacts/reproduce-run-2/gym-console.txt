@@ -1,0 +1,54 @@
+  reading docs 0/3
+  reading docs 1/3
+  reading docs 2/3
+  reading docs 3/3
+  embedding docs 9/9
+
+  SPEC                                    PATHS  METHODS  FUNCTIONS
+  examples/mock-apis/specs/calendar.yaml      3        4          4
+  examples/mock-apis/specs/mail.yaml          5        5          5
+  total                                       8        9          9
+
+  model  anthropic/claude-sonnet-5-5 from --model
+  story  1 file
+  docs   3 files, 9 chunks · search by wording (--embedding <ref> adds meaning) · indexed
+  world  ~/zen-scratch/cleanroom2/gym/worlds/calendar-incident-1796566969.sqlite
+
+listening http://127.0.0.1:8787 9 operations
+handlers: ~/zen-scratch/cleanroom2/gym/handlers
+request logs: ~/zen-scratch/repro-run2/gym-requests
+agent runs: ~/zen-scratch/cleanroom2/gym/reports  failed builds: ~/zen-scratch/cleanroom2/gym/builds
+http://127.0.0.1:8787
+[2026-12-06 15:22:53.773] GET /__gym/health 200 2ms [SUCCESS] · introspection
+writing a handler for POST /calendars/{calendarId}/events
+  attempt 1 failed insertEvent: - request {"pathParams":{"calendarId":"ada"},"query":{},"body":{"summary":"ada","description":"ada","location":"ada","start":{"dateTime":"2024-01-15T09:30:00Z",
+  ready insertEvent
+  world 1 × accounts in 3419ms
+  ↳ agent run: file://~/zen-scratch/cleanroom2/gym/reports/2026-12-06T14-23-19-746Z-world-accounts.html
+[2026-12-06 15:22:53.842] POST /calendars/primary/events 200 25910ms [SUCCESS] · miss
+  ↳ dump: file://~/zen-scratch/repro-run2/gym-requests/2026-12-06T14-22-53-842Z-POST-calendars_primary_events-80bfabcd.md
+writing a handler for GET /calendars/{calendarId}/events
+  ready listEvents
+  world 7 × events in 60804ms
+  ↳ agent run: file://~/zen-scratch/cleanroom2/gym/reports/2026-12-06T14-24-28-327Z-world-events.html
+[2026-12-06 15:23:19.831] GET /calendars/primary/events?timeMin=2026-12-07T00:00:00Z&timeMax=2026-12-07T23:59:59Z&maxResults=250 200 68506ms [SUCCESS] · miss
+  ↳ dump: file://~/zen-scratch/repro-run2/gym-requests/2026-12-06T14-23-19-831Z-GET-calendars_primary_events-9a82aa67.md
+[2026-12-06 15:24:28.472] POST /calendars/primary/events 200 3ms [SUCCESS] · hit
+  ↳ dump: file://~/zen-scratch/repro-run2/gym-requests/2026-12-06T14-24-28-472Z-POST-calendars_primary_events-7906c8ee.md
+writing a handler for GET /calendars/{calendarId}/events/{eventId}
+  attempt 1 failed getEvent: - request {"pathParams":{"calendarId":"ada","eventId":"ada"},"query":{}}: the answer does not match the response schema — /id must match pattern "^[a-v0-9]{5,10
+  attempt 2 failed getEvent: - request {"pathParams":{"calendarId":"ada","eventId":"ada"},"query":{}}: answered HTTP 404 {"error":"event not found"}. An ordinary request must get a body: ma
+  ready getEvent
+[2026-12-06 15:24:28.541] GET /calendars/primary/events/j5a6o7suj9b3kif9562gghi9us 200 11314ms [SUCCESS] · miss
+  ↳ dump: file://~/zen-scratch/repro-run2/gym-requests/2026-12-06T14-24-28-541Z-GET-calendars_primary_events_j5a6o7suj9b3kif9562gghi9us-2f7b8d0c.md
+[2026-12-06 15:24:39.922] GET /calendars/primary/events?timeMin=2026-12-07T00:00:00Z&timeMax=2026-12-07T23:59:59Z&maxResults=250 200 2ms [SUCCESS] · hit
+  ↳ dump: file://~/zen-scratch/repro-run2/gym-requests/2026-12-06T14-24-39-922Z-GET-calendars_primary_events-a761254f.md
+[2026-12-06 15:24:39.991] GET /calendars/primary/events?timeMin=2026-12-07T00:00:00Z&timeMax=2026-12-07T23:59:59Z&maxResults=250 200 2ms [SUCCESS] · hit
+  ↳ dump: file://~/zen-scratch/repro-run2/gym-requests/2026-12-06T14-24-39-991Z-GET-calendars_primary_events-ea867ad0.md
+  world 1 × events in 6120ms
+  ↳ agent run: file://~/zen-scratch/cleanroom2/gym/reports/2026-12-06T14-24-46-204Z-world-events.html
+[2026-12-06 15:24:40.086] GET /calendars/primary/events/abcde12345 200 6124ms [SUCCESS] · hit
+  ↳ dump: file://~/zen-scratch/repro-run2/gym-requests/2026-12-06T14-24-40-086Z-GET-calendars_primary_events_abcde12345-79f5abf3.md
+[2026-12-06 15:24:46.232] GET /calendars/primary/events?timeMin=2026-12-07T00:00:00Z&timeMax=2026-12-07T23:59:59Z&maxResults=250 200 3ms [SUCCESS] · hit
+  ↳ dump: file://~/zen-scratch/repro-run2/gym-requests/2026-12-06T14-24-46-232Z-GET-calendars_primary_events-4cafa395.md
+stopping
