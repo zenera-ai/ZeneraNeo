@@ -1,0 +1,131 @@
+%% Zenera Neo run trajectory — every node of one run, in order.
+%% run       20261204-054754-c358
+%% dir       ~/zen-scratch/api-integration/sessions/20261204-053426-5639/runs/20261204-054754-c358
+%% workspace ~/zen-scratch/api-integration/sessions/20261204-053426-5639/workspace
+%% agent     default · started as default
+%% phase     done
+%% nodes     56 · 18 llm · 14 tool calls · 0 forks
+%% tokens    358k in · 9.0k out
+%% elapsed   13m25s
+%% tools     run_command x14
+%% ---
+%% reading   nN is a node id · t+ counts from the start of the turn
+%%           dotted edges are fork/join and calls answered out of order
+%%           nodes are declared in run order; every edge is in one block below
+%% detail    zen inspect node n1 n2 n5..n9 --dir ~/zen-scratch/api-integration/sessions/20261204-053426-5639/runs/20261204-054754-c358
+%% why       zen inspect ask n5 "why did you do that?" --dir ~/zen-scratch/api-integration/sessions/20261204-053426-5639/runs/20261204-054754-c358
+%% ---
+flowchart TD
+    n1[/"n1 user input · @default · t+0.0s"/]
+    n2[/"n2 system prompt instructions.md a2ui-instructions.md files-instructions.md markdown-instructions.md tools-instru · t+0.0s · took 22ms"/]
+    n3["n3 skills meeting-integrations · t+0.0s"]
+    n4["n4 llm claude-sonnet-5-5 · 12k in 181 out · calls run_command · t+0.0s · took 3.4s"]
+    n5["n5 run_command date + Y/ m/ d echo ZEN_USER_TIME_ZONE TZ= ZEN_USER_TIME_ZONE:-UTC date + Y/ m/ d · t+3.4s"]
+    n6["n6 run_command = exit code 0 · t+3.4s · took 765ms"]
+    n7["n7 llm claude-sonnet-5-5 · 13k in 92 out · calls run_command · t+4.1s · took 1.7s"]
+    n8["n8 run_command node /skills/meeting-integrations/scripts/meeting_api.mjs search-messages --q after:2026/12/03 --m · t+5.8s"]
+    n9["n9 run_command = exit code 0 · t+5.8s · took 89.8s"]
+    n10["n10 llm claude-sonnet-5-5 · 13k in 131 out · calls run_command · t+95.7s · took 2.3s"]
+    n11["n11 run_command node /skills/meeting-integrations/scripts/meeting_api.mjs search-messages --max 50 · t+98.0s"]
+    n12["n12 run_command = exit code 2 · t+98.0s · took 232ms"]
+    n13["n13 llm claude-sonnet-5-5 · 13k in 134 out · calls run_command · t+98.2s · took 1.8s"]
+    n14["n14 run_command node /skills/meeting-integrations/scripts/meeting_api.mjs search-messages --q after:2026/12/04 --m · t+1m40s"]
+    n15["n15 run_command = exit code 0 · t+1m40s · took 20.8s"]
+    n16["n16 llm claude-sonnet-5-5 · 14k in 177 out · calls run_command · t+2m00s · took 2.8s"]
+    n17["n17 run_command for i in 19b1a0c4e7d20011 19b1a0c4e7d20007 do node /skills/meeting-integrations/scripts/meeting_ap · t+2m03s"]
+    n18["n18 run_command = exit code 0 · t+2m03s · took 427ms"]
+    n19["n19 llm claude-sonnet-5-5 · 15k in 318 out · calls run_command · t+2m04s · took 3.3s"]
+    n20["n20 run_command date -u -d 1796355600 date -u -d 1796281200 for q in in:inbox is:unread label:inbox a the from:com · t+2m07s"]
+    n21["n21 run_command = exit code 0 · t+2m07s · took 26.1s"]
+    n22["n22 llm claude-sonnet-5-5 · 17k in 523 out · calls run_command · t+2m33s · took 4.7s"]
+    n23["n23 run_command cd /workspace mkdir -p .tmp for n in (seq 1 25) do id= (printf 19b1a0c4e7d2 04x n) node /skills/me · t+2m38s"]
+    n24["n24 run_command = exit code 0 · t+2m38s · took 4.6s"]
+    n25["n25 llm claude-sonnet-5-5 · 20k in 826 out · t+2m42s · took 7.7s"]
+    n26(["n26 final output · t+2m50s"])
+    n27[/"n27 user input · t+0.0s"/]
+    n28["n28 llm claude-sonnet-5-5 · 20k in 261 out · calls run_command · t+0.0s · took 4.2s"]
+    n29["n29 run_command cd /workspace/.tmp python3 -c import json for n in (1 21): r=json.load(open(f m_ n .json )) respon · t+4.2s"]
+    n30["n30 run_command = exit code 0 · t+4.2s · took 718ms"]
+    n31["n31 llm claude-sonnet-5-5 · 21k in 681 out · calls run_command · t+4.9s · took 5.8s"]
+    n32["n32 run_command cd /workspace/.tmp python3 -c import json for n in (4 25 22 9 15): try: r=json.load(open(f m_ n .j · t+10.7s"]
+    n33["n33 run_command = exit code 0 · t+10.7s · took 248ms"]
+    n34["n34 llm claude-sonnet-5-5 · 22k in 859 out · calls run_command · t+11.0s · took 7.6s"]
+    n35["n35 run_command node /skills/meeting-integrations/scripts/meeting_api.mjs free-busy --start 2026-12-04T00:00:00+01 · t+18.5s"]
+    n36["n36 run_command = exit code 0 · t+18.5s · took 2m00s"]
+    n37["n37 llm claude-sonnet-5-5 · 22k in 246 out · calls run_command · t+2m19s · took 3.8s"]
+    n38["n38 run_command node /skills/meeting-integrations/scripts/meeting_api.mjs free-busy --start 2026-12-05T00:00:00+01 · t+2m23s"]
+    n39["n39 run_command = exit code 0 · t+2m23s · took 68.2s"]
+    n40["n40 llm claude-sonnet-5-5 · 23k in 886 out · calls run_command · t+3m31s · took 8.0s"]
+    n41["n41 run_command node /skills/meeting-integrations/scripts/meeting_api.mjs free-busy --start 2026-12-04T00:00:00+01 · t+3m39s"]
+    n42["n42 run_command = exit code 0 · t+3m39s · took 292ms"]
+    n43["n43 llm claude-sonnet-5-5 · 25k in 1.6k out · t+3m39s · took 13.5s"]
+    n44(["n44 final output · t+3m53s"])
+    n45[/"n45 user input · t+0.0s"/]
+    n46["n46 llm claude-sonnet-5-5 · 25k in 278 out · calls run_command · t+0.0s · took 3.5s"]
+    n47["n47 run_command node /skills/meeting-integrations/scripts/meeting_api.mjs create-event --summary Q4 Launch Readine · t+3.5s"]
+    n48["n48 run_command = exit code 0 · t+3.5s · took 787ms"]
+    n49["n49 llm claude-sonnet-5-5 · 26k in 345 out · calls run_command · t+4.3s · took 2.9s"]
+    n50["n50 run_command node /skills/meeting-integrations/scripts/meeting_api.mjs send-message --to sarah.chen northwind.i · t+7.2s"]
+    n51["n51 run_command = exit code 0 · t+7.2s · took 335ms"]
+    n52["n52 llm claude-sonnet-5-5 · 28k in 318 out · t+7.5s · took 3.3s"]
+    n53(["n53 final output · t+10.9s"])
+    n54[/"n54 user input · t+0.0s"/]
+    n55["n55 llm claude-sonnet-5-5 · 28k in 1.1k out · t+0.0s · took 7.8s"]
+    n56(["n56 final output · t+7.8s"])
+
+%% flow — the order things happened
+    n1 --> n2
+    n2 --> n3
+    n3 --> n4
+    n4 --> n5
+    n5 --> n6
+    n6 --> n7
+    n7 --> n8
+    n8 --> n9
+    n9 --> n10
+    n10 --> n11
+    n11 --> n12
+    n12 --> n13
+    n13 --> n14
+    n14 --> n15
+    n15 --> n16
+    n16 --> n17
+    n17 --> n18
+    n18 --> n19
+    n19 --> n20
+    n20 --> n21
+    n21 --> n22
+    n22 --> n23
+    n23 --> n24
+    n24 --> n25
+    n25 --> n26
+    n26 --> n27
+    n27 --> n28
+    n28 --> n29
+    n29 --> n30
+    n30 --> n31
+    n31 --> n32
+    n32 --> n33
+    n33 --> n34
+    n34 --> n35
+    n35 --> n36
+    n36 --> n37
+    n37 --> n38
+    n38 --> n39
+    n39 --> n40
+    n40 --> n41
+    n41 --> n42
+    n42 --> n43
+    n43 --> n44
+    n44 --> n45
+    n45 --> n46
+    n46 --> n47
+    n47 --> n48
+    n48 --> n49
+    n49 --> n50
+    n50 --> n51
+    n51 --> n52
+    n52 --> n53
+    n53 --> n54
+    n54 --> n55
+    n55 --> n56

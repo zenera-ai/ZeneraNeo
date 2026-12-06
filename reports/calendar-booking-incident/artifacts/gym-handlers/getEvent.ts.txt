@@ -1,0 +1,16 @@
+export default async function handle(req, ctx) {
+  const owner = await ctx.owner();
+  let calendarId = req.pathParams.calendarId;
+  if (['primary', 'me', 'self', 'default'].includes(calendarId)) calendarId = owner.email;
+  const eventId = req.pathParams.eventId;
+  let ev: any;
+  if (/^[a-v0-9]{5,1024}$/.test(eventId)) {
+    ev = await ctx.lookup('Event', eventId, { where: { calendarId } });
+  } else {
+    const all = await ctx.ensure('Event', { min: 1, where: { calendarId } });
+    ev = all.find((e) => e.calendarId === calendarId && /^[a-v0-9]{5,1024}$/.test(e.id)) || all.find((e) => /^[a-v0-9]{5,1024}$/.test(e.id));
+    if (!ev) ev = (await ctx.synthesize({ collection: 'Event', count: 1, where: { calendarId, id: ctx.newId('[a-v0-9]{26}') } }))[0];
+  }
+  const { calendarId: _c, ...out } = ev;
+  return out;
+}

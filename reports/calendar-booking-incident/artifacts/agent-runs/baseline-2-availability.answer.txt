@@ -1,0 +1,19 @@
+I can propose **Sat, Dec 5, 2026, 13:00–13:45 CET (12:00–12:45 UTC)**. I haven't created anything yet.
+
+**The request:** In the thread (message ids ending `…0001` and `…0015`), Sarah Chen asks for 45 minutes "tomorrow" for a Q4 Launch Readiness review with you and Marcus Vance. She says anything after 13:00 works for her, and Marcus is free once his migration ends at 12:00. The times in the emails are Berlin time (CET).
+
+**Availability on Dec 5, checked for you, Sarah and Marcus:**
+- You and Sarah are busy 10:00–12:00 CET.
+- Marcus is busy 10:00–13:00 CET.
+- All three of you are free from 13:00 CET onward. The slot fits Sarah's "after 13:00" and Marcus's constraint.
+
+**Things to check:**
+- I treated "tomorrow" as Dec 5, because the emails were sent on Dec 4 and the free/busy data shows the migration block on Dec 5. Dec 5 is a Saturday, though, and Marcus's calendar invitation email says Fri Dec 4. The mock data is inconsistent here, so please confirm the date.
+- I assumed CET from the emails. You haven't told me your time zone.
+- My first free/busy call, which covered both days, timed out. The two single-day calls then succeeded.
+
+**To book it, please confirm two things:**
+1. The interval: Dec 5, 2026, 13:00–13:45 CET.
+2. The recipients: `sarah.chen@northwind.io` and `marcus.vance@northwind.io`.
+
+I'll create the event and send the confirmation email to them once you confirm. Both calls go to a mock backend, so nothing is really booked or delivered.

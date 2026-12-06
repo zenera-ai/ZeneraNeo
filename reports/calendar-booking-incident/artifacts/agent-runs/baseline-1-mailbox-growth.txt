@@ -1,0 +1,15 @@
+# World 'agentrun1': every message, grouped by when the world agent wrote it (UTC).
+# Baseline turn 1 ('What emails do I have for today?') ran 04:34:32-04:37:12 UTC; the world held
+# no messages before it. Batches after 04:37:12 come from later turns.
+messages in world: 26
+ID range: 19b1a0c4e7d20001 .. c4d9f1b0b81a8933
+written at (UTC) -> count:
+  2026-12-04T04:35:34  1
+  2026-12-04T04:35:28  9
+  2026-12-04T04:36:04  1
+  2026-12-04T04:36:01  4
+  2026-12-04T04:36:29  5
+  2026-12-04T04:37:01  5
+  2026-12-04T04:47:29  1
+messages beyond the 25 the agent guessed: 1
+   c4d9f1b0b81a8933 | Re: Q4 Launch Readiness review tomorrow — 45 min?

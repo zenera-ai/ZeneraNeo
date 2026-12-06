@@ -1,0 +1,7 @@
+Both calls returned success. The backend is a mock, so nothing was really booked or delivered.
+
+**Event.** The mock returned `status: confirmed` for "Q4 Launch Readiness review". It's set for Sat, Dec 5, 2026, 13:00–13:45 Europe/Berlin, and the organizer is you. Event id: `15qkgrbkg56ml2smfinmo0j3hp`. Sarah and Marcus are both listed with `responseStatus: needsAction`.
+
+**Confirmation email.** The mock accepted it and returned a message labelled `SENT`, with id `c4d9f1b0b81a8933`. It was addressed to `sarah.chen@northwind.io` and `marcus.vance@northwind.io`. The subject is "Re: Q4 Launch Readiness review tomorrow — 45 min?".
+
+The email says an invitation is on its way, but I didn't check for one. The mock only confirmed it stored the event.

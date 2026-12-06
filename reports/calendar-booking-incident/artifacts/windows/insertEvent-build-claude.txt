@@ -1,0 +1,20 @@
+# Gym's build report for one Claude attempt, step by step (tools/read-report.mjs on the HTML report).
+LLM     claude-sonnet-5-5 stop: tool_calls
+CALL    read_handler {"store":"mem","sha256":"158aacb999bfc776a1eb5da7525c0c112dc7cdb348e215191ef6002b9ef15ddb","size":28,"preview":"{\"operationId\":\"listEvents\"}"}
+CALL    read_collection {"store":"mem","sha256":"f5190741958754a4922fc8c284f48157c4f04ee9a1076a9f5ece1db5865c0ad9","size":33,"preview":"{\"collection\":\"events\",\"limit\":2}"}
+RESULT   {"store":"mem","sha256":"0559a2f540f4faf0d39ffb852c81401136190bd32ee54109dac402f69e48c25a","size":2451,"preview":"{\"source\":\"export default async function handle(req, ctx) {\\n const { calendarId } = req.pathParams;\\n const { timeMin, timeMax, q, orderBy, maxResults, pageToken } = req.query;\\n\
+RESULT   {"store":"mem","sha256":"997c8794d38f832a33744cc075c12efb375f9f6271171517cc5249a8b5f1d9ac","size":1572,"preview":"{\"total\":17,\"records\":[{\"attendees\":[{\"displayName\":\"Alex Rivera\",\"responseStatus\":\"accepted\",\"email\":\"alex.rivera@northwind.io\"},{\"responseStatus\":\"accepted\",\"dis
+LLM     claude-sonnet-5-5 stop: tool_calls
+CALL    test_handler {"store":"mem","sha256":"f876f0eed818e9d0dd7d0c53fad4775cf84e5f66ee0899011224def2ea74b601","size":1147,"preview":"{\"source\":\"export default async function handle(req, ctx) {\\n const body = req.body || {};\\n if (!body.summary || !body.start || !body.end) {\\n return ctx.fail(400, { error: 'summa
+RESULT  (isError) {"store":"mem","sha256":"80b03ad5b36ff0a8e58461d55132e4ffd256cfa76f6e629d6fcbbb04f04af6e9","size":252,"preview":"error: EPERM, Permission denied: \\\\?\\<scratch>\\home\\gym\\scratch\\048c1ebb51d04d8d-1796325459602-08umka.sqlite '\\\\?\\<home>\\Documents\\Test
+LLM     claude-sonnet-5-5 stop: tool_calls
+CALL    test_handler {"store":"mem","sha256":"f876f0eed818e9d0dd7d0c53fad4775cf84e5f66ee0899011224def2ea74b601","size":1147,"preview":"{\"source\":\"export default async function handle(req, ctx) {\\n const body = req.body || {};\\n if (!body.summary || !body.start || !body.end) {\\n return ctx.fail(400, { error: 'summa
+RESULT  (isError) {"store":"mem","sha256":"2f418faf62e9d38cd1dd3e2be51ac605da846bfea04f1cd3cd8a3d3a70961977","size":252,"preview":"error: EPERM, Permission denied: \\\\?\\<scratch>\\home\\gym\\scratch\\048c1ebb51d04d8d-1796325462513-cmm6ow.sqlite '\\\\?\\<home>\\Documents\\Test
+LLM     claude-sonnet-5-5 stop: tool_calls
+CALL    test_handler {"store":"mem","sha256":"f876f0eed818e9d0dd7d0c53fad4775cf84e5f66ee0899011224def2ea74b601","size":1147,"preview":"{\"source\":\"export default async function handle(req, ctx) {\\n const body = req.body || {};\\n if (!body.summary || !body.start || !body.end) {\\n return ctx.fail(400, { error: 'summa
+RESULT  (isError) {"store":"mem","sha256":"50ab804241958896ae1624e09c1b84e06a4f1632d997c641afd90edb78da6124","size":252,"preview":"error: EPERM, Permission denied: \\\\?\\<scratch>\\home\\gym\\scratch\\048c1ebb51d04d8d-1796325465364-ka3wgw.sqlite '\\\\?\\<home>\\Documents\\Test
+LLM     claude-sonnet-5-5 stop: tool_calls
+CALL    test_handler {"store":"mem","sha256":"f876f0eed818e9d0dd7d0c53fad4775cf84e5f66ee0899011224def2ea74b601","size":1147,"preview":"{\"source\":\"export default async function handle(req, ctx) {\\n const body = req.body || {};\\n if (!body.summary || !body.start || !body.end) {\\n return ctx.fail(400, { error: 'summa
+RESULT  (isError) {"store":"mem","sha256":"39f73b6230f06144a1d06e565c6dafaa8cde49389c9703042c6afb6c31bc7c6b","size":252,"preview":"error: EPERM, Permission denied: \\\\?\\<scratch>\\home\\gym\\scratch\\048c1ebb51d04d8d-1796325468865-dl01sp.sqlite '\\\\?\\<home>\\Documents\\Test
+LLM     claude-sonnet-5-5 stop: stop
+FINAL   {"store":"mem","sha256":"9445de7e01d880c5cb7a8b049b3ec5d4bddc481bb9f6537d7540486eb6fa0b82","size":1299,"preview":"I couldn't get `insertEvent` through `test_handler`, so the handler is untested. I submitted the same module four times. Each run failed with `EPERM, Permission denied` on a `.sqlite` sc
