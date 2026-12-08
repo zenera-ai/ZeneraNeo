@@ -10,8 +10,12 @@
 // Main functions:
 //   mcpScriptEnv              - the variables for a token: {} when there is no token or broker
 //   MCP_SCRIPT_TOKEN_HEADER   - the request header a host sends the token in
+//   appMcpServers             - the MCP servers a page's Python names literally (`mcp.call("GitHub",
+//                               ...)`), for a host offering them when the page is shared
 // Used by: @zenera/server runs.ts and store.ts (a run's commandEnv), views.ts and appCalls.ts
-// (a page's call, AppCallContext.mcpToken).
+// (a page's call, AppCallContext.mcpToken), appMcp.ts (GET /:tid/app-mcp).
+import { lstatSync, readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 
 /** The request header a host sends a run's or a page call's script token in. */
 export const MCP_SCRIPT_TOKEN_HEADER = 'x-zenera-mcp-script-token';
@@ -38,4 +42,51 @@ export function mcpScriptEnv(
     const t = token?.trim();
     if (!url || !t || t.length > 8192 || !TOKEN.test(t)) return {};
     return { [MCP_BROKER_URL_ENV]: url, [MCP_SCRIPT_TOKEN_ENV]: t };
+}
+
+// `mcp.call("GitHub", ...)`, `mcp.tools('Linear')`, `mcp.describe(server="X", ...)`.
+const NAMED =
+    /\bmcp\s*\.\s*(?:call|tools|describe)\s*\(\s*(?:server\s*=\s*)?(['"])([^'"\n]{1,100})\1/g;
+// `mcp.search(..., server="X")`.
+const SEARCHED = /\bmcp\s*\.\s*search\s*\([^)]*?\bserver\s*=\s*(['"])([^'"\n]{1,100})\1/g;
+
+const SCAN_MAX_FILES = 300;
+const SCAN_MAX_BYTES = 1024 * 1024;
+const SCAN_MAX_DEPTH = 6;
+
+/**
+ * The MCP servers the Python files under `dir` (a page's folder: its `*.api.py` and their
+ * helpers) name literally in `zenera.mcp` calls, sorted; `files`: how many were read. Hidden
+ * folders, `.data`, `node_modules` and symlinks are skipped; at most SCAN_MAX_FILES files.
+ * A name built at run time is not found: the page offers only what its code writes out.
+ */
+export function appMcpServers(dir: string): { servers: string[]; files: number } {
+    const found = new Set<string>();
+    let files = 0;
+    const walk = (at: string, depth: number) => {
+        if (depth > SCAN_MAX_DEPTH || files >= SCAN_MAX_FILES) return;
+        let names: string[];
+        try {
+            names = readdirSync(at);
+        } catch (err) {
+            if ((err as NodeJS.ErrnoException).code === 'ENOENT') return;
+            throw err;
+        }
+        for (const name of names.sort()) {
+            if (files >= SCAN_MAX_FILES) return;
+            if (name.startsWith('.') || name === 'node_modules' || name === '__pycache__') continue;
+            const path = join(at, name);
+            const st = lstatSync(path);
+            if (st.isDirectory()) walk(path, depth + 1);
+            else if (st.isFile() && name.endsWith('.py') && st.size <= SCAN_MAX_BYTES) {
+                files++;
+                const text = readFileSync(path, 'utf8');
+                for (const re of [NAMED, SEARCHED]) {
+                    for (const m of text.matchAll(re)) found.add(m[2].trim());
+                }
+            }
+        }
+    };
+    walk(dir, 0);
+    return { servers: [...found].filter(Boolean).sort(), files };
 }

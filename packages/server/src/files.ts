@@ -10,14 +10,19 @@
 //     the files the page loads by relative path are found too
 //   - `view=1` (a host such as zenera-app serving /v/ itself): the file shown inline, sandboxed
 //
+// And GET /:tid/app-mcp?path=<a page>: the MCP servers the page's Python names (@zenera/engine
+// appMcpServers, its folder scanned), for a host offering them when the page is shared:
+// { servers, files }.
+//
 // Main functions:
-//   filesRouter  - the GET|HEAD /:tid/files route
+//   filesRouter  - the GET|HEAD /:tid/files and GET /:tid/app-mcp routes
 //   projectTrees - where a session's files may come from: its workspace and the project's assets
 //   asHttp       - an AgentFileError as the HttpError it means (404, 403, 400)
 // Used by: server.ts (mounted under /api/sessions); views.ts uses projectTrees.
 import {
     AgentFileError,
     agentFileStatus,
+    appMcpServers,
     contentTypeOf,
     fileTrees,
     resolveAgentFile,
@@ -25,6 +30,7 @@ import {
     type FileTrees,
 } from '@zenera/engine';
 import { Router } from 'express';
+import { dirname } from 'node:path';
 import { settings } from './config.ts';
 import { HttpError } from './http.ts';
 import { runUser } from './identity.ts';
@@ -74,6 +80,24 @@ export function filesRouter(
         } catch (err) {
             throw asHttp(err);
         }
+    });
+
+    router.get('/:tid/app-mcp', async (req, res) => {
+        const t = store.thread(req);
+        const path = req.query.path;
+        if (typeof path !== 'string' || !path) throw new HttpError(400, 'name the page: ?path=');
+        const session = store.existingSession(t);
+        if (!session) throw new HttpError(404, `no such file: ${path.slice(0, 200)}`);
+        let file;
+        try {
+            file = resolveAgentFile(path, trees(session.workspace));
+        } catch (err) {
+            throw asHttp(err);
+        }
+        if (file.tree !== 'workspace')
+            throw new HttpError(400, 'a page of the chat names its folder');
+        res.set('Cache-Control', 'no-store');
+        res.json(appMcpServers(dirname(file.host)));
     });
 
     return router;

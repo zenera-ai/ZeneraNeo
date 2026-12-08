@@ -163,6 +163,9 @@ def _post(op: str, body: Dict[str, Any]) -> Any:
             ) from None
         if err.code == 429:
             raise McpError(f"too many MCP calls: {text}", err.code, answer) from None
+        if err.code == 503:
+            # Not usable here right now (a shared app whose owner has not connected the service).
+            raise McpUnavailable(text, err.code, answer) from None
         raise McpError(text, err.code, answer) from None
     except (urllib.error.URLError, socket.timeout, ConnectionError, OSError) as err:
         reason = getattr(err, "reason", err)

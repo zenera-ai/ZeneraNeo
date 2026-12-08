@@ -1194,6 +1194,22 @@ describe('files a chat names', () => {
             else process.env.ZEN_MCP_BROKER_URL = previous;
         }
 
+        // The servers the page's Python names, for sharing it.
+        writeFileSync(join(app, 'index.html'), '<p>app</p>');
+        const named = (path: string) =>
+            call(`${url}/api/sessions/${thread}/app-mcp?path=${encodeURIComponent(path)}`);
+        const none = await named('/workspace/pages/p/index.html');
+        expect(none.status).toBe(200);
+        expect(await none.json()).toEqual({ servers: [], files: 2 });
+        writeFileSync(
+            join(app, 'api', 'gh.api.py'),
+            'from zenera import mcp\nmcp.call("GitHub", "get_me")\n',
+        );
+        expect(await (await named('/workspace/pages/p/index.html')).json()).toMatchObject({
+            servers: ['GitHub'],
+        });
+        expect((await named('/etc/passwd')).status).toBeGreaterThanOrEqual(400);
+
         // A visitor's token reaches nothing else of the owner's.
         expect((await as('view', bob)).status).toBe(403);
         const history = await call(`${url}/api/sessions/${thread}/history`, { claims: bob });

@@ -17,7 +17,14 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { ExecOptions, Sandbox } from '@zenera/neo';
 import { afterEach, describe, expect, it } from 'vitest';
-import { AppCalls, mcpScriptEnv, readProjectEnv, runtimeDir, type AppCall } from '../src/index.ts';
+import {
+    AppCalls,
+    appMcpServers,
+    mcpScriptEnv,
+    readProjectEnv,
+    runtimeDir,
+    type AppCall,
+} from '../src/index.ts';
 
 const python = spawnSync('python3', ['--version']).status === 0;
 const TOKEN = 'aaa.bbb.ccc';
@@ -170,6 +177,34 @@ describe('mcpScriptEnv', () => {
     });
 });
 
+describe('appMcpServers', () => {
+    it("finds the servers a page's Python names literally, and nothing built at run time", () => {
+        const dir = tmp();
+        mkdirSync(join(dir, 'api', 'lib'), { recursive: true });
+        mkdirSync(join(dir, '.data'));
+        writeFileSync(
+            join(dir, 'api', 'gh.api.py'),
+            [
+                'from zenera import mcp',
+                'def me():',
+                '    mcp.call("GitHub_Remote", "get_me")',
+                "    mcp.tools( 'Linear' )",
+                '    mcp.describe(server="Slack", tool="x")',
+                '    mcp.search(["q"], limit=3, server="Notion")',
+                '    mcp.call(name, "x")',
+            ].join('\n'),
+        );
+        writeFileSync(join(dir, 'api', 'lib', 'helper.py'), 'mcp.call("Jira", "t")\n');
+        writeFileSync(join(dir, '.data', 'x.py'), 'mcp.call("Hidden", "t")\n');
+        writeFileSync(join(dir, 'notes.txt'), 'mcp.call("Text", "t")\n');
+        expect(appMcpServers(dir)).toEqual({
+            servers: ['GitHub_Remote', 'Jira', 'Linear', 'Notion', 'Slack'],
+            files: 2,
+        });
+        expect(appMcpServers(join(dir, 'missing'))).toEqual({ servers: [], files: 0 });
+    });
+});
+
 describe.runIf(python)('zenera.mcp', () => {
     it('says where it works when the command has no token', async () => {
         const out = await outcome('mcp.servers()', {});
@@ -210,6 +245,7 @@ describe.runIf(python)('zenera.mcp', () => {
             tools: [403, { error: 'github is not enabled for this project' }],
             servers: [401, { error: 'no valid MCP run token' }],
             search: [429, { error: 'over 200 calls' }],
+            describe: [503, { error: 'ask the owner to connect github' }],
         });
         const env = { ZEN_MCP_BROKER_URL: b.url, ZEN_MCP_SCRIPT_TOKEN: TOKEN };
         expect(await outcome('mcp.call("github", "get_me")', env)).toMatchObject({
@@ -225,6 +261,11 @@ describe.runIf(python)('zenera.mcp', () => {
         expect(await outcome('mcp.servers()', env)).toMatchObject({
             error: 'McpUnavailable',
             status: 401,
+        });
+        expect(await outcome('mcp.describe("github", "x")', env)).toMatchObject({
+            error: 'McpUnavailable',
+            status: 503,
+            message: 'ask the owner to connect github',
         });
         expect(await outcome('mcp.search("x")', env)).toMatchObject({
             error: 'McpError',
