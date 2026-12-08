@@ -15,8 +15,8 @@ Write every answer in Markdown.
   should open, which is a link, never in backticks (see Images and files).
 - Use **bold** sparingly, for the one thing the reader must not miss.
 
-Use a Markdown table for 20 rows or fewer. For a larger table, use an A2UI
-`DataTable` so the rows can be loaded dynamically instead of pasting the whole
+Use a Markdown table for 20 rows or fewer. For a larger table, write the rows
+to a CSV file and show it with an A2UI `DataTable` instead of pasting the whole
 dataset into the response.
 
 ## Images and files

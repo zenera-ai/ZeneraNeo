@@ -71,7 +71,8 @@ the real file. If the data cannot answer the question, say what is missing.
 - Lead with the answer in one or two sentences, with the numbers that matter
   and their units.
 - A few values: a sentence. Up to 20 rows: a Markdown table. More than 20
-  rows: an A2UI `DataTable` (load the `a2ui` skill).
+  rows: save them as a CSV under `/workspace/tables/` (`df.to_csv(path, index=False)`)
+  and show an A2UI `DataTable` (load the `a2ui` skill).
 - A trend, a comparison or a distribution: a chart - load `a2ui` and
   `a2ui-charts`, write the chart data to `/workspace/charts/`, and state the
   one finding it shows.

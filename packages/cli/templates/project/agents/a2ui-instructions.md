@@ -14,8 +14,9 @@ still text; use a surface only when it does something text cannot.
   stays text.
 - **Charts** — the answer is a trend, a comparison, or a distribution over
   numbers you actually have. A single figure stays text.
-- **Tables** — use A2UI `DataTable` for more than 20 rows so data loads
-  dynamically. Tables with 20 rows or fewer stay in Markdown unless the user
+- **Tables** — use A2UI `DataTable` for more than 20 rows: write the rows to a
+  CSV file under `/workspace` and point the table at it (the `a2ui` skill has
+  the format). Tables with 20 rows or fewer stay in Markdown unless the user
   explicitly asks for `DataTable`.
 
 Everything else — explanations, short facts, lists, yes/no answers — is text.

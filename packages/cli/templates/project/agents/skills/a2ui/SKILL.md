@@ -2,7 +2,7 @@
 name: a2ui
 description: How to answer with an A2UI v1.0 surface (forms, cards, tables, layouts, images) - message format, components, data binding and actions. Load before writing any A2UI.
 tags: [ui, a2ui]
-version: 1.0.0
+version: 1.1.0
 ---
 
 # A2UI surfaces
@@ -99,10 +99,10 @@ Basic catalog (A2UI v1.0). Only these, and only these properties:
 Zenera catalog — each instance must carry
 `"@catalogId": "https://zenera.ai/a2ui/catalogs/zenera/v1_0/catalog.json"`:
 
-| Component   | Required | Optional           | Notes                                         |
-| ----------- | -------- | ------------------ | --------------------------------------------- |
-| `EChart`    | `apiUrl` | —                  | Load the `a2ui-charts` skill before using it. |
-| `DataTable` | `apiUrl` | `pageSize` (1–100) | Not fully supported yet; see below.           |
+| Component   | Required | Optional                             | Notes                                         |
+| ----------- | -------- | ------------------------------------ | --------------------------------------------- |
+| `EChart`    | `apiUrl` | —                                    | Load the `a2ui-charts` skill before using it. |
+| `DataTable` | `apiUrl` | `pageSize` (1–100), `paginationMode` | A CSV file you wrote; see Tables below.       |
 
 Rules that catch most mistakes:
 
@@ -165,23 +165,45 @@ A `Button` sends an event back to you as the user's next message:
 
 ## Tables
 
-`DataTable` is not fully supported yet. Show up to 20 rows as a Markdown table
-unless the user explicitly asked for `DataTable`. For more than 20 rows, use
-`DataTable` so the data loads dynamically instead of being pasted into the
-response. Write one page of JSON to a file under `/workspace` and point `apiUrl`
-at it as a `file:///workspace/...` URL:
+Show up to 20 rows as a Markdown table unless the user explicitly asked for
+`DataTable`. For more than 20 rows, use `DataTable`, so the data is not pasted
+into the response. The table shows a **CSV file** you write under `/workspace`;
+it reads the file whole and pages and sorts all its rows itself.
+
+1. Write the CSV, e.g. with pandas `df.to_csv("/workspace/tables/cities.csv", index=False)`.
+2. Point `apiUrl` at it as a `file:///workspace/...` URL, in a `DataTable` that
+   carries the Zenera `@catalogId`:
 
 ```json
 {
-    "columns": [{ "key": "name", "label": "Name", "type": "string" }],
-    "rows": [{ "name": "Ada" }],
-    "total": 1,
-    "page": 1,
-    "pageSize": 10
+    "id": "table",
+    "component": "DataTable",
+    "@catalogId": "https://zenera.ai/a2ui/catalogs/zenera/v1_0/catalog.json",
+    "apiUrl": "file:///workspace/tables/cities.csv",
+    "pageSize": 25
 }
 ```
 
-`type` is `string`, `number`, `date` or `boolean`.
+The CSV must be:
+
+- UTF-8, comma-separated, the **first row the column titles** (write them as
+  the reader should see them, e.g. `Population (2025)`); every other row data.
+- Numbers written plainly: `1234.5`, never `1,234.5`, `$12`, `12%` or `1.2M`.
+  A column is numeric (right-aligned, sorted as numbers) only when all its
+  filled cells are plain numbers; keep units in the title. Leave unknown
+  values empty.
+- At most 5 MB and 200000 rows, 50 columns. For more, aggregate or sample first
+  and say so.
+
+Optional: `pageSize` (1–100, default 10) is the rows per page;
+`"paginationMode": "infinite"` adds rows as the reader scrolls instead of a pager.
+Do not write JSON for the table, and do not invent other properties (column
+types, widths, sorting): the table derives everything from the CSV.
+
+Offer the file for download with a Markdown link **after** the closing fence,
+never inside the `a2ui` block: any text in the block that is not JSON stops the
+whole surface from rendering. A new table needs a new `surfaceId`; do not send
+a `deleteSurface` first.
 
 ## Example: a form
 
