@@ -20,6 +20,8 @@ import {
     runtimeDir,
     teardown,
     RUNTIME_DIR,
+    ZEN_SOCKET,
+    ZEN_SOCKET_DIR,
     RUNTIME_NODE,
     RUNTIME_PYTHON,
     ZEN_PATH_DIR,
@@ -174,6 +176,7 @@ describe('the sandbox a run gets', () => {
         expect(s.mounts.map(({ at, readOnly, source }) => ({ at, readOnly, source }))).toEqual([
             { at: '/home/agent', readOnly: undefined, source: { kind: 'home' } },
             { at: RUNTIME_DIR, readOnly: true, source: { kind: 'runtime' } },
+            { at: ZEN_SOCKET_DIR, readOnly: true, source: { kind: 'socket' } },
         ]);
 
         await teardown(s);
@@ -181,7 +184,7 @@ describe('the sandbox a run gets', () => {
     });
 
     it('has no user at all when the run has none', () => {
-        expect((setup().sandbox as PodmanSandbox).spec.execEnv).toEqual({});
+        expect((setup().sandbox as PodmanSandbox).spec.execEnv).toEqual({ ZEN_SOCKET });
     });
 
     it("sets the host's run variables on every command, the user's winning a clash", () => {

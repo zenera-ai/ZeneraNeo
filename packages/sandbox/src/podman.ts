@@ -128,9 +128,10 @@ export class PodmanSandbox implements Sandbox {
         this.name = containerName(this.spec);
         this.fs = new RootedFs([
             { at: this.spec.workdir, dir: this.spec.root, readOnly: this.spec.readOnly },
-            // A credential is one file, not a tree, and no tool has any business reading it.
+            // A credential is one file, not a tree, and no tool has any business reading it;
+            // nor the zen socket's folder.
             ...this.spec.mounts
-                .filter((m) => m.source?.kind !== 'credential')
+                .filter((m) => m.source?.kind !== 'credential' && m.source?.kind !== 'socket')
                 .map((m) => ({ at: m.at, dir: m.host, readOnly: m.readOnly })),
         ]);
     }

@@ -93,6 +93,28 @@ const service: ZenPlugin = {
 The engine's `preflight` still runs; a host that wants the image ready before the first turn calls
 `setup.sandbox.prepare()` there (`allowBuild: false` when images are built elsewhere).
 
+A plugin can also serve the run's own commands: `routes` maps a prefix to a handler, and while the
+run is open the engine serves them as HTTP with JSON bodies on the session's zen socket, bound
+read-only into the sandbox at `/run/zenera/zen/zen.sock` (`ZEN_SOCKET` on every command). The
+handler acts with what the plugin holds for this run; the command gets the answer, never the
+credential. Who is asking comes from the socket, not the request. Two plugins may not share a
+prefix. Between runs nobody listens, and clients report that as unavailable:
+
+```ts
+const mcp: ZenPlugin = {
+    name: 'mcp',
+    tools: () => mcpTools(token),
+    routes: { '/mcp': async ({ path, body }) => ({ status: 200, body: await broker(path, body) }) },
+    runtime: { python: '/opt/zenera/plugins/python' },
+};
+```
+
+The client ships with the plugin: `runtime.python` is a host folder the engine binds read-only at
+`/opt/zenera/plugin-runtime/<name>/python` and puts on every command's `PYTHONPATH`, after zen's own
+library (turns and page calls alike). A `zenera/` folder in it, with no `__init__.py`, adds modules
+to the `zenera` package: `zenera/mcp.py` there is `from zenera import mcp`. Clients build on
+`zenera._socket` (`post`, `ZenError`, `Unavailable`).
+
 A `zen` nobody embeds (the CLI, `zen check`, a job) loads the plugins the machine names instead:
 `ZEN_PLUGINS` is a comma-separated list of absolute paths to ES modules whose default export is a
 `ZenPlugin`. It is read from the real environment when the engine is first imported; a project's

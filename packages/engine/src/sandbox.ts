@@ -4,6 +4,8 @@
  * the setup helpers build the sandbox specification and map per-run environment.
  * File credentials reach commands only when the project's keys policy allows them.
  * zenRuntimeImage names this zen's runtime image, which a podman sandbox mounts for its `zen`.
+ * Every session's sandbox gets its zen socket folder (zenSocket.ts) and ZEN_SOCKET, and the
+ * plugins' libraries for commands (pluginRuntime) on PYTHONPATH.
  */
 import {
     DEFAULT_SANDBOX_IMAGE,
@@ -41,6 +43,13 @@ import { home as zenHome } from './home.ts';
 import { resolveBuild, type ResolvedBuild } from './image.ts';
 import { credentials, MODEL_CONTEXT_ENV } from './keys.ts';
 import type { SessionPaths } from './session.ts';
+import {
+    prepareSocketDir,
+    socketDir,
+    ZEN_SOCKET,
+    ZEN_SOCKET_DIR,
+    ZEN_SOCKET_ENV,
+} from './zenSocket.ts';
 
 // ---------------------------------------------------------------------------
 // The sandbox, as zen wires it
@@ -173,6 +182,8 @@ export interface SandboxInputs {
      * none. Unset: this zen's own, zenRuntimeImage().
      */
     zenRuntime?: string | null;
+    /** plugins' libraries for commands (pluginRuntime in plugins.ts): mounted, on PYTHONPATH */
+    pluginRuntime?: { mounts: readonly Mount[]; python: readonly string[] };
 }
 
 export function buildSandbox(opts: SandboxInputs): SandboxSetup {
@@ -191,6 +202,12 @@ export function buildSandbox(opts: SandboxInputs): SandboxSetup {
         { host: runtimeDir(), at: RUNTIME_DIR, readOnly: true, source: { kind: 'runtime' } },
         ...(opts.mounts ?? []),
     ];
+    // Always, so a kept container is the same whether a run or a page's call opened it; the
+    // socket in the folder exists only while a run serves one (zenSocket.ts).
+    const sockets = socketDir(opts.session);
+    prepareSocketDir(sockets);
+    mounts.push({ host: sockets, at: ZEN_SOCKET_DIR, readOnly: true, source: { kind: 'socket' } });
+    mounts.push(...(opts.pluginRuntime?.mounts ?? []));
     const keys = base.keys === false ? undefined : forwarded();
     if (keys) {
         mounts.push(...keys.mounts);
@@ -207,6 +224,11 @@ export function buildSandbox(opts: SandboxInputs): SandboxSetup {
     // Optional: offline, a sandbox without `zen` still runs every other command.
     const zen = opts.zenRuntime === undefined ? zenRuntimeImage() : opts.zenRuntime;
     const imageMounts = zen ? [{ image: zen, at: ZEN_RUNTIME_MOUNT, optional: true }] : [];
+    // zen's own library first: its `zenera` package is the one the plugins' modules join.
+    const paths = {
+        ...RUNTIME_PATHS,
+        PYTHONPATH: [...RUNTIME_PATHS.PYTHONPATH, ...(opts.pluginRuntime?.python ?? [])],
+    };
 
     const sandbox = (opts.newSandbox ?? podmanSandbox)({
         ...spec,
@@ -215,10 +237,12 @@ export function buildSandbox(opts: SandboxInputs): SandboxSetup {
         readOnly: opts.readOnly,
         mounts,
         imageMounts,
-        execEnv: { ...opts.commandEnv, ...identityEnv(opts.identity) },
-        execPaths: zen
-            ? { ...RUNTIME_PATHS, PATH: [`${ZEN_RUNTIME_MOUNT}${ZEN_PATH_DIR}`] }
-            : RUNTIME_PATHS,
+        execEnv: {
+            ...opts.commandEnv,
+            [ZEN_SOCKET_ENV]: ZEN_SOCKET,
+            ...identityEnv(opts.identity),
+        },
+        execPaths: zen ? { ...paths, PATH: [`${ZEN_RUNTIME_MOUNT}${ZEN_PATH_DIR}`] } : paths,
     });
 
     return {

@@ -32,7 +32,11 @@ export type MountSource =
     /** the `zenera` libraries, read-only, at /opt/zenera/runtime — one copy for every session */
     | { kind: 'runtime' }
     /** one credential file, by the variable that names it */
-    | { kind: 'credential'; name: string };
+    | { kind: 'credential'; name: string }
+    /** the session's zen socket folder, read-only at /run/zenera/zen - not files to read */
+    | { kind: 'socket' }
+    /** a plugin's own runtime library (`ZenPlugin.runtime`), read-only, on the command's paths */
+    | { kind: 'plugin-runtime'; plugin: string };
 
 export interface Mount {
     /** absolute host path; must already exist */

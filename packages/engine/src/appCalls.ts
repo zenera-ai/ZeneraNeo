@@ -19,6 +19,8 @@ import {
     type FileTrees,
 } from './files.ts';
 import { KeyStore } from './keys.ts';
+import { envPlugins, pluginRuntime, type ZenPlugin } from './plugins.ts';
+import { stderrLogger } from './errors.ts';
 import { projectMounts } from './projects.ts';
 import { buildSandbox, prepareHome, type SandboxSetup } from './sandbox.ts';
 import { readSessionMeta, type SessionPaths } from './session.ts';
@@ -272,14 +274,17 @@ export interface SessionSandboxOptions {
     /** the host's sandbox; podman on this machine when unset */
     newSandbox?: SandboxFactory;
     provider?: string;
+    /** whose libraries commands get (ZenPlugin.runtime), as a turn's; ZEN_PLUGINS' when unset */
+    plugins?: readonly ZenPlugin[];
 }
 
 /**
  * A session's sandbox as a turn would open it (buildSandbox with the project's config, mounts,
- * `.env` names, keys and user), with no model, plugins or tools: for running a page's calls
- * between turns. Never persisted; the caller closes it.
+ * `.env` names, keys, user and the plugins' libraries), with no model or tools: for running a
+ * page's calls between turns. Never persisted; the caller closes it.
  */
 export async function openSessionSandbox(opts: SessionSandboxOptions): Promise<SandboxSetup> {
+    const plugins = opts.plugins ?? (await envPlugins(stderrLogger));
     const env = loadProjectEnv(opts.projectDir);
     // As a turn does, so the credentials a command is given are the same.
     (await KeyStore.open()).materialize();
@@ -296,6 +301,7 @@ export async function openSessionSandbox(opts: SessionSandboxOptions): Promise<S
         newSandbox: opts.newSandbox,
         provider: opts.provider,
         persist: false,
+        pluginRuntime: pluginRuntime(plugins, stderrLogger),
     });
     prepareHome(setup);
     return setup;

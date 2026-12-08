@@ -17,3 +17,4 @@ export * from './sandbox.ts';
 export * from './session.ts';
 export * from './uploads.ts';
 export * from './viewTokens.ts';
+export * from './zenSocket.ts';

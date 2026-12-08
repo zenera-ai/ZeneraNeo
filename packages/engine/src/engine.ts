@@ -50,6 +50,7 @@ import {
     envPlugins,
     loadPlugins,
     mergePlugins,
+    pluginRuntime,
     resolveSandboxProvider,
     type LoadedPlugins,
     type ZenPlugin,
@@ -64,6 +65,7 @@ import {
     type Preflight,
     type SandboxSetup,
 } from './sandbox.ts';
+import { openZenSocket, socketDir, type ZenSocket } from './zenSocket.ts';
 import {
     acquire,
     createRun,
@@ -309,6 +311,7 @@ export async function openEngine(opts: EngineOptions): Promise<Engine> {
             env: env?.names,
             mounts,
             identity: user,
+            pluginRuntime: pluginRuntime(hostPlugins, logger),
             ...(opts.commandEnv ? { commandEnv: opts.commandEnv } : {}),
             newSandbox: opts.newSandbox ?? chosen?.provider.newSandbox,
             provider: opts.newSandbox ? 'the host' : chosen?.provider.describe,
@@ -368,6 +371,7 @@ export async function openEngine(opts: EngineOptions): Promise<Engine> {
     let state: AgentState | undefined;
     let lock: Held;
     let runner: AgentRunner;
+    let socket: ZenSocket | undefined;
     try {
         // Asked here rather than at the first `run_command`, so a host with no
         // container engine costs an error instead of a round trip. Nothing is
@@ -397,6 +401,16 @@ export async function openEngine(opts: EngineOptions): Promise<Engine> {
         await loaded.close();
         throw err;
     }
+    // After the lock: one run of a session at a time, so one listener on its socket.
+    if (loaded.routes.size) {
+        try {
+            socket = await openZenSocket(socketDir(opts.session), loaded.routes, logger);
+        } catch (err) {
+            lock.release();
+            await loaded.close();
+            throw err;
+        }
+    }
 
     return {
         project,
@@ -415,6 +429,8 @@ export async function openEngine(opts: EngineOptions): Promise<Engine> {
         report: opts.report !== false,
         user,
         close: async () => {
+            // First: nothing the sandbox asks may reach a plugin that is closing.
+            await socket?.close();
             await teardown(setup, logger);
             // A host-supplied graph is the host's to release.
             if (!opts.memory) {
@@ -435,6 +451,8 @@ function closingOnce(plugin: ZenPlugin): ZenPlugin {
         ...(plugin.sandbox ? { sandbox: (ctx) => plugin.sandbox!(ctx) } : {}),
         // Dropped here, a refused model call would fail the run instead of suspending it.
         ...(plugin.modelError ? { modelError: (err, ctx) => plugin.modelError!(err, ctx) } : {}),
+        ...(plugin.routes ? { routes: plugin.routes } : {}),
+        ...(plugin.runtime ? { runtime: plugin.runtime } : {}),
         close: () => (closing ??= Promise.resolve(plugin.close?.())),
     };
 }

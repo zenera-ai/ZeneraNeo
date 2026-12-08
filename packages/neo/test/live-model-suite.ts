@@ -45,6 +45,8 @@ export interface LiveModelSuite {
     ref: ModelRef;
     /** false when the vendor's credentials are absent — the suite then skips */
     enabled: boolean;
+    /** false when the model does not reliably make parallel tool calls */
+    parallelTools?: boolean;
 }
 
 function user(prompt: string): Message {
@@ -55,7 +57,12 @@ function request(over: Partial<ModelRequest> & Pick<ModelRequest, 'messages'>): 
     return { tools: [], ...over };
 }
 
-export function liveModelSuite({ label, ref, enabled }: LiveModelSuite): void {
+export function liveModelSuite({
+    label,
+    ref,
+    enabled,
+    parallelTools = true,
+}: LiveModelSuite): void {
     const live = enabled ? describe : describe.skip;
 
     live(`${label} live model`, () => {
@@ -162,6 +169,61 @@ export function liveModelSuite({ label, ref, enabled }: LiveModelSuite): void {
 
                 expect(second.toolCalls).toEqual([]);
                 expect(second.text).toContain(String(FAKE_TEMPERATURE));
+            },
+            TIMEOUT_MS,
+        );
+
+        it.runIf(parallelTools)(
+            'answers parallel tool calls with text injected between their results',
+            async () => {
+                const messages: Message[] = [
+                    user(
+                        'What is the current temperature in Lisbon and in Oslo? ' +
+                            'Report both exact numbers.',
+                    ),
+                ];
+                const system =
+                    'You have no weather knowledge of your own. Call get_temperature for ' +
+                    'every city in one turn, in parallel, then state the numbers it returned.';
+
+                const first = await get().generate(
+                    request({ system, messages, tools: [WEATHER_TOOL], toolChoice: 'auto' }),
+                );
+
+                expect(first.stopReason).toBe('tool_calls');
+                expect(first.toolCalls.length).toBeGreaterThanOrEqual(2);
+
+                // The shape the projection produces when a tool has a side
+                // effect: `skill_load` adds a `load_skills` user turn and
+                // `memory_search` a `memory_recall`, each right after its own
+                // result — so ahead of the results of the calls issued with it.
+                // Positive on purpose: some models write a negative with U+2212.
+                const temps = first.toolCalls.map((_, i) => 47 + 6 * i);
+                messages.push({
+                    role: 'assistant',
+                    content: first.text,
+                    toolCalls: first.toolCalls,
+                });
+                first.toolCalls.forEach((call, i) => {
+                    messages.push(
+                        {
+                            role: 'tool',
+                            callId: call.id,
+                            name: call.name,
+                            content: JSON.stringify({ celsius: temps[i] }),
+                        },
+                        user(`Note ${i + 1}: temperatures are reported in degrees Celsius.`),
+                    );
+                });
+
+                const second = await createModel(ref).generate(
+                    request({ system, messages, tools: [WEATHER_TOOL] }),
+                );
+
+                expect(second.toolCalls).toEqual([]);
+                for (const t of temps) {
+                    expect(second.text).toContain(String(t));
+                }
             },
             TIMEOUT_MS,
         );

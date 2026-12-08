@@ -237,7 +237,7 @@ export class BwrapSandbox implements Sandbox {
         this.fs = new RootedFs([
             { at: this.spec.workdir, dir: this.spec.root, readOnly: this.spec.readOnly },
             ...this.spec.mounts
-                .filter((m) => m.source?.kind !== 'credential')
+                .filter((m) => m.source?.kind !== 'credential' && m.source?.kind !== 'socket')
                 .map((m) => ({ at: m.at, dir: m.host, readOnly: m.readOnly })),
         ]);
     }

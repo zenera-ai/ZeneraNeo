@@ -1,7 +1,9 @@
 // Plugins: tools a host brings to the engine (ZenPlugin) - loading them, checking their names
 // against the built-ins, closing them, and the ones the machine names in ZEN_PLUGINS. A plugin
 // may also say where sandboxes run (SandboxProvider) - a sandbox service instead of podman - and
-// whether a failed model call should suspend the run instead of failing it (modelError).
+// whether a failed model call should suspend the run instead of failing it (modelError), and
+// what the run's own commands may ask of it through the zen socket (routes, zenSocket.ts), and
+// the libraries it ships for those commands (runtime, pluginRuntime).
 // Used by: engine.ts (openEngine asks every plugin for its tools); the CLI's `zen check`
 // (machinePluginTools, cli/src/validate.ts); hosts such as ZeneraLite's project pod (EngineOptions.plugins).
 import {
@@ -10,15 +12,18 @@ import {
     ProviderError,
     type AnyTool,
     type ModelErrorHandler,
+    type Mount,
     type RunIdentity,
     type SandboxConfig,
     type SandboxFactory,
     type SuspendSpec,
 } from '@zenera/neo';
+import { existsSync, statSync } from 'node:fs';
 import { isAbsolute } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import type { Logger } from './errors.ts';
 import type { SessionPaths } from './session.ts';
+import { checkRoutes, type SocketHandler, type SocketRoutes } from './zenSocket.ts';
 
 /** What a plugin needs to write a tool — re-exported so a host needs only this package. */
 export { tool, type AnyTool, type ToolContext } from '@zenera/neo';
@@ -75,6 +80,21 @@ export interface ZenPlugin {
         err: unknown,
         ctx: ModelErrorPluginContext,
     ): SuspendSpec | undefined | Promise<SuspendSpec | undefined>;
+    /**
+     * What the run's own sandbox commands may ask of this plugin, served on the zen socket
+     * (zenSocket.ts) while the run is open: `{ '/mcp': handler }` answers `/mcp/...`. The
+     * plugin acts with whatever it was given for this run; a command gets no credential, only
+     * the answer. Only served for plugins asked for tools; two plugins may not share a prefix.
+     */
+    routes?: SocketRoutes;
+    /**
+     * Libraries the plugin ships for the run's own commands, beside zen's (`zenera.*`): `python`
+     * is an absolute host folder put read-only on every command's PYTHONPATH, after zen's own
+     * runtime. A `zenera/` folder in it adds modules to the `zenera` package (`zenera/mcp.py` is
+     * `from zenera import mcp`); it must have no `__init__.py`. Usually the client of the
+     * plugin's `routes`. Mounted for every plugin the engine is given, asked for tools or not.
+     */
+    runtime?: PluginRuntime;
     /** Called when the engine closes, or when it fails to open after the plugin was asked. */
     close?(): void | Promise<void>;
 }
@@ -97,6 +117,58 @@ export interface ModelErrorPluginContext {
     /** who the run acts for, when anyone */
     user?: RunIdentity;
     session?: SessionPaths;
+}
+
+// ---------------------------------------------------------------------------
+// Libraries plugins ship for commands
+//
+// A plugin that serves routes on the zen socket usually ships their client too, so the code an
+// agent runs can call them by name (`from zenera import mcp`) - and the client changes with the
+// plugin rather than with zen. Each library folder is bound read-only and put on the command's
+// paths after zen's own runtime, whose `zenera` package then takes the plugin's modules in.
+// ---------------------------------------------------------------------------
+
+/** A plugin's libraries for the run's commands: host folders. */
+export interface PluginRuntime {
+    /** a folder for PYTHONPATH, e.g. holding `zenera/mcp.py` */
+    python?: string;
+}
+
+/** Where a plugin's Python library appears in the sandbox. */
+export const PLUGIN_RUNTIME_DIR = '/opt/zenera/plugin-runtime';
+
+const RUNTIME_PLUGIN_NAME = /^[a-z0-9][a-z0-9-]*$/;
+
+/** The mounts and PYTHONPATH entries of the plugins' libraries; one that cannot be used is a warning. */
+export function pluginRuntime(
+    plugins: readonly ZenPlugin[],
+    logger: Logger,
+): { mounts: Mount[]; python: string[] } {
+    const mounts: Mount[] = [];
+    const python: string[] = [];
+    for (const plugin of plugins) {
+        const dir = plugin.runtime?.python;
+        if (!dir) continue;
+        if (!RUNTIME_PLUGIN_NAME.test(plugin.name)) {
+            logger.warn(
+                `plugin ${plugin.name}: its name cannot name a folder - its runtime is left out`,
+            );
+            continue;
+        }
+        if (!isAbsolute(dir) || !existsSync(dir) || !statSync(dir).isDirectory()) {
+            logger.warn(`plugin ${plugin.name}: runtime ${dir} is not a folder - left out`);
+            continue;
+        }
+        const at = `${PLUGIN_RUNTIME_DIR}/${plugin.name}/python`;
+        mounts.push({
+            host: dir,
+            at,
+            readOnly: true,
+            source: { kind: 'plugin-runtime', plugin: plugin.name },
+        });
+        python.push(at);
+    }
+    return { mounts, python };
 }
 
 // ---------------------------------------------------------------------------
@@ -180,6 +252,8 @@ export interface LoadedPlugins {
     tools: AnyTool[];
     /** Asks the plugins' `modelError` hooks in order; absent when no plugin has one. */
     onModelError?: ModelErrorHandler;
+    /** The plugins' socket routes, by prefix; empty when none has any. */
+    routes: Map<string, SocketHandler>;
     /** Closes every plugin that was asked for tools, latest first. Never throws: failures are warnings. */
     close(): Promise<void>;
 }
@@ -209,6 +283,7 @@ export async function loadPlugins(
     const builtinGroups = new Set(builtins.map((t) => t.group).filter((g) => g !== undefined));
     const names = new Set<string>();
     const tools: AnyTool[] = [];
+    let routes: Map<string, SocketHandler>;
     try {
         for (const plugin of plugins) {
             const name = plugin.name?.trim();
@@ -248,11 +323,12 @@ export async function loadPlugins(
                 tools.push(t);
             }
         }
+        routes = checkRoutes(asked);
     } catch (err) {
         await close();
         throw err;
     }
-    return { tools, onModelError: modelErrorHandler(asked, ctx), close };
+    return { tools, onModelError: modelErrorHandler(asked, ctx), routes, close };
 }
 
 /** One runner hook over the plugins that have `modelError`, asked in order. */

@@ -18,10 +18,17 @@ reads them, so code an agent writes can depend on who is asking::
 ``source`` is ``"host"`` when the application authenticated the user and
 ``"local"`` when it was only stated on the machine running the project.
 Standard library only, so it works in any image with a Python 3.
+
+Plugins of the host add modules to this package: a ``zenera/`` folder (with
+no ``__init__.py``) in a library a plugin ships, which zen puts on
+PYTHONPATH after this one - ZeneraLite's ``zenera.mcp``, for instance.
 """
 
 import os
+from pkgutil import extend_path
 from typing import NamedTuple, Optional
+
+__path__ = extend_path(__path__, __name__)
 
 __all__ = ["Identity", "NoIdentityError", "identity", "require_identity"]
 

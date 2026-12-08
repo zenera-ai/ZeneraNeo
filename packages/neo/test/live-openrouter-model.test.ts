@@ -15,4 +15,6 @@ liveModelSuite({
         model: 'openrouter/free',
     },
     enabled: Boolean(process.env.OPENROUTER_API_KEY),
+    // `openrouter/free` routes to any free model, and some answer one call per turn.
+    parallelTools: false,
 });
