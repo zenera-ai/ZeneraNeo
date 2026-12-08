@@ -387,6 +387,40 @@ describe('a turn', () => {
         expect(seen[1]).not.toHaveProperty('ZEN_BROWSER_URL');
     });
 
+    it("gives the run's commands the caller's MCP script token, with the pod's broker", async () => {
+        const seen: (Record<string, string> | undefined)[] = [];
+        const sandbox: SandboxFactory = (opts) => {
+            seen.push(opts.execEnv);
+            return fakeSandbox(opts);
+        };
+        const previous = process.env.ZEN_MCP_BROKER_URL;
+        process.env.ZEN_MCP_BROKER_URL = 'http://broker:3002';
+        try {
+            const { url } = await start({ sandbox });
+            const send = async (headers: Record<string, string>) => {
+                const res = await call(`${url}/api/sessions/${randomUUID()}/runs`, {
+                    method: 'POST',
+                    headers: { 'content-type': 'application/json', ...headers },
+                    body: JSON.stringify({ messages: [{ id: 'm1', role: 'user', content: 'hi' }] }),
+                });
+                await events(res);
+                for (let i = 0; i < 50 && (await activity(url)); i++) {
+                    await new Promise((r) => setTimeout(r, 20));
+                }
+            };
+            await send({ 'x-zenera-mcp-script-token': 'a.b.c' });
+            await send({});
+        } finally {
+            if (previous === undefined) delete process.env.ZEN_MCP_BROKER_URL;
+            else process.env.ZEN_MCP_BROKER_URL = previous;
+        }
+        expect(seen[0]).toMatchObject({
+            ZEN_MCP_BROKER_URL: 'http://broker:3002',
+            ZEN_MCP_SCRIPT_TOKEN: 'a.b.c',
+        });
+        expect(seen[1]).not.toHaveProperty('ZEN_MCP_SCRIPT_TOKEN');
+    });
+
     describe('session listing', () => {
         it('lists only real sessions belonging to the caller, newest first, with metadata', async () => {
             const { url, serverRoot } = await start();
@@ -1138,6 +1172,27 @@ describe('files a chat names', () => {
             app_owner: null,
         });
         expect(closes()).toBe(opened);
+
+        // A host's MCP script token goes to that call's command only.
+        writeFileSync(
+            join(app, 'api', 'env.api.py'),
+            'import os\ndef token():\n    return os.environ.get("ZEN_MCP_SCRIPT_TOKEN")\n',
+        );
+        const previous = process.env.ZEN_MCP_BROKER_URL;
+        process.env.ZEN_MCP_BROKER_URL = 'http://broker:3002';
+        try {
+            const token = (headers: Record<string, string> = {}) =>
+                call(`${url}/api/sessions/${thread}/view/workspace/pages/p/api/env/token`, {
+                    method: 'POST',
+                    claims: {},
+                    headers,
+                }).then((r) => r.json());
+            expect(await token({ 'x-zenera-mcp-script-token': 'a.b.c' })).toBe('a.b.c');
+            expect(await token()).toBeNull();
+        } finally {
+            if (previous === undefined) delete process.env.ZEN_MCP_BROKER_URL;
+            else process.env.ZEN_MCP_BROKER_URL = previous;
+        }
 
         // A visitor's token reaches nothing else of the owner's.
         expect((await as('view', bob)).status).toBe(403);

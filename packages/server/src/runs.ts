@@ -14,7 +14,10 @@
 //                           thread's file uploads (uploads.ts); a message may name uploaded files,
 //                           moved into the workspace as its run takes the thread
 //                           (the caller may give the run a browser: x-zenera-browser-url, a ws(s)
-//                           URL its commands get as ZEN_BROWSER_URL)
+//                           URL its commands get as ZEN_BROWSER_URL; and MCP tokens:
+//                           x-zenera-mcp-token for the agent's mcp_* tools, and
+//                           x-zenera-mcp-script-token its commands get as ZEN_MCP_SCRIPT_TOKEN
+//                           for `zenera.mcp`, @zenera/engine mcpScript.ts)
 //   runDebugRouter(store) - GET /:tid/runs, /:tid/runs/:runId, /:tid/runs/:runId/report: the
 //                           recorded runs, for the Test tab's Debug panel; a run's report is
 //                           built from its state when asked (runs write no report.html)
@@ -33,6 +36,7 @@ import {
     attachmentsTitle,
     commitUploads,
     MAX_MESSAGE_UPLOADS,
+    MCP_SCRIPT_TOKEN_HEADER,
     readSessionMeta,
     runEngine,
     sweepUploads,
@@ -64,6 +68,7 @@ import {
     openEngineFor,
     usesMemory,
     type ChatStore,
+    type RunAccess,
     type ChatThread,
 } from './store.ts';
 import { contentOf, uploadHttpError, uploadIdOf, uploadsRouter } from './uploads.ts';
@@ -400,8 +405,7 @@ async function execute(
     turn: Turn,
     memory: boolean,
     user: RunIdentity | null,
-    mcpToken: string | null,
-    browserUrl: string | null,
+    access: RunAccess,
 ): Promise<void> {
     const { runId, log, controller } = run;
     let engine: Engine | undefined;
@@ -461,8 +465,7 @@ async function execute(
             store.sessionFor(t),
             memory ? await store.engineMemoryDir(t) : undefined,
             user,
-            mcpToken,
-            browserUrl,
+            access,
         );
         const before = {
             usage: engine.state?.usage,
@@ -644,10 +647,15 @@ export function runsRouter(store: ChatStore): Router {
             record,
         };
         runs.set(t.id, run);
-        // The caller's token for this run's MCP tools (zenera-app's broker, mcp/broker.ts there);
+        // The caller's tokens for this run's MCP tools (zenera-app's broker, mcp/broker.ts there):
+        // the agent's mcp_* tools', and its commands' (`zenera.mcp`, as ZEN_MCP_SCRIPT_TOKEN);
         // whatever stands in front of the server decides who may send one.
-        const mcpToken = req.get('x-zenera-mcp-token') || null;
-        run.done = execute(store, t, run, turn, memory, runUser(req), mcpToken, browserUrlOf(req));
+        const access: RunAccess = {
+            mcpToken: req.get('x-zenera-mcp-token') || null,
+            mcpScriptToken: req.get(MCP_SCRIPT_TOKEN_HEADER) || null,
+            browserUrl: browserUrlOf(req),
+        };
+        run.done = execute(store, t, run, turn, memory, runUser(req), access);
         follow(res, run.log);
     });
 

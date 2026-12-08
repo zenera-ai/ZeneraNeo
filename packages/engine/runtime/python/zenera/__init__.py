@@ -18,6 +18,9 @@ reads them, so code an agent writes can depend on who is asking::
 ``source`` is ``"host"`` when the application authenticated the user and
 ``"local"`` when it was only stated on the machine running the project.
 Standard library only, so it works in any image with a Python 3.
+
+``zenera.mcp`` calls the MCP tools the project enables, as this user, where
+the host gave the command access (a chat's run, a page's call).
 """
 
 import os

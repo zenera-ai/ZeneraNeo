@@ -22,6 +22,9 @@
 // (whose folder, lease and thread) and `uid` (with email, name...) the visitor (sessionViewAs):
 // a call's ZEN_USER_* are the visitor's, ZEN_USER_APP_OWNER the owner's id, and visitors' calls
 // count apart from the owner's (the token's `calls` at once, DEFAULT_SHARED_APP_CALLS unless).
+// On both routes the host may send a script token for the call's MCP tools
+// (x-zenera-mcp-script-token, @zenera/engine mcpScript.ts): the call's command gets it as
+// ZEN_MCP_SCRIPT_TOKEN. Read only past the JWT check, so only the host gives one.
 // A new route rather than a new claim on the old one: a server from before it answers 404,
 // never the visitor's call as the owner.
 //
@@ -34,6 +37,7 @@
 //   sessionViewAs - the same on /api/sessions/:tid/view-as/*path, for a shared app's visitor
 import {
     DEFAULT_SHARED_APP_CALLS,
+    MCP_SCRIPT_TOKEN_HEADER,
     mintViewToken,
     serveViewPath,
     type AppCallContext,
@@ -150,7 +154,17 @@ export function sessionView(
         const t: ChatThread = { id: id.threadId, owner: id.userId };
         const user = runUser(req);
         if (!user) throw new HttpError(401, 'no verified caller');
-        await serveThreadPath(req, res, store, trees, t, user, pathOf(req));
+        const mcpToken = req.get(MCP_SCRIPT_TOKEN_HEADER);
+        await serveThreadPath(
+            req,
+            res,
+            store,
+            trees,
+            t,
+            user,
+            pathOf(req),
+            mcpToken ? { mcpToken } : undefined,
+        );
     };
 }
 
@@ -180,11 +194,14 @@ export function sessionViewAs(
             Number.isInteger(asked) && asked > 0
                 ? Math.min(asked, MAX_SHARED_APP_CALLS)
                 : DEFAULT_SHARED_APP_CALLS;
+        const mcpToken = req.get(MCP_SCRIPT_TOKEN_HEADER);
         // The owner opening their own shared app is just the owner.
-        const context: AppCallContext | undefined =
-            user.id === owner
-                ? undefined
-                : { appOwner: owner, pool: { key: `${t.owner}/${t.id}`, max } };
+        const context: AppCallContext = {
+            ...(user.id === owner
+                ? {}
+                : { appOwner: owner, pool: { key: `${t.owner}/${t.id}`, max } }),
+            ...(mcpToken ? { mcpToken } : {}),
+        };
         await serveThreadPath(req, res, store, trees, t, user, pathOf(req), context);
     };
 }

@@ -29,6 +29,7 @@ import {
     home,
     EngineError,
     EXIT,
+    mcpScriptEnv,
     openEngine,
     sessionPathsAt,
     workspaceMount,
@@ -244,25 +245,37 @@ function sandboxFactory(s: ServerSettings): SandboxFactory {
     return (opts) => new BwrapSandbox(opts, { hidden, limits: s.commandLimits });
 }
 
+/** What the caller gave a run besides its user; each null when it gave none. */
+export interface RunAccess {
+    /** the MCP broker token for the agent's mcp_* tools (the mcp plugin's) */
+    mcpToken?: string | null;
+    /** the MCP script token its commands' `zenera.mcp` calls with (ZEN_MCP_SCRIPT_TOKEN) */
+    mcpScriptToken?: string | null;
+    /** the browser its commands may use (ZEN_BROWSER_URL, `zen page`) */
+    browserUrl?: string | null;
+}
+
 export async function openEngineFor(
     session: SessionPaths,
     memoryDir: string | undefined,
     // Who the run acts for; null is nobody, and stops the engine reading ZEN_USER_* from this process.
     user: RunIdentity | null,
-    // The run's MCP broker token from zenera-app, if it gave one.
-    mcpToken: string | null = null,
-    // The browser the run's commands may use (ZEN_BROWSER_URL, `zen page`), if the caller gave one.
-    browserUrl: string | null = null,
+    // What zenera-app gave the run: its MCP tokens and the browser its commands may use.
+    access: RunAccess = {},
 ): Promise<Engine> {
     const s = settings();
     applyProjectEnv();
-    const plugins = await s.plugins({ mcpToken });
+    const plugins = await s.plugins({ mcpToken: access.mcpToken ?? null });
+    const commandEnv = {
+        ...(access.browserUrl ? { ZEN_BROWSER_URL: access.browserUrl } : {}),
+        ...mcpScriptEnv(access.mcpScriptToken),
+    };
     return openEngine({
         project: { dir: s.projectDir, name: s.projectId },
         session,
         memoryDir,
         user,
-        ...(browserUrl ? { commandEnv: { ZEN_BROWSER_URL: browserUrl } } : {}),
+        ...(Object.keys(commandEnv).length ? { commandEnv } : {}),
         quiet: true,
         yes: true,
         // A report per turn holds the chat's whole history again; the run debug route builds one.

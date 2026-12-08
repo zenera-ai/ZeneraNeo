@@ -207,6 +207,36 @@ def delete_entry(id: int):
 - What the page sends is the user's to change: check every argument, and
   check permissions in the function, not by hiding a button.
 
+## MCP tools from a function
+
+A function can call the MCP tools the project enables (GitHub, Linear, ...)
+with `zenera.mcp`, as the page's user - the same tools and results as the
+chat's `mcp_call`. Write it against the tool's schema (`mcp_describe`) and a
+result you have already seen in the chat:
+
+```python
+from zenera import mcp
+
+def my_issues(state: str = "open"):
+    found = mcp.call("GitHub_Remote", "search_issues",
+                     {"query": f"is:issue assignee:@me state:{state}"}).json()
+    return [{"title": i["title"], "url": i["html_url"]} for i in found["items"]]
+```
+
+- Write the server name **literally** in the call (`mcp.call("GitHub_Remote",
+...)`), never from an argument: sharing an app offers the servers its code
+  names, and a page must not pick which of the user's accounts it reaches.
+- A service the user has not connected answers the page `428`: the kit shows
+  a Connect button in the app around the page and calls again once the user
+  connects - nothing to write for it. Where MCP is unavailable (a visitor of
+  a shared app that does not offer it) the page gets `503` with the reason:
+  show it with an `ErrorBox`.
+- A tool's own error raises `mcp.McpToolError` (a `500` unless you catch it):
+  catch it and `raise HttpError(...)` with what the user can do.
+- Trying it from the shell works only from a chat's command
+  (`python3 -m zenera.api api/gh.api.py my_issues`); in a terminal every call
+  raises `McpUnavailable`.
+
 ## Calling them from the page
 
 - `api<FileApi>('<path to the file, relative to the page, without .api.py>')`
@@ -219,7 +249,8 @@ def delete_entry(id: int):
 - Always pass **one object** of named arguments (or nothing). Each call
   returns a promise of what the function returned.
 - A failure rejects with an `ApiError`: `.message` is the `HttpError`
-  message, `.status` the HTTP status (0: not reachable).
+  message, `.status` the HTTP status (0: not reachable; 428: a service to
+  connect that the user did not, with `.server` and `.connectUrl`).
 - Reading: `useCall(() => orders.list_orders({ status }), [status])` calls
   it when the page opens and when `status` changes, with `.data`, `.error`,
   `.loading` and `.reload()`.

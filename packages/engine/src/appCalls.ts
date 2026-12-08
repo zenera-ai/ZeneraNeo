@@ -19,6 +19,7 @@ import {
     type FileTrees,
 } from './files.ts';
 import { KeyStore } from './keys.ts';
+import { mcpScriptEnv } from './mcpScript.ts';
 import { projectMounts } from './projects.ts';
 import { buildSandbox, prepareHome, type SandboxSetup } from './sandbox.ts';
 import { readSessionMeta, type SessionPaths } from './session.ts';
@@ -39,9 +40,10 @@ import { readSessionMeta, type SessionPaths } from './session.ts';
 //   serveViewPath      - one request for a path under a page's view URL: the file (GET|HEAD), or
 //                        a call of a function; what both zen server and zenera-project serve
 //   AppCalls           - a host's calls: a sandbox kept per thread, each call acting for its own
-//                        user (ZEN_USER_* on its command, not on the sandbox), a limit per owner
-//                        and per shared app, the body read with a cap, the answer sent (marked
-//                        X-Zenera-Call)
+//                        user (ZEN_USER_* on its command, not on the sandbox), with the host's
+//                        MCP script token when it gave one (ZEN_MCP_*, mcpScript.ts), a limit per
+//                        owner and per shared app, the body read with a cap, the answer sent
+//                        (marked X-Zenera-Call)
 //   ViewError          - what serveViewPath throws: an HTTP status and message for the host
 //   resolveAppCall     - a path under /v/ -> the .api.py and the function it names, or null
 //   isAppApiFile       - whether a path is an .api.py (never sent as a file through /v/)
@@ -343,6 +345,11 @@ export interface AppCallContext {
      * once under `key` (a shared app's visitors), so they never take the owner's own calls.
      */
     pool?: { key: string; max: number };
+    /**
+     * The host's script token for this call's MCP tools (mcpScript.ts): the call's command gets
+     * it, with the broker's URL, as ZEN_MCP_*. Unset: `zenera.mcp` is unavailable in the call.
+     */
+    mcpToken?: string;
 }
 
 export interface AppCallsOptions {
@@ -480,7 +487,7 @@ export class AppCalls {
         user: RunIdentity | null,
         ctx: AppCallContext = {},
     ): Promise<void> {
-        const env = appCallEnv(user, ctx.appOwner);
+        const env = { ...appCallEnv(user, ctx.appOwner), ...mcpScriptEnv(ctx.mcpToken) };
         const body = await readBody(req);
         const counter = ctx.pool ? `pool:${ctx.pool.key}` : t.owner;
         const max = ctx.pool ? Math.max(1, Math.floor(ctx.pool.max)) : MAX_OWNER_APP_CALLS;

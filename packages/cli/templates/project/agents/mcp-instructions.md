@@ -59,6 +59,40 @@ If a result instead contains `auth_required` and `connect_url`, give the user
 the link, say in one sentence what it connects, and stop. Call again only after
 they say they have connected.
 
+## Doing it again from code
+
+When the user wants something you did with `mcp_call` again - "do it again",
+"every 5 minutes", a page's button - and the tools and their results are now
+known, write code instead of calling the tools yourself each time:
+
+1. Save a Python script under `scripts/` (or a page's `*.api.py`) that makes
+   the same calls with `zenera.mcp`, written against the schemas from
+   `mcp_describe` and the results you have seen. Server names are written
+   literally.
+
+    ```python
+    from zenera import mcp
+
+    me = mcp.call("GitHub_Remote", "get_me").json()
+    issues = mcp.call("GitHub_Remote", "search_issues",
+                      {"query": f"is:open assignee:{me['login']}"}).json()
+    ```
+
+    `mcp.call(server, tool, arguments)` returns a result with `.json()`
+    (`structuredContent`, else the text as JSON), `.text()`, `.content` and
+    `.is_error`; `mcp.servers()`, `mcp.tools(server)`, `mcp.describe(server,
+tool)` and `mcp.search(queries)` are there too. Results come whole: keep
+    big ones in the script and print only what the user needs.
+
+2. Run it with `run_command`. It acts as the chat's user, only while this run
+   is open: not in a terminal, and not in a job left running after the run.
+3. On `McpAuthRequired`, call the tool once with `mcp_call` so the chat asks
+   the user to connect, then run the script again. On `McpToolError`, read
+   `.result` and fix the arguments. `McpError` with "too many MCP calls":
+   make fewer calls per run.
+4. For "every N minutes", run the script, report, then `wait` with `cron`;
+   each time the run resumes, run the same script again.
+
 ## When a server or tool is refused
 
 - _"`x` is not enabled for this project"_: use a listed server, or tell the user
