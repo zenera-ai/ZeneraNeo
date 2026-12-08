@@ -193,20 +193,48 @@ export class AnthropicModel implements Model {
  * adjacent same-role turns: a tool result is a *user* turn rather than a role
  * of its own, and parallel tool results have to arrive together in one turn
  * rather than as one message each.
+ *
+ * The user side is buffered rather than merged in place, because the turn
+ * answering a set of tool calls must start with *all* of their `tool_result`
+ * blocks: any text before one of them makes the API treat that call as
+ * unanswered (`tool_use ids were found without tool_result blocks immediately
+ * after`). The message order does not respect that on its own: a tool's
+ * side effect — the `load_skills` node of `skill_load`, the `memory_recall` of
+ * `memory_search` — lands right after its own result, ahead of the results of
+ * the calls issued alongside it. Text is therefore deferred to after the
+ * results of the same turn; it still sits between the same two assistant turns.
  */
 function toMessages(messages: Message[]): MessageParam[] {
     const out: MessageParam[] = [];
+    let results: ContentBlockParam[] = [];
+    let plain: ContentBlockParam[] = [];
 
-    const push = (role: 'user' | 'assistant', blocks: ContentBlockParam[]): void => {
+    const flushUser = (): void => {
+        const blocks = [...results, ...plain];
+        results = [];
+        plain = [];
         if (!blocks.length) {
             return;
         }
         const last = out.at(-1);
-        if (last?.role === role) {
+        if (last?.role === 'user') {
             (last.content as ContentBlockParam[]).push(...blocks);
             return;
         }
-        out.push({ role, content: blocks });
+        out.push({ role: 'user', content: blocks });
+    };
+
+    const pushAssistant = (blocks: ContentBlockParam[]): void => {
+        if (!blocks.length) {
+            return;
+        }
+        flushUser();
+        const last = out.at(-1);
+        if (last?.role === 'assistant') {
+            (last.content as ContentBlockParam[]).push(...blocks);
+            return;
+        }
+        out.push({ role: 'assistant', content: blocks });
     };
 
     for (const m of messages) {
@@ -216,10 +244,10 @@ function toMessages(messages: Message[]): MessageParam[] {
                 // hoisting it to the top-level `system` would move it away from
                 // the point it was injected at — which is the whole value of a
                 // memory recall. A user turn keeps the position.
-                push('user', [{ type: 'text', text: m.content }]);
+                plain.push({ type: 'text', text: m.content });
                 break;
             case 'user':
-                push('user', m.content.map(toBlock));
+                plain.push(...m.content.map(toBlock));
                 break;
             case 'assistant': {
                 const blocks: ContentBlockParam[] = [];
@@ -234,21 +262,20 @@ function toMessages(messages: Message[]): MessageParam[] {
                         input: parseArgs(c.args),
                     });
                 }
-                push('assistant', blocks);
+                pushAssistant(blocks);
                 break;
             }
             case 'tool':
-                push('user', [
-                    {
-                        type: 'tool_result',
-                        tool_use_id: m.callId,
-                        content: m.content,
-                        is_error: m.isError,
-                    },
-                ]);
+                results.push({
+                    type: 'tool_result',
+                    tool_use_id: m.callId,
+                    content: m.content,
+                    is_error: m.isError,
+                });
                 break;
         }
     }
+    flushUser();
     return out;
 }
 
