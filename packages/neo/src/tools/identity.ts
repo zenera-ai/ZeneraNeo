@@ -67,14 +67,24 @@ export function isIdentityEnv(name: string): boolean {
 export const SANDBOX_SERVICE_ENV_PREFIX = 'ZEN_SANDBOX_';
 
 /**
+ * The MCP broker a host's code reaches its tools through, and the token a
+ * script acts for the user with (`zenera.mcp`): the host's to set per run or call.
+ */
+export const MCP_ENV_PREFIX = 'ZEN_MCP_';
+
+/**
  * Variables that are the host's alone: who a run acts for, which plugins load
- * into the engine, and which sandbox service it uses. A project that could set
- * one in a committed file — or forward one into the sandbox it runs code in —
- * could be anyone, run anything, or send its users' work anywhere.
+ * into the engine, which sandbox service it uses, and the MCP broker and token
+ * its code calls tools with. A project that could set one in a committed file —
+ * or forward one into the sandbox it runs code in — could be anyone, run
+ * anything, or send its users' work anywhere.
  */
 export function isHostOnlyEnv(name: string): boolean {
     return (
-        isIdentityEnv(name) || name === 'ZEN_PLUGINS' || name.startsWith(SANDBOX_SERVICE_ENV_PREFIX)
+        isIdentityEnv(name) ||
+        name === 'ZEN_PLUGINS' ||
+        name.startsWith(SANDBOX_SERVICE_ENV_PREFIX) ||
+        name.startsWith(MCP_ENV_PREFIX)
     );
 }
 

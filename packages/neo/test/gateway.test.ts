@@ -4,6 +4,7 @@ import { AnthropicModel } from '../src/models/anthropic.ts';
 import { ModelRegistry } from '../src/models/factory.ts';
 import { GeminiModel } from '../src/models/gemini.ts';
 import { OpenAIModel } from '../src/models/openai-chat.ts';
+import { OpenAIResponsesModel } from '../src/models/openai-responses.ts';
 import { text } from '../src/types.ts';
 
 // ---------------------------------------------------------------------------
@@ -43,6 +44,21 @@ const CHAT_REPLY = {
     model: 'x',
     choices: [{ index: 0, message: { role: 'assistant', content: 'ok' }, finish_reason: 'stop' }],
     usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 },
+};
+const RESPONSES_REPLY = {
+    id: 'r1',
+    object: 'response',
+    status: 'completed',
+    output: [
+        {
+            type: 'message',
+            id: 'm1',
+            role: 'assistant',
+            status: 'completed',
+            content: [{ type: 'output_text', text: 'ok', annotations: [] }],
+        },
+    ],
+    usage: { input_tokens: 1, output_tokens: 1, total_tokens: 2 },
 };
 const OPENAI_VECTORS = {
     object: 'list',
@@ -134,14 +150,24 @@ describe('gateway mode', () => {
     });
 
     it('sends openai to /openai with the virtual key as bearer', async () => {
-        const sent = wire(CHAT_REPLY);
+        const sent = wire(RESPONSES_REPLY);
         const model = new ModelRegistry().model('openai:gpt-5.4-nano');
+
+        expect(model).toBeInstanceOf(OpenAIResponsesModel);
+        await model.generate(ASK);
+        expect(sent[0]!.url).toBe(`${GATEWAY}/openai/responses`);
+        expect(sent[0]!.body.model).toBe('openai/gpt-5.4-nano');
+        expect(sent[0]!.body.include).toEqual(['reasoning.encrypted_content']);
+        expect(sent[0]!.headers.get('authorization')).toBe(`Bearer ${VK}`);
+    });
+
+    it('keeps openai chat-era models on /openai/chat/completions', async () => {
+        const sent = wire(CHAT_REPLY);
+        const model = new ModelRegistry().model('openai:gpt-4o');
 
         expect(model).toBeInstanceOf(OpenAIModel);
         await model.generate(ASK);
         expect(sent[0]!.url).toBe(`${GATEWAY}/openai/chat/completions`);
-        expect(sent[0]!.body.model).toBe('openai/gpt-5.4-nano');
-        expect(sent[0]!.headers.get('authorization')).toBe(`Bearer ${VK}`);
     });
 
     it('speaks openai for openrouter, so openrouter-only knobs are refused', async () => {

@@ -2,7 +2,7 @@
 name: html-page
 description: Building an interactive page the user opens from the chat - a dashboard or report with charts, tables, filters and headline numbers, or a small app whose page calls Python functions to read and change data (a tracker, a CRUD tool, a mail or ticket view, a form that saves, a page that queries a database each time it opens). The page is a React component in TypeScript (app.tsx) that a build checks and turns into one HTML file. Where to write it, how it gets its data, the kit of components, the layout that works in the chat's side panel and full page, and how to build it and test it in a real browser (zen page). Load when an answer has more than one chart or table, data the user will want to filter or explore, or the user wants something to use and change.
 tags: [html, react, typescript, dashboard, report, app, charts, api, python, ui, testing]
-version: 2.4.0
+version: 2.5.0
 ---
 
 # Interactive pages

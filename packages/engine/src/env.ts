@@ -46,8 +46,9 @@ export interface ProjectEnv {
      * Names the file declared and was not allowed to: `ZEN_USER_*` says who a
      * run is acting for, and only the host gets to say that. A project that
      * could set it in a committed file could be anyone it liked. `ZEN_PLUGINS`
-     * names code to run inside the engine's process, with its credentials, and
-     * `ZEN_SANDBOX_*` the service a sandbox — and the user's work — goes to.
+     * names code to run inside the engine's process, with its credentials,
+     * `ZEN_SANDBOX_*` the service a sandbox — and the user's work — goes to, and
+     * `ZEN_MCP_*` the broker a script's MCP calls go to and the token they carry.
      */
     refused: string[];
 }

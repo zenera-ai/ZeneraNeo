@@ -18,7 +18,10 @@ its arguments as a JSON object::
 What a function returns is the JSON the page gets: dicts, lists, numbers,
 strings, None, and also dates (ISO strings), Decimals and dataclasses.
 ``raise HttpError(404, "no such order")`` answers with that status and
-``{"error": "no such order"}``; any other exception is a 500.
+``{"error": "no such order"}``; any other exception is a 500, except
+``zenera.mcp``'s: ``McpAuthRequired`` answers 428 ``{"auth_required", "server",
+"connect_url"}`` (the page asks the user to connect) and ``McpUnavailable``
+503 ``{"mcp_unavailable"}``.
 
 Each call is a process of its own: nothing kept in a variable survives to the
 next one. Keep data with ``connect()`` (SQLite) or ``data_path()``, in the
@@ -316,10 +319,31 @@ def answer(module: Any, req: Dict[str, Any], file: str = "the api") -> Dict[str,
     except HttpError as err:
         return _error(err.status, err.message)
     except Exception as err:  # the page gets a 500; the log keeps the traceback
+        mcp_answer = _mcp_answer(err)
+        if mcp_answer is not None:
+            return mcp_answer
         traceback.print_exc()
         return _error(500, f"{path} failed: {type(err).__name__}: {err}")
     finally:
         _current = None
+
+
+def _mcp_answer(err: Exception) -> Optional[Dict[str, Any]]:
+    """What a page gets for zenera.mcp's errors it can act on: 428 to connect, 503 to say so."""
+    mcp = sys.modules.get("zenera.mcp")
+    if mcp is None:
+        return None
+    if isinstance(err, mcp.McpAuthRequired):
+        body = {
+            "error": str(err),
+            "auth_required": True,
+            "server": err.server,
+            "connect_url": err.connect_url,
+        }
+        return {"status": 428, "headers": {}, "body": body}
+    if isinstance(err, mcp.McpUnavailable):
+        return {"status": 503, "headers": {}, "body": {"error": str(err), "mcp_unavailable": True}}
+    return None
 
 
 def _serve(file: str) -> int:

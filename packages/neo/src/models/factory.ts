@@ -194,7 +194,11 @@ export interface ModelSpec
      * the registry's default provider.
      */
     provider?: string;
-    /** which API to speak; defaults to the vendor's usual one */
+    /**
+     * Which API to speak. Defaults to `responses` on the `openai` kind (except
+     * its chat-era models, see `isChatEraOpenAIModel`) and to `chat` on every
+     * other kind that speaks OpenAI's format.
+     */
     api?: OpenAIApi;
     model: string;
     /** pre-built client — bypasses provider resolution entirely */
@@ -387,10 +391,37 @@ function gatewayProtocol(kind: ProviderKind, model: string): GatewayProtocol {
     return protocol === 'openrouter' ? 'openai' : protocol;
 }
 
+/**
+ * OpenAI's chat-era families, which keep chat completions as their default.
+ * Older models are listed rather than newer ones, so each new generation gets
+ * the responses API without a release. The meta agent's wire api uses the same
+ * list, so a builder and the agents it writes speak to a model the same way.
+ */
+export function isChatEraOpenAIModel(id: string): boolean {
+    return /^(gpt-4|gpt-3\.5|chatgpt-)/.test(id);
+}
+
+/**
+ * The api a spec without `api:` speaks. OpenAI's own models default to
+ * responses: it is the only one of the two that takes reasoning effort together
+ * with function tools, returns reasoning summaries, and can hand a turn's
+ * reasoning back on the next call. Everything else that speaks OpenAI's format —
+ * `openai-compatible` servers, OpenRouter and Vertex partners through the
+ * gateway, Vertex's own compatible endpoint — defaults to chat, the one api
+ * every such server is sure to have.
+ */
+function defaultApi(kind: ProviderKind, model: string, apis: readonly OpenAIApi[]): OpenAIApi {
+    const preferred: OpenAIApi =
+        kind === 'openai' && !isChatEraOpenAIModel(model) ? 'responses' : 'chat';
+    return apis.includes(preferred) ? preferred : (apis[0] ?? 'chat');
+}
+
 /** How one model is reached: directly, or through the gateway and in which protocol. */
 interface Route {
     protocol: Protocol;
     apis: readonly OpenAIApi[];
+    /** what a spec without `api:` speaks; meaningful only for the openai protocol */
+    api: OpenAIApi;
     gateway?: Gateway;
 }
 
@@ -575,10 +606,12 @@ export class ModelRegistry {
         const gateway = spec.client || this.#spec(name).client ? undefined : gatewayOf();
         if (gateway) {
             const protocol = gatewayProtocol(kind, spec.model);
-            return { protocol, apis: protocol === 'openai' ? GATEWAY_APIS : [], gateway };
+            const apis = protocol === 'openai' ? GATEWAY_APIS : [];
+            return { protocol, apis, api: defaultApi(kind, spec.model, apis), gateway };
         }
         const protocol = protocolOf(kind, spec.model);
-        return { protocol, apis: apisOf(kind, protocol) };
+        const apis = apisOf(kind, protocol);
+        return { protocol, apis, api: defaultApi(kind, spec.model, apis) };
     }
 
     /** One client per provider and protocol, keyed by the gateway it points at. */
@@ -635,13 +668,14 @@ export class ModelRegistry {
      */
     knobs(ref: ModelRef): KnobIssue[] {
         const spec = typeof ref === 'string' ? this.parse(ref) : ref;
-        const { protocol, apis } = this.#route(spec, spec.provider ?? this.#default);
+        const route = this.#route(spec, spec.provider ?? this.#default);
+        const { protocol, apis } = route;
         if (protocol !== 'openai') {
             return unreadKnobs(spec, protocol);
         }
         // An api this vendor does not speak already has an error of its own;
         // answering about its knobs would only bury it.
-        const api = spec.api ?? apis[0];
+        const api = spec.api ?? route.api;
         return api && apis.includes(api) ? unreadKnobs(spec, `openai/${api}`) : [];
     }
 
@@ -659,7 +693,7 @@ export class ModelRegistry {
         const name = spec.provider ?? this.#default;
         const provider = this.#spec(name);
         const kind = this.kindOf(name);
-        const { protocol, apis, gateway } = this.#route(spec, name);
+        const { protocol, apis, api: usual, gateway } = this.#route(spec, name);
 
         // Before the client, so a knob for the wrong vendor is reported as the
         // config mistake it is rather than behind a missing credential.
@@ -711,16 +745,24 @@ export class ModelRegistry {
             }
         }
 
-        const api = spec.api ?? apis[0];
+        const api = spec.api ?? usual;
         if (!apis.includes(api)) {
             throw new TypeError(
                 `provider "${name}" (${kind}) does not speak the "${api}" api ` +
                     `(supported: ${apis.join(', ')})`,
             );
         }
-        return api === 'responses'
-            ? new OpenAIResponsesModel(spec.model, client as OpenAI, options)
-            : new OpenAIModel(spec.model, client as OpenAI, options);
+        if (api === 'chat') {
+            return new OpenAIModel(spec.model, client as OpenAI, options);
+        }
+        // Encrypted reasoning is OpenAI's own and only its reasoning models make
+        // it; a fine-tuned id may sit on a base that does not reason.
+        const carryReasoning =
+            kind === 'openai' && !isChatEraOpenAIModel(spec.model) && !spec.model.startsWith('ft:');
+        return new OpenAIResponsesModel(spec.model, client as OpenAI, {
+            ...options,
+            carryReasoning,
+        });
     }
 
     /**

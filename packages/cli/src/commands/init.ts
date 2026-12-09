@@ -11,7 +11,7 @@ import {
     resolveBuild,
     type Provider,
 } from '@zenera/engine';
-import { readProjectConfig } from '@zenera/neo';
+import { isChatEraOpenAIModel, readProjectConfig } from '@zenera/neo';
 import { existsSync, readdirSync } from 'node:fs';
 import { basename, resolve } from 'node:path';
 import { one, parse } from '../args.ts';
@@ -70,8 +70,9 @@ const DEFAULT_MODEL: Record<Provider, ModelChoice> = {
     openai: {
         ref: 'openai/gpt-5.4-mini',
         options: [
-            '# Reasoning and tools only meet on the responses API — chat',
-            '# completions, which is the default, rejects the two together.',
+            '# Reasoning and tools only meet on the responses API, the default for',
+            '# OpenAI. Named here so the project says so on any zen version and any',
+            '# gateway; `api: chat` is the way back for one that serves only chat.',
             'api: responses',
             '# gpt-5 models reason whether or not you ask. `reasoningSummary` is',
             '# what makes that visible while it happens; drop it for silence, or',
@@ -120,14 +121,16 @@ function providerOf(ref: string): Provider | undefined {
  * The configuration an explicit `--model` is scaffolded with.
  *
  * Taken as written, except for the one family whose knobs are known: an
- * OpenAI reasoning model (gpt-5, o-series) gets the same responses API and
- * reasoning summary as the default does, without which it thinks in silence
- * and reads as a hang. Anything else gets no options, because guessing at
+ * OpenAI reasoning model (gpt-5 and later, o-series) gets the same responses API
+ * and reasoning summary as the default does, without which it thinks in silence
+ * and reads as a hang. The chat-era list is the runtime's own, so a new model
+ * generation is covered without a release; a fine-tuned id is left out because
+ * its base may not reason. Anything else gets no options, because guessing at
  * knobs for a model nobody here has heard of is how a scaffold breaks.
  */
 export function explicitModel(ref: string): ModelChoice {
     const { provider, id } = splitRef(ref);
-    if (provider === 'openai' && /^(gpt-5|o\d)/.test(id)) {
+    if (provider === 'openai' && !isChatEraOpenAIModel(id) && !id.startsWith('ft:')) {
         return { ref, options: DEFAULT_MODEL.openai.options };
     }
     return { ref };

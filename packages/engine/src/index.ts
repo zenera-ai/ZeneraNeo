@@ -10,6 +10,7 @@ export * from './home.ts';
 export * from './ids.ts';
 export * from './image.ts';
 export * from './keys.ts';
+export * from './mcpScript.ts';
 export * from './plugins.ts';
 export * from './projects.ts';
 export * from './report.ts';

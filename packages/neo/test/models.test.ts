@@ -15,6 +15,7 @@ import type {
     ChatResult,
     ChatUsage,
 } from '@openrouter/sdk/models';
+import type OpenAI from 'openai';
 import { mkdtemp, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -501,12 +502,28 @@ describe('vendor knobs', () => {
     it('splits the two OpenAI apis, because only one of them reasons out loud', () => {
         vi.stubEnv('OPENAI_API_KEY', 'sk-test');
         const models = new ModelRegistry();
-        expect(() => models.model({ model: 'o3', reasoningSummary: 'auto' })).toThrow(
+        expect(() => models.model({ api: 'chat', model: 'o3', reasoningSummary: 'auto' })).toThrow(
             /does not read "reasoningSummary"/,
         );
-        expect(
-            models.model({ api: 'responses', model: 'o3', reasoningSummary: 'auto' }),
-        ).toBeInstanceOf(OpenAIResponsesModel);
+        expect(() => models.model({ model: 'gpt-4o', reasoningSummary: 'auto' })).toThrow(
+            /does not read "reasoningSummary"/,
+        );
+        expect(models.model({ model: 'o3', reasoningSummary: 'auto' })).toBeInstanceOf(
+            OpenAIResponsesModel,
+        );
+    });
+
+    it('defaults openai to responses, chat-era models and compatible servers to chat', () => {
+        vi.stubEnv('OPENAI_API_KEY', 'sk-test');
+        const models = new ModelRegistry().provider('vllm', {
+            kind: 'openai-compatible',
+            baseURL: 'https://vllm.internal/v1',
+            apiKey: 'sk-vllm',
+        });
+        expect(models.model('openai/gpt-6.2-sol')).toBeInstanceOf(OpenAIResponsesModel);
+        expect(models.model('openai/gpt-4o')).toBeInstanceOf(OpenAIModel);
+        expect(models.model({ api: 'chat', model: 'gpt-6.2-sol' })).toBeInstanceOf(OpenAIModel);
+        expect(models.model('vllm:gpt-oss-120b')).toBeInstanceOf(OpenAIModel);
     });
 
     it('reports without building, so a model with no credential still answers', () => {
@@ -836,6 +853,147 @@ describe('gemini wire', () => {
         expect(sent[0].config?.toolConfig?.functionCallingConfig?.mode).toBe(
             FunctionCallingConfigMode.ANY,
         );
+    });
+});
+
+describe('openai responses wire', () => {
+    type Params = OpenAI.Responses.ResponseCreateParamsNonStreaming;
+
+    /** Records each request; a reply that is an Error is thrown instead. */
+    function stubResponses(...replies: (object | Error)[]) {
+        const sent: Params[] = [];
+        const client = {
+            responses: {
+                create: async (params: Params) => {
+                    sent.push(structuredClone(params));
+                    const reply = replies[sent.length - 1] ?? { output: [] };
+                    if (reply instanceof Error) {
+                        throw reply;
+                    }
+                    return reply;
+                },
+            },
+        };
+        return { client: client as unknown as OpenAI, sent };
+    }
+
+    const reasoning = (id: string, secret: string) => ({
+        type: 'reasoning',
+        id,
+        summary: [],
+        encrypted_content: secret,
+    });
+    const fnCall = (callId: string) => ({
+        type: 'function_call',
+        id: `fc_${callId}`,
+        call_id: callId,
+        name: 'forecast',
+        arguments: '{}',
+    });
+    const ask = (messages: Message[]): ModelRequest => ({ messages, tools: [] });
+    const question: Message = { role: 'user', content: [text('weather?')] };
+
+    it('hands each call its reasoning back, in the order it came', async () => {
+        const { client, sent } = stubResponses({
+            output: [
+                reasoning('rs_1', 'enc-1'),
+                fnCall('c1'),
+                reasoning('rs_2', 'enc-2'),
+                fnCall('c2'),
+            ],
+        });
+        const model = new OpenAIResponsesModel('gpt-6.2-sol', client, { carryReasoning: true });
+        const res = await model.generate(ask([question]));
+        expect(sent[0]!.include).toEqual(['reasoning.encrypted_content']);
+
+        await model.generate(
+            ask([
+                question,
+                { role: 'assistant', content: 'checking', toolCalls: res.toolCalls },
+                { role: 'tool', callId: 'c1', name: 'forecast', content: 'rain' },
+                { role: 'tool', callId: 'c2', name: 'forecast', content: 'sun' },
+            ]),
+        );
+        const input = sent[1]!.input as { type?: string; id?: string; role?: string }[];
+        expect(input.map((i) => i.type ?? i.role)).toEqual([
+            'user',
+            'reasoning',
+            'assistant',
+            'function_call',
+            'reasoning',
+            'function_call',
+            'function_call_output',
+            'function_call_output',
+        ]);
+        expect(input[1]).toMatchObject({ id: 'rs_1', encrypted_content: 'enc-1' });
+        expect(input[4]).toMatchObject({ id: 'rs_2', encrypted_content: 'enc-2' });
+    });
+
+    it("drops another model's reasoning, and gemini drops openai's", async () => {
+        const { client } = stubResponses({ output: [reasoning('rs_1', 'enc-1'), fnCall('c1')] });
+        const res = await new OpenAIResponsesModel('gpt-6.2-sol', client, {
+            carryReasoning: true,
+        }).generate(ask([question]));
+        const replay = ask([
+            question,
+            { role: 'assistant', content: '', toolCalls: res.toolCalls },
+            { role: 'tool', callId: 'c1', name: 'forecast', content: 'rain' },
+        ]);
+
+        const other = stubResponses();
+        await new OpenAIResponsesModel('gpt-6-sol', other.client, {
+            carryReasoning: true,
+        }).generate(replay);
+        const input = other.sent[0]!.input as { type?: string }[];
+        expect(input.some((i) => i.type === 'reasoning')).toBe(false);
+
+        const gemini = {
+            sent: [] as GenerateContentParameters[],
+            models: {
+                generateContent: async (p: GenerateContentParameters) => {
+                    gemini.sent.push(p);
+                    return {} as GenerateContentResponse;
+                },
+            },
+        };
+        await new GeminiModel('gemini-3-pro-preview', gemini as unknown as GoogleGenAI).generate(
+            replay,
+        );
+        const turns = gemini.sent[0]!.contents as Content[];
+        expect(turns[1]!.parts?.[0]!.thoughtSignature).toBeUndefined();
+    });
+
+    it('asks for no encrypted reasoning unless told to carry it', async () => {
+        const { client, sent } = stubResponses({
+            output: [reasoning('rs_1', 'enc'), fnCall('c1')],
+        });
+        const res = await new OpenAIResponsesModel('gpt-6.2-sol', client).generate(ask([question]));
+        expect(sent[0]!.include).toBeUndefined();
+        expect(res.toolCalls[0]!.signature).toBeUndefined();
+    });
+
+    it('goes on without reasoning summaries once they are refused', async () => {
+        const said = 'Your organization must be verified to generate reasoning summaries.';
+        const refusal = Object.assign(new Error(`400 ${said}`), {
+            status: 400,
+            error: { message: said },
+        });
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        const { client, sent } = stubResponses(refusal, { output: [] }, { output: [] });
+        const model = new OpenAIResponsesModel('gpt-6.2-sol', client, {
+            reasoningEffort: 'medium',
+            reasoningSummary: 'auto',
+        });
+
+        await model.generate(ask([question]));
+        await model.generate(ask([question]));
+        expect(sent.map((p) => p.reasoning)).toEqual([
+            { effort: 'medium', summary: 'auto' },
+            { effort: 'medium', summary: undefined },
+            { effort: 'medium', summary: undefined },
+        ]);
+        expect(warn).toHaveBeenCalledOnce();
+        warn.mockRestore();
     });
 });
 
