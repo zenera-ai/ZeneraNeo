@@ -91,8 +91,8 @@ required it.
 Combinations that are only rejected by the provider at the first call. A knob
 written for the wrong vendor is no longer one of them - `model.knob` names it,
 and building the model refuses outright. The known one that remains:
-**OpenAI reasoning and tools only meet on the responses API.** A
-model with `reasoningEffort` and tools on the default chat-completions API is a
-valid configuration that fails at runtime with _"Function tools with
-reasoning_effort are not supported … in /v1/chat/completions"_. Set
-`api: responses` alongside it.
+**OpenAI reasoning and tools only meet on the responses API**, which is the
+default for the `openai` provider. A model with `reasoningEffort` and tools on
+`api: chat` (or a chat-era `gpt-4*` model) is a valid configuration that fails
+at runtime with _"Function tools with reasoning_effort are not supported … in
+/v1/chat/completions"_. Drop `api: chat`, or set `api: responses`.

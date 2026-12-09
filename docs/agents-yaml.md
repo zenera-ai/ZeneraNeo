@@ -540,11 +540,23 @@ changes faster than this schema would, and the request that carries a bad value
 is the authority on rejecting it; an enum here would mean a config the API
 accepts failing to load.
 
-**OpenAI reasoning needs `api: responses`.** The default is `chat`, which
-exposes no reasoning summary and rejects `reasoningEffort` outright when the
-request also carries function tools: `400 Function tools with reasoning_effort
-are not supported for <model> in /v1/chat/completions`. Nothing catches this at
-load - the API is the one to say no.
+**OpenAI speaks `responses` unless told otherwise.** On the `openai` provider
+kind the default api is `responses`, the only one that takes `reasoningEffort`
+together with function tools, returns a reasoning summary, and hands a turn's
+reasoning back to the model after a tool call (encrypted, so `store` can stay
+off). The chat-era families - `gpt-4*`, `gpt-3.5*`, `chatgpt-*` - default to
+`chat`, as does every other kind that speaks OpenAI's format
+(`openai-compatible`, and OpenRouter or Vertex partner models through the
+gateway). `api: chat` is the way back to chat completions for a server that
+has no `/v1/responses`; on it, `reasoningEffort` with function tools is
+refused: `400 Function tools with reasoning_effort are not supported for
+<model> in /v1/chat/completions`. Nothing catches that at load - the API is
+the one to say no.
+
+`reasoningSummary` needs an OpenAI organization that has been verified. An
+unverified one is refused the whole request for asking, so the first refusal
+turns summaries off for that model and the run goes on without them, with a
+warning.
 
 ### Resolution order
 

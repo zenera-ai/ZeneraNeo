@@ -2276,7 +2276,9 @@ describe('the scaffold', () => {
     it('configures an explicit OpenAI reasoning model like the default one', () => {
         expect(explicitModel('openai/gpt-5-mini').options).toContain('api: responses');
         expect(explicitModel('openai:o4-mini').options).toContain('reasoningSummary: auto');
+        expect(explicitModel('openai/gpt-6.2-sol').options).toContain('api: responses');
         expect(explicitModel('openai/gpt-4o').options).toBeUndefined();
+        expect(explicitModel('openai:ft:gpt-5-mini:acme::a1b2').options).toBeUndefined();
         expect(explicitModel('vertex/claude-sonnet-5').options).toBeUndefined();
 
         const dir = join(root, 'explicit');

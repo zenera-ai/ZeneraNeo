@@ -13,6 +13,7 @@ import type { StreamDelta } from '../events.ts';
 import { callSites, called, reading, type CallSites, type ProviderNamed } from '../failure.ts';
 import type { Model, ModelRequest, ModelResponse, StopReason } from '../model.ts';
 import {
+    isOpenAIReasoningSignature,
     zeroUsage,
     type ContentPart,
     type Message,
@@ -337,7 +338,11 @@ function toContents(messages: Message[]): Content[] {
                         // missing. One produced by a different Gemini model is
                         // still accepted — the backend handles compatibility —
                         // so a handoff between two of them replays cleanly.
-                        thoughtSignature: c.signature,
+                        // OpenAI's carried reasoning shares the field and
+                        // means nothing here.
+                        thoughtSignature: isOpenAIReasoningSignature(c.signature)
+                            ? undefined
+                            : c.signature,
                     });
                 }
                 pushModel(parts);

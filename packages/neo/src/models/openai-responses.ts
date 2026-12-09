@@ -1,6 +1,7 @@
 import type OpenAI from 'openai';
 import type { StreamDelta } from '../events.ts';
 import {
+    ProviderError,
     callSites,
     called,
     failed,
@@ -9,7 +10,13 @@ import {
     type ProviderNamed,
 } from '../failure.ts';
 import type { Model, ModelRequest, ModelResponse, StopReason } from '../model.ts';
-import { zeroUsage, type Message, type TokenUsage, type ToolCall } from '../types.ts';
+import {
+    OPENAI_REASONING_SIGNATURE,
+    zeroUsage,
+    type Message,
+    type TokenUsage,
+    type ToolCall,
+} from '../types.ts';
 
 /** The SDK call these methods make, named as it is named in a failure. */
 const API = 'responses.create';
@@ -20,6 +27,7 @@ const API = 'responses.create';
 
 type ResponseInputItem = OpenAI.Responses.ResponseInputItem;
 type ResponseOutputItem = OpenAI.Responses.ResponseOutputItem;
+type ReasoningItem = OpenAI.Responses.ResponseReasoningItem;
 
 /**
  * Provider-specific knobs, mirroring `OpenAIModelOptions` but expressed the way
@@ -35,6 +43,15 @@ export interface OpenAIResponsesModelOptions extends ProviderNamed {
      * again would duplicate state rather than help.
      */
     store?: boolean;
+    /**
+     * Ask for each turn's reasoning encrypted, keep it on the turn's tool calls,
+     * and hand it back on the next call. With `store` off this is the only way
+     * the model sees what it reasoned before a tool call once the result comes
+     * back, so it does not reason the same ground again. Off by default because
+     * a server that merely speaks this API may not serve encrypted reasoning;
+     * the registry turns it on for OpenAI's own reasoning models.
+     */
+    carryReasoning?: boolean;
 }
 
 /**
@@ -48,7 +65,10 @@ export class OpenAIResponsesModel implements Model {
     readonly #reasoningEffort: OpenAI.ReasoningEffort | undefined;
     readonly #reasoningSummary: 'auto' | 'concise' | 'detailed' | undefined;
     readonly #store: boolean;
+    readonly #carryReasoning: boolean;
     readonly #site: CallSites;
+    /** set once the API refused reasoning summaries for this account */
+    #summaryRefused = false;
 
     constructor(id: string, client: OpenAI, options: OpenAIResponsesModelOptions = {}) {
         this.id = id;
@@ -56,14 +76,17 @@ export class OpenAIResponsesModel implements Model {
         this.#reasoningEffort = options.reasoningEffort;
         this.#reasoningSummary = options.reasoningSummary;
         this.#store = options.store ?? false;
+        this.#carryReasoning = options.carryReasoning ?? false;
         this.#site = callSites(id, options.provider);
     }
 
     async generate(req: ModelRequest): Promise<ModelResponse> {
-        const res = await called(this.#site('llm generation', API), () =>
-            this.#client.responses.create(this.#params(req), { signal: req.signal }),
+        const res = await this.#summaryFallback(() =>
+            called(this.#site('llm generation', API), () =>
+                this.#client.responses.create(this.#params(req), { signal: req.signal }),
+            ),
         );
-        const toolCalls = readToolCalls(res.output);
+        const toolCalls = this.#carried(res.output, readToolCalls(res.output));
         return {
             text: readText(res.output),
             thinking: readThinking(res.output),
@@ -82,7 +105,7 @@ export class OpenAIResponsesModel implements Model {
                     signal: req.signal,
                 },
             );
-        const stream = await called(site, open);
+        const stream = await this.#summaryFallback(() => called(site, open));
 
         let text = '';
         let thinking = '';
@@ -177,7 +200,10 @@ export class OpenAIResponsesModel implements Model {
             }
         }
 
-        const toolCalls = [...calls.entries()].sort((a, b) => a[0] - b[0]).map(([, c]) => c);
+        const toolCalls = this.#carried(
+            final?.output ?? [],
+            [...calls.entries()].sort((a, b) => a[0] - b[0]).map(([, c]) => c),
+        );
         return {
             text,
             thinking: thinking || undefined,
@@ -191,17 +217,73 @@ export class OpenAIResponsesModel implements Model {
         };
     }
 
+    /**
+     * Reasoning summaries need a verified organization, and an unverified one
+     * is refused the whole request for asking. Losing the summary is better
+     * than losing the turn, so the call is made again without it, and every
+     * later call leaves it out.
+     */
+    async #summaryFallback<T>(call: () => Promise<T>): Promise<T> {
+        try {
+            return await call();
+        } catch (err) {
+            if (!this.#reasoningSummary || this.#summaryRefused || !summaryRefusal(err)) {
+                throw err;
+            }
+            this.#summaryRefused = true;
+            console.warn(
+                `${this.id}: reasoning summaries refused (${(err as ProviderError).detail}); ` +
+                    'continuing without them',
+            );
+            return call();
+        }
+    }
+
+    /**
+     * The response's reasoning items, each kept on the tool call it led to, so
+     * they go back in the same place on the next call. Reasoning that led to no
+     * call — a final answer — is not needed again: the API drops reasoning
+     * across a user turn anyway.
+     */
+    #carried(output: ResponseOutputItem[], calls: ToolCall[]): ToolCall[] {
+        if (!this.#carryReasoning) {
+            return calls;
+        }
+        const byId = new Map(calls.map((c) => [c.id, c]));
+        let pending: ReasoningItem[] = [];
+        for (const item of output) {
+            if (item.type === 'reasoning' && item.encrypted_content) {
+                pending.push({
+                    type: 'reasoning',
+                    id: item.id,
+                    summary: item.summary,
+                    encrypted_content: item.encrypted_content,
+                });
+            } else if (item.type === 'function_call' && pending.length) {
+                const call = byId.get(item.call_id);
+                if (call) {
+                    call.signature = encodeReasoning(this.id, pending);
+                    pending = [];
+                }
+            }
+        }
+        return calls;
+    }
+
     #params(req: ModelRequest): OpenAI.Responses.ResponseCreateParamsNonStreaming {
+        const summary = this.#summaryRefused ? undefined : this.#reasoningSummary;
         return {
             model: this.id,
             // The responses API has a dedicated slot for the system prompt
             // instead of a leading message.
             instructions: req.system,
-            input: req.messages.flatMap(OpenAIResponsesModel.#toResponses),
+            input: req.messages.flatMap((m) => this.#toResponses(m)),
             store: this.#store,
-            reasoning: this.#reasoningEffort
-                ? { effort: this.#reasoningEffort, summary: this.#reasoningSummary }
-                : undefined,
+            include: this.#carryReasoning ? ['reasoning.encrypted_content'] : undefined,
+            reasoning:
+                this.#reasoningEffort || summary
+                    ? { effort: this.#reasoningEffort, summary }
+                    : undefined,
             tools: req.tools.length
                 ? req.tools.map((t) => ({
                       // Tools are flat here — no nested `function` object.
@@ -221,7 +303,7 @@ export class OpenAIResponsesModel implements Model {
      * list because an assistant turn with tool calls becomes several items: the
      * prose message plus one `function_call` per call.
      */
-    static #toResponses(m: Message): ResponseInputItem[] {
+    #toResponses(m: Message): ResponseInputItem[] {
         switch (m.role) {
             case 'system':
                 return [{ role: 'system', content: m.content }];
@@ -247,10 +329,22 @@ export class OpenAIResponsesModel implements Model {
                 ];
             case 'assistant': {
                 const items: ResponseInputItem[] = [];
+                // Reasoning from another model is encrypted for that model and
+                // refused by this one, so only our own goes back. The first
+                // call's came before the turn's text, and goes back there.
+                const calls = (m.toolCalls ?? []).map((c) => ({
+                    call: c,
+                    reasoning: decodeReasoning(c.signature, this.id),
+                }));
+                if (calls[0]) {
+                    items.push(...calls[0].reasoning);
+                    calls[0].reasoning = [];
+                }
                 if (m.content) {
                     items.push({ role: 'assistant', content: m.content });
                 }
-                for (const c of m.toolCalls ?? []) {
+                for (const { call: c, reasoning } of calls) {
+                    items.push(...reasoning);
                     items.push({
                         type: 'function_call',
                         call_id: c.id,
@@ -264,6 +358,41 @@ export class OpenAIResponsesModel implements Model {
                 return [{ type: 'function_call_output', call_id: m.callId, output: m.content }];
         }
     }
+}
+
+function encodeReasoning(model: string, items: ReasoningItem[]): string {
+    return OPENAI_REASONING_SIGNATURE + JSON.stringify({ model, items });
+}
+
+/** The reasoning items a signature carries, when it is ours and was made by `model`. */
+function decodeReasoning(signature: string | undefined, model: string): ReasoningItem[] {
+    if (!signature?.startsWith(OPENAI_REASONING_SIGNATURE)) {
+        return [];
+    }
+    try {
+        const carried = JSON.parse(signature.slice(OPENAI_REASONING_SIGNATURE.length)) as {
+            model?: unknown;
+            items?: unknown;
+        };
+        return carried.model === model && Array.isArray(carried.items)
+            ? (carried.items as ReasoningItem[])
+            : [];
+    } catch (err) {
+        // A trace edited by hand can hold anything. The reasoning is an
+        // optimisation, so the call goes ahead without it.
+        console.warn(`${model}: dropping unreadable carried reasoning`, err);
+        return [];
+    }
+}
+
+/** OpenAI's refusal of a reasoning summary for an organization it has not verified. */
+function summaryRefusal(err: unknown): boolean {
+    return (
+        err instanceof ProviderError &&
+        err.status === 400 &&
+        /verif/i.test(err.detail) &&
+        /summar/i.test(err.detail)
+    );
 }
 
 function readText(output: ResponseOutputItem[]): string {

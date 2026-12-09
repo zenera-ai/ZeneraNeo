@@ -1,4 +1,4 @@
-import { GATEWAY_UPSTREAMS, type Gateway } from '@zenera/neo';
+import { GATEWAY_UPSTREAMS, isChatEraOpenAIModel, type Gateway } from '@zenera/neo';
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import {
@@ -42,13 +42,11 @@ const BASE_URLS: Partial<Record<Provider, string>> = {
  * Copilot offers its tools as OpenAI *custom* tools, which the completions API
  * rejects outright — `400 Invalid value: 'custom'`. Only the responses API
  * takes them, and only the reasoning models serve it, so the wire API follows
- * the model rather than being a flag nobody would know to set. Older models are
- * listed rather than newer ones, so each new generation works without a release.
+ * the model rather than being a flag nobody would know to set. The chat-era list
+ * is the one zen's own agents default by, so builder and agents agree.
  */
 export function wireApi(provider: Provider, id: string): string | undefined {
-    return provider === 'openai' && !/^(gpt-4|gpt-3\.5|chatgpt-)/.test(id)
-        ? 'responses'
-        : undefined;
+    return provider === 'openai' && !isChatEraOpenAIModel(id) ? 'responses' : undefined;
 }
 
 /** Whether copilot's tools survive the model: OpenAI's completions-only models refuse them. */

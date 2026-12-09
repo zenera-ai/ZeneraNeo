@@ -98,8 +98,19 @@ export interface ToolCall {
      * would key it does not survive a handoff to an agent on a different model
      * or a run resumed in another process. The call is the only thing that
      * lives exactly as long as the signature is needed.
+     *
+     * OpenAI's responses adapter keeps the turn's encrypted reasoning here,
+     * marked with `OPENAI_REASONING_SIGNATURE`; every other adapter leaves a
+     * marked one out of what it sends.
      */
     signature?: string;
+}
+
+/** The prefix of a `ToolCall.signature` holding OpenAI reasoning rather than a Gemini thought signature. */
+export const OPENAI_REASONING_SIGNATURE = 'openai-reasoning:';
+
+export function isOpenAIReasoningSignature(signature: string | undefined): boolean {
+    return signature?.startsWith(OPENAI_REASONING_SIGNATURE) ?? false;
 }
 
 export interface SystemMessage {

@@ -1649,16 +1649,16 @@ over one connection.
 
 ### 7.4 Vendor knobs
 
-| Field                   | Applies to                    | Notes                                                                                                      |
-| ----------------------- | ----------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| `reasoningEffort`       | openai, openrouter            | Free string on purpose - the API is the authority on validity. On openai **needs `api: responses`** - §7.6 |
-| `reasoningSummary`      | openai, openrouter            | `auto` \| `concise` \| `detailed`. On openai **needs `api: responses`** - §7.6                             |
-| `maxTokens`             | anthropic, gemini, openrouter | Cap on **output** tokens, not context. Anthropic requires one (default 8192)                               |
-| `thinkingBudgetTokens`  | anthropic                     | Extended thinking budget                                                                                   |
-| `thinkingBudget`        | gemini 2.5                    | Tokens: `0` off, `-1` auto                                                                                 |
-| `thinkingLevel`         | gemini 3                      | `minimal` \| `low` \| `medium` \| `high`                                                                   |
-| `includeThoughts`       | gemini                        | Thought summaries; default `true`                                                                          |
-| `routing` / `fallbacks` | openrouter                    | Upstream provider preferences, and models to fall back to - §7.5                                           |
+| Field                   | Applies to                    | Notes                                                                                                                     |
+| ----------------------- | ----------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `reasoningEffort`       | openai, openrouter            | Free string on purpose - the API is the authority on validity. On openai only with the responses api (its default) - §7.6 |
+| `reasoningSummary`      | openai, openrouter            | `auto` \| `concise` \| `detailed`. On openai only with the responses api (its default) - §7.6                             |
+| `maxTokens`             | anthropic, gemini, openrouter | Cap on **output** tokens, not context. Anthropic requires one (default 8192)                                              |
+| `thinkingBudgetTokens`  | anthropic                     | Extended thinking budget                                                                                                  |
+| `thinkingBudget`        | gemini 2.5                    | Tokens: `0` off, `-1` auto                                                                                                |
+| `thinkingLevel`         | gemini 3                      | `minimal` \| `low` \| `medium` \| `high`                                                                                  |
+| `includeThoughts`       | gemini                        | Thought summaries; default `true`                                                                                         |
+| `routing` / `fallbacks` | openrouter                    | Upstream provider preferences, and models to fall back to - §7.5                                                          |
 
 Knobs that do not apply to the chosen vendor are rejected, not dropped: the
 schema accepts every one on every model, and building it fails with `does not
@@ -1804,17 +1804,20 @@ vendor except Gemini - which is why a reasoning model can burn thousands of
 thinking tokens while the CLI shows no progress at all.
 
 **OpenAI** - reasoning text only exists on the **responses** API, and only as a
-summary. `api: responses` is not optional here, and not only for visibility:
-chat completions is the default, and it **refuses `reasoningEffort` together with
+summary. It is the default api for the `openai` provider (chat-era `gpt-4*`,
+`gpt-3.5*` and `chatgpt-*` models excepted), so nothing has to be named; writing
+`api: responses` anyway keeps the intent explicit. Do not switch such an agent
+to `api: chat`: chat completions **refuses `reasoningEffort` together with
 function tools** - `400 Function tools with reasoning_effort are not supported
-for <model> in /v1/chat/completions`. So any OpenAI agent that both reasons and
-holds tools - which is nearly all of them - must name the api.
+for <model> in /v1/chat/completions` - and loses the reasoning carried from one
+tool call to the next. `reasoningSummary` needs a verified OpenAI organization;
+without one the runtime drops it after the first refusal and warns.
 
 ```yaml
 models:
     default:
         provider: openai
-        api: responses # required - chat completions refuses tools + reasoning
+        api: responses # the default for openai; chat refuses tools + reasoning
         model: gpt-5.4-nano
         reasoningEffort: medium # how hard it thinks
         reasoningSummary: auto # whether you get to see it
@@ -1861,9 +1864,10 @@ up (§7.8).
 - **A model id with no provider prefix** - `gemini-3.5-flash` resolves to the
   default provider, not to Google, and the failure reads as a missing OpenAI key.
   Write `google/gemini-3.5-flash` - §7.3.
-- **OpenAI reasoning without `api: responses`** - chat completions rejects
-  `reasoningEffort` alongside function tools with a `400`, and exposes no
-  reasoning summary even without tools - §7.6.
+- **OpenAI reasoning on `api: chat`** (or a chat-era model) - chat completions
+  rejects `reasoningEffort` alongside function tools with a `400`, and exposes
+  no reasoning summary even without tools. The `openai` default is `responses` -
+  §7.6.
 - **Anthropic + `thinkingBudgetTokens` + multi-turn tool use** - thinking-block
   signatures are not replayed, and the API rejects the follow-up. Leave extended
   thinking off for tool-using agents.
