@@ -140,14 +140,14 @@ swallows is one nothing can learn from. See [Embeddings](#embeddings).
 
 ### Kinds and their defaults
 
-| Kind                | Protocol / SDK      | Key env              | Base url env          | APIs                |
-| ------------------- | ------------------- | -------------------- | --------------------- | ------------------- |
-| `openai`            | OpenAI              | `OPENAI_API_KEY`     | `OPENAI_BASE_URL`     | `chat`, `responses` |
-| `openai-compatible` | OpenAI              | `OPENAI_API_KEY`     | `OPENAI_BASE_URL`     | `chat`, `responses` |
-| `openrouter`        | `@openrouter/sdk`   | `OPENROUTER_API_KEY` | `OPENROUTER_BASE_URL` | one                 |
-| `google`            | `@google/genai`     | `GEMINI_API_KEY`     | `GEMINI_BASE_URL`     | one                 |
-| `vertex`            | `@google/genai`     | `VERTEX_API_KEY`     | `VERTEX_BASE_URL`     | one                 |
-| `anthropic`         | `@anthropic-ai/sdk` | `ANTHROPIC_API_KEY`  | `ANTHROPIC_BASE_URL`  | one                 |
+| Kind                | Protocol / SDK      | Key env              | Base url env          | APIs                                                                        |
+| ------------------- | ------------------- | -------------------- | --------------------- | --------------------------------------------------------------------------- |
+| `openai`            | OpenAI              | `OPENAI_API_KEY`     | `OPENAI_BASE_URL`     | `responses` (default; `chat` for `gpt-4*`, `gpt-3.5*`, `chatgpt-*`), `chat` |
+| `openai-compatible` | OpenAI              | `OPENAI_API_KEY`     | `OPENAI_BASE_URL`     | `chat` (default), `responses`                                               |
+| `openrouter`        | `@openrouter/sdk`   | `OPENROUTER_API_KEY` | `OPENROUTER_BASE_URL` | one                                                                         |
+| `google`            | `@google/genai`     | `GEMINI_API_KEY`     | `GEMINI_BASE_URL`     | one                                                                         |
+| `vertex`            | `@google/genai`     | `VERTEX_API_KEY`     | `VERTEX_BASE_URL`     | one                                                                         |
+| `anthropic`         | `@anthropic-ai/sdk` | `ANTHROPIC_API_KEY`  | `ANTHROPIC_BASE_URL`  | one                                                                         |
 
 `openrouter` defaults its base url to `https://openrouter.ai/api/v1`, so a
 provider entry needs nothing but the kind. Model ids carry the vendor prefix
