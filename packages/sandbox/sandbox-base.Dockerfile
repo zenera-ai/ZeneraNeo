@@ -1,6 +1,6 @@
 # Generated from sandboxBaseDockerfile() in src/base.ts - edit that, then run
 # `npm run sandbox-base:dockerfile -w packages/sandbox`. The base every zen project's
-# sandbox/Dockerfile starts FROM: ghcr.io/zenera-ai/zenera-sandbox:base-2. Bump
+# sandbox/Dockerfile starts FROM: ghcr.io/zenera-ai/zenera-sandbox:base-3. Bump
 # SANDBOX_BASE_VERSION with every change. zen is not here: a sandbox gets it from zen's runtime.
 #
 # Python and Node both, because an agent asked to look at a repository does not
@@ -46,9 +46,13 @@ RUN printf '%s\n' \
     && ln -s /usr/local/libexec/uv/uvx /usr/local/bin/uvx
 ENV UV_SYSTEM_PYTHON=1 UV_PYTHON_DOWNLOADS=never UV_LINK_MODE=copy UV_NO_CACHE=1
 
-# Command-line tools agents reach for first: fetching, JSON, searching, archives.
+# Command-line tools agents reach for first: fetching, JSON, searching, archives (zip, xz, bzip2,
+# zstd, 7z), what a file is (file), PDFs (pdftotext, pdftoppm, qpdf) and SQLite. Debian's 7zip
+# installs `7zz`; `7z` is what agents type.
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends ca-certificates curl jq ripgrep unzip \
+    && apt-get install -y --no-install-recommends ca-certificates curl jq ripgrep \
+       unzip zip xz-utils bzip2 zstd 7zip file poppler-utils qpdf sqlite3 \
+    && ln -s /usr/bin/7zz /usr/local/bin/7z \
     && rm -rf /var/lib/apt/lists/*
 
 # Copy Node.js runtime and global modules from official Node image
@@ -139,5 +143,5 @@ RUN uv pip install \
 # uv keeps none (UV_NO_CACHE above).
 ENV npm_config_cache=/tmp/.npm PIP_NO_CACHE_DIR=1
 
-LABEL zenera.sandbox-base=base-2 \
+LABEL zenera.sandbox-base=base-3 \
       org.opencontainers.image.source=https://github.com/zenera-ai/ZeneraNeo

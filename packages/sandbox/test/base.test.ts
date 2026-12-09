@@ -118,8 +118,25 @@ describe('sandbox base', () => {
         expect(dockerfile).not.toMatch(/ZEN_VERSION|@zenera\/(cli|rag)@/);
         expect(dockerfile).toContain('"@lancedb/lancedb@^');
         // Tools and libraries for agents' scripts, require()-able in Node.
-        for (const tool of ['ca-certificates', 'curl', 'jq', 'ripgrep', 'unzip']) {
-            expect(dockerfile).toMatch(new RegExp(`--no-install-recommends .*\\b${tool}\\b`));
+        for (const tool of [
+            'ca-certificates',
+            'curl',
+            'jq',
+            'ripgrep',
+            'unzip',
+            'zip',
+            'xz-utils',
+            'bzip2',
+            'zstd',
+            '7zip',
+            'file',
+            'poppler-utils',
+            'qpdf',
+            'sqlite3',
+        ]) {
+            expect(dockerfile).toMatch(
+                new RegExp(`--no-install-recommends [^&]*(?<![\\w-])${tool}(?![\\w-])`),
+            );
         }
         for (const lib of [
             'requests',
@@ -169,7 +186,7 @@ describe('sandbox base', () => {
         // CI publishes a tag once: a changed Dockerfile under the old tag would never ship.
         // Changed the Dockerfile? Bump SANDBOX_BASE_VERSION, then record the new pair here.
         const content = createHash('sha256').update(sandboxBaseDockerfile()).digest('hex');
-        expect([SANDBOX_BASE_VERSION, content.slice(0, 12)]).toEqual(['base-2', '79262aa2f4a8']);
+        expect([SANDBOX_BASE_VERSION, content.slice(0, 12)]).toEqual(['base-3', '5477be7fbaab']);
     });
 
     it('sandbox-base.Dockerfile is sandboxBaseDockerfile() (npm run sandbox-base:dockerfile)', () => {
