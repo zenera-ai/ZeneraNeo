@@ -2,7 +2,7 @@
 name: a2ui
 description: How to answer with an A2UI v1.0 surface (forms, cards, tables, layouts, images) - message format, components, data binding and actions. Load before writing any A2UI.
 tags: [ui, a2ui]
-version: 1.1.0
+version: 1.2.0
 ---
 
 # A2UI surfaces
@@ -53,7 +53,6 @@ Fill it in and press Book.
     "createSurface": {
         "surfaceId": "trip_booking_1",
         "catalogId": "https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json",
-        "sendDataModel": true,
         "components": [],
         "dataModel": {}
     }
@@ -64,8 +63,8 @@ Fill it in and press Book.
   `deleteSurface` first. Use a descriptive name plus a counter.
 - `catalogId` is always the basic catalog above. Zenera components add their
   own `@catalogId` (see below).
-- Set `sendDataModel: true` on forms, so the user's input reaches you with the
-  action.
+- Do not set `sendDataModel`: a button sends only the text you put in it (see
+  Actions), not the data model.
 - `components` is a **flat** list. Each has a unique `id` and a `component`
   type; containers refer to children by id. Exactly one component has
   `"id": "root"` — that is what is shown.
@@ -143,23 +142,52 @@ Pick the input by the value you need:
 
 ## Actions
 
-A `Button` sends an event back to you as the user's next message:
+The chat supports one action: **`zenera.send_text`**. When the user presses
+the button, the chat sends `context.text` as the user's next message, and you
+answer it like any other message. Any other event name does nothing.
 
 ```json
 "action": {
     "event": {
-        "name": "book_flight",
-        "context": { "from": { "@path": "/from" }, "date": { "@path": "/date" } }
+        "name": "zenera.send_text",
+        "context": { "text": "Show me last month's report" }
     }
 }
 ```
 
-- `name` is a snake_case verb you will recognise when it comes back.
-- Put in `context` exactly what you need to act — bound paths for user input,
-  literals for fixed ids.
-- When the event arrives, act on it. Then update the same surface with
-  `updateDataModel` / `updateComponents`, or reply in text — do not create a
-  second copy of the form.
+- `context.text` is the only thing sent, and it must be a non-empty string.
+  Write it as the user would say it, so that you understand it when it comes
+  back.
+- For a fixed reply (a choice, a confirmation) use a literal string.
+- For a form, build the text from the inputs with `formatString`: `${/path}`
+  inserts the value at that path of `dataModel`, as it is when the button is
+  pressed. Bound paths in `context` other than `text` are not sent.
+
+```json
+"context": {
+    "text": {
+        "@call": "formatString",
+        "args": {
+            "value": "Yes/No form answers:\n1. Question 1: Do you agree with the first statement? Answer: ${/q1/0}\n2. Question 2: Do you agree with the second statement? Answer: ${/q2/0}"
+        }
+    }
+}
+```
+
+- The text must repeat each question or field label in full, next to its
+  answer, so it reads on its own. Never write only the numbers and values
+  (`1. ${/q1}`): the user sees the question in the form, you do not see it in
+  their message.
+- How values are written into the text: a `TextField` or `DateTimeInput` as
+  its text, a number as a number, a `CheckBox` as `true` / `false`, a
+  `ChoicePicker` as a JSON array (`["yes"]`, `["a","b"]`, `[]` when nothing is
+  chosen). A path that does not exist gives nothing.
+- For a one-answer `ChoicePicker` (`mutuallyExclusive`) add `/0` to the path:
+  `${/q1/0}` gives `yes`, not `["yes"]`. Use it for yes / no questions, with
+  the options `yes` and `no` and one of them as the starting value. Do not use
+  a `CheckBox` for them: it would be sent as `true` / `false`.
+- When you answer, reply in text, or send a new surface with a new
+  `surfaceId`. Do not try to update the surface the user pressed.
 - Put destructive actions behind a `Modal` whose content asks for
   confirmation.
 
@@ -214,7 +242,6 @@ a `deleteSurface` first.
     "createSurface": {
       "surfaceId": "meeting_request_1",
       "catalogId": "https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json",
-      "sendDataModel": true,
       "dataModel": {
         "topic": "",
         "when": "",
@@ -273,12 +300,14 @@ a `deleteSurface` first.
           "child": "submit_label",
           "action": {
             "event": {
-              "name": "request_meeting",
+              "name": "zenera.send_text",
               "context": {
-                "topic": { "@path": "/topic" },
-                "when": { "@path": "/when" },
-                "length": { "@path": "/length" },
-                "remote": { "@path": "/remote" }
+                "text": {
+                  "@call": "formatString",
+                  "args": {
+                    "value": "Request a meeting. Topic: ${/topic}. When: ${/when}. Length: ${/length} minutes. Remote: ${/remote}."
+                  }
+                }
               }
             }
           }
