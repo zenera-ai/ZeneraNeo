@@ -15,12 +15,27 @@
  *   node scripts/release.mjs patch|minor|major|<x.y.z> [--dry-run] [--no-tag]
  *   node scripts/release.mjs verify v1.2.3
  *   node scripts/release.mjs workspaces [--paths]   # publish order, -w flags or dirs
+ *   node scripts/release.mjs status v1.2.3          # read-only: is the release on npm, built by CI?
+ *   node scripts/release.mjs promote v1.2.3         # move `latest` on every package once status is
+ *                                                   # COMPLETE; never backwards
  */
 
-import { execFileSync } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
+import {
+    assess,
+    classifyResponse,
+    formatAssessment,
+    formatPromote,
+    moveLabels,
+    npmError,
+    planPromote,
+    provenanceFrom,
+    repositoryUrl,
+} from './release-status.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -36,13 +51,13 @@ const die = (message) => {
 };
 
 /** Publish order: a package comes after every sibling it depends on. */
-function order(dirs) {
-    const byName = new Map(dirs.map((dir) => [read(dir).name, dir]));
+function order(dirs, readAt = read) {
+    const byName = new Map(dirs.map((dir) => [readAt(dir).name, dir]));
     const sorted = [];
     const visit = (dir, trail) => {
         if (sorted.includes(dir)) return;
         if (trail.includes(dir)) die(`dependency cycle: ${[...trail, dir].join(' -> ')}`);
-        for (const dep of Object.keys(read(dir).dependencies ?? {})) {
+        for (const dep of Object.keys(readAt(dir).dependencies ?? {})) {
             if (byName.has(dep)) visit(byName.get(dep), [...trail, dir]);
         }
         sorted.push(dir);
@@ -150,10 +165,104 @@ function bump(spec, { dryRun, tag }) {
     );
 }
 
+/** Collect the registry facts for a tag, reading git at the tag, never the working tree. */
+async function collect(tag) {
+    const atTag = (path) => JSON.parse(git('show', `${tag}:${path}`));
+    let commit;
+    try {
+        commit = execFileSync('git', ['rev-list', '-n', '1', tag, '--'], {
+            cwd: ROOT,
+            encoding: 'utf8',
+            stdio: ['ignore', 'pipe', 'ignore'],
+        }).trim();
+    } catch {
+        die(`tag ${tag} not found`);
+    }
+    const manifests = new Map();
+    for (const dir of git('ls-tree', '--name-only', tag, 'packages/').split('\n').filter(Boolean)) {
+        let manifest;
+        try {
+            manifest = atTag(`${dir}/package.json`);
+        } catch {
+            continue;
+        }
+        if (!manifest.private) manifests.set(dir, manifest);
+    }
+    const dirs = order([...manifests.keys()], (dir) => manifests.get(dir));
+    const repository = repositoryUrl(atTag('package.json').repository?.url);
+    const registry = (process.env.npm_config_registry || 'https://registry.npmjs.org').replace(
+        /\/+$/,
+        '',
+    );
+
+    // Only a 404 is "not there"; any other failure stops the run, never reads as missing.
+    const get = async (url) => {
+        let res;
+        try {
+            res = await fetch(url, { cache: 'no-store' });
+        } catch (error) {
+            return die(`cannot reach ${url}: ${error.cause?.code ?? error.message}`);
+        }
+        const kind = classifyResponse(res.status);
+        if (kind === 'error') die(`${url} answered HTTP ${res.status}`);
+        return kind === 'found' ? res.json() : null;
+    };
+    const packages = await Promise.all(
+        dirs.map(async (dir) => {
+            const { name, version } = manifests.get(dir);
+            const packument = await get(`${registry}/${name.replace('/', '%2f')}`);
+            const published = packument?.versions?.[version];
+            const attestations =
+                published && (await get(`${registry}/-/npm/v1/attestations/${name}@${version}`));
+            return {
+                name,
+                packument,
+                provenance: attestations ? provenanceFrom(attestations) : null,
+            };
+        }),
+    );
+
+    const a = assess({ tag, commit, repository, packages });
+    const host = new URL(registry).host;
+    console.log(
+        `release: status ${tag} (commit ${commit.slice(0, 10)}, ${dirs.length} packages, ${host})`,
+    );
+    console.log(formatAssessment(a));
+    return a;
+}
+
+/** Move `latest` on every package, but only for a COMPLETE release. */
+async function promote(tag) {
+    const a = await collect(tag);
+    const plan = planPromote(a);
+    if (plan.verdict !== 'PROMOTE') {
+        console.log(formatPromote(plan));
+        process.exit(plan.exit);
+    }
+    const exec = promisify(execFile);
+    const run = (name, version) =>
+        exec('npm', ['dist-tag', 'add', `${name}@${version}`, 'latest'], { cwd: ROOT }).then(
+            () => ({ ok: true, message: '' }),
+            (error) => ({ ok: false, message: npmError(error.stderr) || error.message }),
+        );
+    const result = await moveLabels({ moves: plan.moves, version: a.version, run });
+    console.log(formatPromote(plan, result));
+    process.exit(result.exit);
+}
+
 const [command, ...rest] = process.argv.slice(2);
-if (!command) die('usage: release.mjs <major|minor|patch|x.y.z> | verify <tag> | workspaces');
+if (!command) {
+    die(
+        'usage: release.mjs <major|minor|patch|x.y.z> | verify <tag> | workspaces' +
+            ' | status <tag> (read-only) | promote <tag> (move latest once COMPLETE)',
+    );
+}
 if (command === 'verify') verify(rest[0]);
-else if (command === 'workspaces') {
+else if (command === 'status' || command === 'promote') {
+    if (!rest[0]) die(`${command} needs a tag, e.g. \`${command} v1.2.3\``);
+    if (command === 'status') process.exit((await collect(rest[0])).exit);
+    else await promote(rest[0]);
+} else if (command === 'workspaces') {
     const paths = rest.includes('--paths');
     console.log(paths ? PACKAGES.join('\n') : PACKAGES.map((dir) => `-w ${dir}`).join(' '));
 } else bump(command, { dryRun: rest.includes('--dry-run'), tag: !rest.includes('--no-tag') });

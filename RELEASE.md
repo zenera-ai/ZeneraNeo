@@ -52,7 +52,7 @@ git push --follow-tags
 ```
 
 `make patch` (or `make minor`) does all of the above, pushes only the new tag, then waits - printing as it
-goes - until the new version appears on npm.
+goes - until the new version is `latest` on npm.
 
 **One tag at a time.** `--follow-tags` pushes every unpushed tag, so bumping twice before
 pushing starts two workflow runs at once; they race to write the same packument and the
@@ -87,11 +87,19 @@ Pushing the tag is what publishes. Until then nothing has left the machine.
    Live tests need real provider credentials and are excluded rather than skipped, so a
    missing key cannot pass as green.
 3. `npm pack --dry-run` for every package.
-4. one `npm publish -w <dir> --access public` per package, in dependency order,
+4. one `npm publish -w <dir> --access public --tag next` per package, in dependency order,
    **skipping any `name@version` the registry already has** - so re-running a partially
    failed release finishes it instead of dying on the first already-published package.
+   The new version goes out under the `next` dist-tag: `npm install` still gets the old
+   `latest`, so a release that stops half-way is invisible to users.
 5. `gh release create <tag> --generate-notes`.
-6. Job `images` (one per image): once npm serves the version, builds for linux/amd64 and
+6. `node scripts/release.mjs status <tag>`, written to the run's summary - also when an
+   earlier step failed. One line per package: on npm or missing, and which run built it.
+7. Job `promote`: moves `latest` to the new version on every package, **only when `status`
+   says `COMPLETE`** - every package on npm, each built by this workflow from this tag - and
+   never backwards or to a deprecated version. Its own job, so _Re-run failed jobs_ repeats
+   only the label move. See [Fixing a bad release](#fixing-a-bad-release) for its exit codes.
+8. Job `images` (one per image): once npm serves the version, builds for linux/amd64 and
    linux/arm64 and pushes (skipped when already pushed):
 
 - `ghcr.io/zenera-ai/zenera-agent-runtime:<version>` from `packages/cli/agent-runtime.Dockerfile`:
@@ -121,6 +129,9 @@ packages/sandbox` (a test fails while they differ).
 > **CI has no npm token.** `NPM_TOKEN` is unset; the workflow authenticates with npm
 > **trusted publishing** (OIDC, `id-token: write` + npm >= 11.5.1), which also signs a
 > provenance statement automatically - the repository is public, so npm accepts it.
+> The `promote` job moves dist-tags the same way, which npm allows only when the package's
+> trusted publisher has **Allow npm dist-tag** turned on (npm >= 11.21.0). Without it, promote
+> stops with a hint to check that setting, and `latest` stays on the previous release.
 >
 > **A package npm has never seen has no trusted publisher, so its first version cannot be
 > published by CI.** The run fails with `npm error code ENEEDAUTH`
@@ -159,6 +170,11 @@ releases the rest. Every later release goes through CI like the others.
 - Forgot, and CI already died on `ENEEDAUTH`? Publish it by hand from the tag
   (`git switch --detach vX.Y.Z`), add the trusted publisher, then re-run the workflow
   with the same tag - it finishes the rest.
+- The release that brings a new package is never promoted by CI: the hand-published version
+  has no provenance, so `status` says `UNVERIFIED` and `promote` stops (exit 3). Check the
+  status table - only the new package should be `by-hand` - then move `latest` by hand
+  (the loop in [Fixing a bad release](#fixing-a-bad-release), with the new version). From the
+  next release on, CI publishes the package and promotes it like the others.
 
 ## First Gym publication
 
@@ -173,8 +189,15 @@ When CI cannot ([release:publish](package.json) is the same command):
 ```bash
 npm login                                    # once per machine; 2FA prompts for an OTP
 npm run release:check
-npm run release:publish                      # or: npm publish -w packages/<new> --access public
+npm run release:publish                      # under `next`; or: npm publish -w packages/<new> --access public
+node scripts/release.mjs status vX.Y.Z       # every package on npm?
+npm_config_otp=<code> node scripts/release.mjs promote vX.Y.Z   # move `latest`
 ```
+
+`promote` runs `npm dist-tag add` without a terminal, so pass the 2FA code through
+`npm_config_otp`. A version published from a laptop has no provenance, so `promote` stops at
+`UNVERIFIED` (exit 3): check the table, then move `latest` with the loop in
+[Fixing a bad release](#fixing-a-bad-release).
 
 - A bare `npm publish` at the root fails - the root is private. Always name a workspace.
 - Publish in dependency order; `release.mjs workspaces` already emits it.
@@ -186,15 +209,50 @@ npm run release:publish                      # or: npm publish -w packages/<new>
 
 npm packages are immutable - a published version is never replaced.
 
+`node scripts/release.mjs status vX.Y.Z` shows where a release stands, read-only: one line per
+package (on npm or missing, built by which run, where `latest` points). It and `promote` exit
+with the same codes:
+
+| exit | means                                                             | who acts |
+| ---- | ----------------------------------------------------------------- | -------- |
+| 0    | complete (status) / promoted or already promoted (promote)        | nobody   |
+| 1    | could not tell: network, registry or git error - never "missing"  | retry    |
+| 2    | packages missing, or promote moved only some labels               | re-run   |
+| 3    | a package has no provenance, or it names another repo/ref/commit  | a person |
+| 4    | refused: `latest` is newer than this release, or it is deprecated | a person |
+
 - **The workflow failed before publishing:** fix, then re-run the workflow from the
   Actions tab with the same tag. Nothing was published, the tag is still good.
-- **Some packages published and a later one failed:** re-run the workflow with the same
-  tag. The publish step skips what is already on the registry and publishes the rest.
-  Dispatch it from `main` (the workflow file comes from the dispatch ref, the tree from
-  the tag) so any fix to the workflow itself is the one that runs.
-- **A broken version is live:** cut the next patch. `npm deprecate @zenera/neo@x.y.z <reason>`
-  steers people off it. Only reach for `npm unpublish` within 72 hours and when nothing
-  depends on the version.
+- **Some packages published and a later one failed (exit 2):** users see nothing - the new
+  version is only under `next`. _Re-run failed jobs_ on the run. The publish step skips what
+  is already on the registry and publishes the rest; promote then moves `latest`.
+    - Too old to re-run? Dispatch the workflow with **Use workflow from: `vX.Y.Z`** - the tag,
+      not `main`. The provenance names the workflow's ref and commit, so a dispatch from
+      `main` builds the tag's tree under `main`'s name: `status` says `UNVERIFIED` and
+      promote stops.
+    - The workflow itself is broken? Fix it on `main` and cut the next patch; leave the
+      half release behind. It is only under `next`, so nobody installed it -
+      `npm deprecate` its versions to keep them out of the way.
+- **Promote moved only some labels (exit 2):** _Re-run failed jobs_ on the run. Packages already
+  on the new `latest` are skipped; the rest move.
+- **`UNVERIFIED` (exit 3):** promote moved nothing. The status table names the package and what
+  is wrong (no provenance, or another repository, ref or commit). A person decides; if the
+  version is good, move `latest` with the loop below.
+- **A broken version is live:** a person takes it back, on every package together:
+
+    ```bash
+    good=1.4.3                                  # the last good version
+    for dir in $(node scripts/release.mjs workspaces --paths); do
+        npm dist-tag add "$(node -p "require('./$dir/package.json').name")@$good" latest
+    done
+    # then, for every package: npm deprecate @zenera/<pkg>@<bad> "<reason>"
+    ```
+
+    Then cut the next patch. Deprecating matters: `promote` refuses a deprecated version, so a
+    re-run of the bad tag cannot make it `latest` again. Moving `latest` back only changes new
+    installs - whoever already installed the bad version keeps it until the patch. A package new
+    in the bad release has no earlier version: deprecate it only. Only reach for
+    `npm unpublish` within 72 hours and when nothing depends on the version.
 
 Never move a tag that CI has already consumed.
 
@@ -208,5 +266,6 @@ Never move a tag that CI has already consumed.
 - [ ] `npm run release -- <bump>`
 - [ ] a package new to npm? publish it by hand now - [Adding a new package](#adding-a-new-package)
 - [ ] `git push --follow-tags` - exactly one new tag
-- [ ] the `Release` workflow is green and every version appears on npmjs.com
+- [ ] the `Release` workflow's `publish` and `promote` jobs are green, and
+      `node scripts/release.mjs status vX.Y.Z` says `COMPLETE`
 - [ ] `npm i -g @zenera/cli@latest && zn --version` from outside the repo
