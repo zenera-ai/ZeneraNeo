@@ -142,6 +142,123 @@ describe('the world agent', () => {
         );
     });
 
+    // A declared long list (x-gym-pages) names a length no world agent can
+    // author by hand within its tool budget. The agent still writes only the
+    // realistic head it decides on; the fill pads the rest from the schema, so
+    // the collection ends up exactly as long as the floor asks — the guarantee
+    // that keeps a declared list from quietly ending where the agent stopped.
+    it('pads a first fill up to a declared floor the agent falls short of', async () => {
+        const world: Script = (turn) =>
+            turn.results.length > 0
+                ? say('That is the realistic head.')
+                : call('save_records', {
+                      records: [1, 2].map((n) => ({ user_id: n, email: `u${n}@acme.io` })),
+                  });
+        const model = scripted({ world });
+        r = await rig('petstore.yaml', model);
+        const made = await synth(r, {
+            collection: 'users',
+            type: 'User',
+            idField: 'user_id',
+            count: 8,
+            min: 1,
+            populate: true,
+            floor: 50,
+        });
+        // The floor is met in full, and the padding carries ids past the two
+        // the agent wrote, so every record is distinct and the stored list is
+        // genuinely 50 long — not deduped back down by a repeated sample.
+        expect(made).toHaveLength(50);
+        expect(r.store.collection('users').count()).toBe(50);
+        const ids = r.store
+            .collection('users')
+            .all()
+            .map((u) => u.user_id);
+        expect(new Set(ids).size).toBe(50);
+        // The agent's own records are kept at the head, untouched.
+        expect(made[0]).toMatchObject({ user_id: 1, email: 'u1@acme.io' });
+        expect(made[1]).toMatchObject({ user_id: 2, email: 'u2@acme.io' });
+        // Every padded record still satisfies the schema it was sampled from.
+        expect(made.every((m) => r!.catalog.validator('User')!(m))).toBe(true);
+        // The brief stays modest: the floor never swells what the agent is asked for.
+        expect(model.world[0]!.brief).toContain(
+            'Make the records the story says exist; where it does not say, about 8.',
+        );
+    });
+
+    it('pads a string-id list to its floor without turning the ids numeric', async () => {
+        const world: Script = (turn) =>
+            turn.results.length > 0
+                ? say('Those are the real ones.')
+                : call('save_records', {
+                      records: [
+                          { id: 't1', label: 'first' },
+                          { id: 't2', label: 'second' },
+                      ],
+                  });
+        const model = scripted({ world });
+        r = await rig('shared.yaml', model);
+        const made = await synth(r, {
+            collection: 'things',
+            type: 'Thing',
+            idField: 'id',
+            count: 8,
+            min: 1,
+            populate: true,
+            floor: 30,
+        });
+        // A plain string id has no format to keep, so the padding hands out
+        // sequential ids that still satisfy `type: string`: the list reaches
+        // its full declared length, every id distinct and schema-valid.
+        expect(made).toHaveLength(30);
+        expect(r.store.collection('things').count()).toBe(30);
+        const ids = r.store
+            .collection('things')
+            .all()
+            .map((t) => t.id);
+        expect(new Set(ids).size).toBe(30);
+        expect(ids.every((id) => typeof id === 'string')).toBe(true);
+        expect(made[0]).toMatchObject({ id: 't1', label: 'first' });
+        expect(made.every((m) => r!.catalog.validator('Thing')!(m))).toBe(true);
+    });
+
+    it('pads a uuid-id list to its floor by sampling, keeping the ids well-formed', async () => {
+        const world: Script = (turn) =>
+            turn.results.length > 0
+                ? say('Those are the real ones.')
+                : call('save_records', {
+                      records: [
+                          { token_id: '11111111-1111-4111-8111-111111111111', label: 'first' },
+                          { token_id: '22222222-2222-4222-8222-222222222222', label: 'second' },
+                      ],
+                  });
+        const model = scripted({ world });
+        r = await rig('shared.yaml', model);
+        const made = await synth(r, {
+            collection: 'tokens',
+            type: 'Token',
+            idField: 'token_id',
+            count: 8,
+            min: 1,
+            populate: true,
+            floor: 30,
+        });
+        // A formatted id must keep its shape, so the padding samples the schema
+        // rather than counting. The dedupe loop keeps every id distinct and
+        // never overwrites the agent's two, so the list reaches its full length
+        // with every token_id a well-formed uuid the validator accepts.
+        expect(made).toHaveLength(30);
+        expect(r.store.collection('tokens').count()).toBe(30);
+        const ids = r.store
+            .collection('tokens')
+            .all()
+            .map((t) => t.token_id);
+        expect(new Set(ids).size).toBe(30);
+        expect(made[0]).toMatchObject({ token_id: '11111111-1111-4111-8111-111111111111' });
+        expect(made[1]).toMatchObject({ token_id: '22222222-2222-4222-8222-222222222222' });
+        expect(made.every((m) => r!.catalog.validator('Token')!(m))).toBe(true);
+    });
+
     // Two requests that both found the inbox empty must not both fill it.
     it('makes a collection once for requests that arrive together', async () => {
         const world: Script = async (turn) => {

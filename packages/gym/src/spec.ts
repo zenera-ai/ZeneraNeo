@@ -58,6 +58,13 @@ export interface Operation {
     success: { status: number; schema?: Schema };
     /** how the operation turns pages, when it turns pages at all */
     paging?: Paging;
+    /**
+     * Author-declared page count, from `x-gym-pages` on the operation. A request
+     * for a list long enough to walk: it widens how much the world is seeded and
+     * how far the safety net lets a walk run, and nothing else. Deliberately
+     * absent from `keyOf`, so declaring it moves no cache key.
+     */
+    pages?: number;
 }
 
 interface Doc {
@@ -223,8 +230,51 @@ function build(b: Built): Operation {
         requestBody: b.body,
         success,
         paging: pagingOf(b.params, success.schema, b.body?.schema),
+        pages: pagesOf(b),
     };
     return { ...operation, key: keyOf(operation) };
+}
+
+/**
+ * The most pages `x-gym-pages` may declare. The world seeds one record per
+ * listed item, so a declaration of N pages asks synthesis for `N * LIST_PAGE_SIZE`
+ * records. This is the single source of truth for that ceiling: synth derives its
+ * `MAX_SEEDED_RECORDS` padding cap as `MAX_DECLARED_PAGES * LIST_PAGE_SIZE`, so a
+ * page count that clears this check is always seeded in full and the served list
+ * can never silently fall short of what was declared. Raising this knob lifts the
+ * synthesis cap in step automatically; the two cannot drift.
+ */
+export const MAX_DECLARED_PAGES = 200;
+
+/**
+ * The author-declared page count on an operation, `x-gym-pages: 50`.
+ *
+ * It rides on the raw operation object, so it never reaches `keyOf` — the key is
+ * built from the fixed shape above, not from `b.op` — and declaring, changing or
+ * removing it leaves every cached handler's identity untouched. A present but
+ * malformed value is a mistake worth hearing about, so it fails loudly rather
+ * than being quietly ignored. A count past {@link MAX_DECLARED_PAGES} would be
+ * truncated by the synthesis cap and serve a list shorter than it names, so it
+ * is rejected here rather than quietly honoured in part.
+ */
+function pagesOf(b: Built): number | undefined {
+    const raw = b.op['x-gym-pages'];
+    if (raw === undefined) {
+        return undefined;
+    }
+    if (typeof raw !== 'number' || !Number.isInteger(raw) || raw < 1) {
+        throw new SpecError(
+            `${b.source}: ${b.method.toUpperCase()} ${b.path}: x-gym-pages must be a positive integer`,
+            'set x-gym-pages to the number of pages the list should serve, e.g. 50',
+        );
+    }
+    if (raw > MAX_DECLARED_PAGES) {
+        throw new SpecError(
+            `${b.source}: ${b.method.toUpperCase()} ${b.path}: x-gym-pages must be at most ${MAX_DECLARED_PAGES}`,
+            `lower x-gym-pages to ${MAX_DECLARED_PAGES} or fewer; the mock seeds one record per listed item and caps a declared list there`,
+        );
+    }
+    return raw;
 }
 
 /**
