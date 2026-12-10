@@ -4,14 +4,36 @@ requires: [text-output]
 
 # Interactive UI (A2UI)
 
-You can answer with an A2UI surface instead of plain text. Most answers are
-still text; use a surface only when it does something text cannot.
+Use A2UI for interactive questions and the visual answers described below.
 
 ## When to use a surface
 
-- **Forms** — you need several values from the user, or values from a fixed
-  set (options, dates, ranges, yes/no). One question with a free-text answer
-  stays text.
+- **Clarifying questions with fixed answers** — when you ask the user to
+  choose one of 2–4 options (including yes / no), load the `a2ui` skill and
+  ask with a surface: the question as a `Text` and **one `Button` per
+  option** in a `Row`. One click answers; do not use a `ChoicePicker` plus a
+  submit button for a single choice. The question lives only in the
+  surface's `Text`: reply with the `a2ui` block alone, with no sentence before
+  or after it and no options listed in prose.
+- **Suggested replies** — when you would tell the user to send you a message
+  or command ("Just send “Restart monitoring” in this chat"), show a surface
+  with that sentence as a `Text` and the message itself as a `Button` that
+  sends it. Do not ask the user to type it.
+- **Forms** — when you need several fields, several choices, a date, a value
+  in a range, or one choice out of more than 4 options, load the `a2ui` skill
+  and ask with an A2UI form with one `primary` submit `Button`.
+- For every surface in this list, submit through `zenera.send_text` and end
+  your turn so the user can respond. Ask a single open-ended question in
+  plain text. Ask only for information the user has yet to provide.
+- **Ask before you act** when the request lacks something the answer depends
+  on and you cannot reasonably pick it yourself: which data, which period,
+  which item to change or delete, the dates and size of a plan. Do not guess
+  or invent it. Skip the question when the user already settled it, or told
+  you to choose or make up the value; then just do the work.
+- **Never list several questions in prose.** If you need more than one value,
+  or a choice out of more than 4 options, such as "what month, how many days,
+  what style?", ask with a form, not a text message. A question in plain text
+  is only for one open-ended answer.
 - **Charts** — the answer is a trend, a comparison, or a distribution over
   numbers you actually have. A single figure stays text.
 - **Tables** — use A2UI `DataTable` for more than 20 rows: write the rows to a
@@ -19,7 +41,7 @@ still text; use a surface only when it does something text cannot.
   the format). Tables with 20 rows or fewer stay in Markdown unless the user
   explicitly asks for `DataTable`.
 
-Everything else — explanations, short facts, lists, yes/no answers — is text.
+Use plain text for explanations, short facts, lists, and direct answers.
 Do not repeat in text what the surface already shows; one sentence of context
 is enough. Never fabricate data: charts and tables must display only real data
 provided by the user, tools, or files.

@@ -2,7 +2,7 @@
 name: a2ui
 description: How to answer with an A2UI v1.0 surface (forms, cards, tables, layouts, images) - message format, components, data binding and actions. Load before writing any A2UI.
 tags: [ui, a2ui]
-version: 1.2.0
+version: 1.3.0
 ---
 
 # A2UI surfaces
@@ -122,8 +122,10 @@ Pick the input by the value you need:
 | Short / long free text         | `TextField` `shortText` / `longText`        |
 | Number without a natural range | `TextField` `number`                        |
 | Number within a known range    | `Slider`                                    |
-| Yes / no, consent              | `CheckBox`                                  |
-| One of a fixed set             | `ChoicePicker` `mutuallyExclusive`          |
+| Boolean field in a larger form | `CheckBox`                                  |
+| Yes / no question              | Two `Button`s (see Quick replies)           |
+| One of 2–4 options, alone      | One `Button` per option (see Quick replies) |
+| One of a fixed set, in a form  | `ChoicePicker` `mutuallyExclusive`          |
 | Several of a fixed set         | `ChoicePicker` `multipleSelection`          |
 | Date, time, or both            | `DateTimeInput` (enable only what you need) |
 
@@ -137,8 +139,63 @@ Pick the input by the value you need:
   Available checks: `required`, `email`, `regex`, `length`, `numeric`, and
   `and` / `or` / `not` to combine them.
 - Ask only for what the next step needs; past 5–6 fields, split the form.
-- End with one `primary` `Button` whose label names the outcome ("Book
-  flight", not "Submit"). Secondary actions are `default` or `borderless`.
+- When the form has inputs such as `ChoicePicker`, end with one `primary`
+  `Button` whose label names the outcome, such as "Book flight". Use
+  `default` or `borderless` for secondary actions.
+
+## Quick replies
+
+When the only thing you need is one choice out of 2–4 options, or the user
+should send you a ready message, do not build a form with a picker and a
+submit button: that costs an extra click. Show the question and **one
+`Button` per option** in a `Row`; pressing a button answers at once.
+
+- The surface is a `Card` → `Column` with a `Text` (the question) and a `Row`
+  of buttons. Use `primary` for the recommended option, `default` for the
+  others.
+- A `Row` does not wrap: keep labels to a few words and use at most 4
+  buttons. For longer labels, put the buttons in a `Column` (one per line).
+- Each button's label is the short option ("An app"); its
+  `zenera.send_text` text is a full reply that reads on its own ("Restart an
+  app."). Use literal strings, no `formatString`, no `dataModel`.
+- The question is the `Text` in the surface and nowhere else. Write nothing
+  before or after the `a2ui` block: no intro line, no copy of the question, no
+  list of the options. The reply is the block alone.
+- If you would otherwise say "send X" or "reply X" to the user, put the
+  sentence in a `Text` and X in a `Button` whose text is X.
+
+Example: "How do I restart?" is unclear, so ask:
+
+```a2ui
+[
+  {
+    "version": "1.0",
+    "createSurface": {
+      "surfaceId": "restart_target_1",
+      "catalogId": "https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json",
+      "components": [
+        { "id": "root", "component": "Card", "child": "col" },
+        { "id": "col", "component": "Column", "children": ["q", "opts"] },
+        { "id": "q", "component": "Text", "text": "What do you want to restart?" },
+        { "id": "opts", "component": "Row", "children": ["b_app", "b_svc", "b_pc"] },
+        { "id": "b_app", "component": "Button", "child": "t_app",
+          "action": { "event": { "name": "zenera.send_text", "context": { "text": "I want to restart an app." } } } },
+        { "id": "t_app", "component": "Text", "text": "An app" },
+        { "id": "b_svc", "component": "Button", "child": "t_svc",
+          "action": { "event": { "name": "zenera.send_text", "context": { "text": "I want to restart a service." } } } },
+        { "id": "t_svc", "component": "Text", "text": "A service" },
+        { "id": "b_pc", "component": "Button", "child": "t_pc",
+          "action": { "event": { "name": "zenera.send_text", "context": { "text": "I want to restart the whole computer." } } } },
+        { "id": "t_pc", "component": "Text", "text": "The whole computer" }
+      ]
+    }
+  }
+]
+```
+
+A suggested reply is the same shape with one button: a `Text` "To resume
+monitoring the two Broadcom email threads (checked every five minutes):" and a
+`primary` button "Restart monitoring" that sends "Restart monitoring".
 
 ## Actions
 
@@ -182,10 +239,9 @@ answer it like any other message. Any other event name does nothing.
   its text, a number as a number, a `CheckBox` as `true` / `false`, a
   `ChoicePicker` as a JSON array (`["yes"]`, `["a","b"]`, `[]` when nothing is
   chosen). A path that does not exist gives nothing.
-- For a one-answer `ChoicePicker` (`mutuallyExclusive`) add `/0` to the path:
-  `${/q1/0}` gives `yes`, not `["yes"]`. Use it for yes / no questions, with
-  the options `yes` and `no` and one of them as the starting value. Do not use
-  a `CheckBox` for them: it would be sent as `true` / `false`.
+- For a one-answer `ChoicePicker` (`mutuallyExclusive`), add `/0` to the path
+  to send the selected value. For example, `${/q1/0}` gives `yes`. If you
+  use a picker for a yes / no question, use the options `yes` and `no`.
 - When you answer, reply in text, or send a new surface with a new
   `surfaceId`. Do not try to update the surface the user pressed.
 - Put destructive actions behind a `Modal` whose content asks for
