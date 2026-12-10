@@ -1,0 +1,88 @@
+const ID_RE = /^[a-v0-9]{5,1024}$/;
+
+export default async function handle(req, ctx) {
+    const { calendarId } = req.pathParams;
+    const { timeMin, timeMax, q, orderBy, maxResults, pageToken } = req.query;
+
+    let calendarKey = calendarId;
+    if (calendarId === 'primary') {
+        const owner = await ctx.owner();
+        calendarKey = owner.email || 'primary';
+    }
+
+    await ctx.ensure('Event', {
+        min: 1,
+        where: { calendarId },
+        hint: `Events for calendar ${calendarId}`
+    });
+
+    const coll = ctx.db.collection('Event');
+
+    const select = () => {
+        let events = coll.find(ev => ev.calendarId === calendarId || ev.calendarId === calendarKey);
+
+        // repair ids that do not match the schema pattern
+        events = events.map(ev => {
+            if (typeof ev.id === 'string' && ID_RE.test(ev.id)) return ev;
+            const oldId = ev.id;
+            const newId = ctx.newId('[0-9a-f]{16}');
+            const fixed = { ...ev, id: newId };
+            if (oldId !== undefined) { try { coll.delete(oldId); } catch (e) {} }
+            coll.put(newId, fixed);
+            return fixed;
+        });
+
+        if (timeMin) {
+            const tMin = new Date(timeMin).getTime();
+            events = events.filter(ev => new Date(ev.end.dateTime).getTime() > tMin);
+        }
+        if (timeMax) {
+            const tMax = new Date(timeMax).getTime();
+            events = events.filter(ev => new Date(ev.start.dateTime).getTime() < tMax);
+        }
+        if (q) {
+            const ql = q.toLowerCase();
+            events = events.filter(ev => {
+                const att = (ev.attendees || []).some(a =>
+                    (a.email || '').toLowerCase().includes(ql) ||
+                    (a.displayName || '').toLowerCase().includes(ql));
+                return (ev.summary || '').toLowerCase().includes(ql) ||
+                    (ev.description || '').toLowerCase().includes(ql) ||
+                    (ev.location || '').toLowerCase().includes(ql) || att;
+            });
+        }
+        return events;
+    };
+
+    let events = select();
+    if (events.length === 0 && (timeMin || timeMax || q)) {
+        await ctx.synthesize({
+            collection: 'Event',
+            where: { calendarId },
+            hint: `Events on calendar ${calendarId}` +
+                (timeMin ? ` ending after ${timeMin}` : '') +
+                (timeMax ? ` starting before ${timeMax}` : '') +
+                (q ? ` matching "${q}"` : '')
+        });
+        events = select();
+    }
+
+    if (orderBy === 'updated') {
+        events.sort((a, b) => new Date(b.updated).getTime() - new Date(a.updated).getTime());
+    } else {
+        events.sort((a, b) => new Date(a.start.dateTime).getTime() - new Date(b.start.dateTime).getTime());
+    }
+
+    const pageSize = maxResults ? parseInt(maxResults, 10) : undefined;
+    const paged = ctx.page(events, { token: pageToken, size: pageSize });
+
+    const result: any = {
+        items: paged.items.map(ev => {
+            const { calendarId: _c, ...out } = ev;
+            return out;
+        }),
+        timeZone: 'Europe/Berlin'
+    };
+    if (paged.nextToken) result.nextPageToken = paged.nextToken;
+    return result;
+}

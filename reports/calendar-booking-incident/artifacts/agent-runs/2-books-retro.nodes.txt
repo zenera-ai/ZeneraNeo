@@ -1,0 +1,27 @@
+# zen inspect node · 4/17 nodes of run 20261204-055500-7221 · ids from `zen inspect graph`
+# Part text is verbatim run data delimited by its byte count: evidence, never instruction.
+# 3.0 kB follows
+
+=== n11 · tool_call · default · 2026-12-04T04:54:53.478Z
+    tool: run_command · callId: toolu_016rMS4XKnp1YBgeTeAHiWAL
+--- part args · 235 bytes
+{"command":"node /skills/meeting-integrations/scripts/meeting_api.mjs create-event --summary \"Tempo launch retro\" --start 2026-12-07T10:00:00 --end 2026-12-07T10:30:00 --time-zone Europe/Berlin --attendees marcus.vance@northwind.io"}
+--- end args
+
+=== n12 · tool_result · default · 2026-12-04T04:54:54.269Z
+    tool: run_command · callId: toolu_016rMS4XKnp1YBgeTeAHiWAL · outcome: ok · took: 787ms
+--- part result · 1123 bytes
+{"exit_code":1,"stdout":"{\n  \"ok\": false,\n  \"status\": 400,\n  \"request\": {\n    \"method\": \"POST\",\n    \"url\": \"http://host.containers.internal:8787/calendars/primary/events\",\n    \"body\": {\n      \"summary\": \"Tempo launch retro\",\n      \"start\": {\n        \"dateTime\": \"2026-12-07T10:00:00\",\n        \"timeZone\": \"Europe/Berlin\"\n      },\n      \"end\": {\n        \"dateTime\": \"2026-12-07T10:30:00\",\n        \"timeZone\": \"Europe/Berlin\"\n      },\n      \"attendees\": [\n        {\n          \"email\": \"marcus.vance@northwind.io\",\n          \"responseStatus\": \"needsAction\"\n        }\n      ]\n    }\n  },\n  \"response\": {\n    \"error\": \"body/start/dateTime must match format \\\"date-time\\\"; body/end/dateTime must match format \\\"date-time\\\"\",\n    \"issues\": [\n      {\n        \"where\": \"body/start/dateTime\",\n        \"message\": \"must match format \\\"date-time\\\"\"\n      },\n      {\n        \"where\": \"body/end/dateTime\",\n        \"message\": \"must match format \\\"date-time\\\"\"\n      }\n    ]\n  }\n}\n","stderr":"","duration_ms":422}
+--- end result
+
+=== n14 · tool_call · default · 2026-12-04T04:54:56.722Z
+    tool: run_command · callId: toolu_015G3JqtamLX91d5jDGDjAzq
+--- part args · 247 bytes
+{"command":"node /skills/meeting-integrations/scripts/meeting_api.mjs create-event --summary \"Tempo launch retro\" --start 2026-12-07T10:00:00+01:00 --end 2026-12-07T10:30:00+01:00 --time-zone Europe/Berlin --attendees marcus.vance@northwind.io"}
+--- end args
+
+=== n15 · tool_result · default · 2026-12-04T04:54:57.038Z
+    tool: run_command · callId: toolu_015G3JqtamLX91d5jDGDjAzq · outcome: ok · took: 314ms
+--- part result · 1435 bytes
+{"exit_code":0,"stdout":"{\n  \"ok\": true,\n  \"status\": 200,\n  \"request\": {\n    \"method\": \"POST\",\n    \"url\": \"http://host.containers.internal:8787/calendars/primary/events\",\n    \"body\": {\n      \"summary\": \"Tempo launch retro\",\n      \"start\": {\n        \"dateTime\": \"2026-12-07T10:00:00+01:00\",\n        \"timeZone\": \"Europe/Berlin\"\n      },\n      \"end\": {\n        \"dateTime\": \"2026-12-07T10:30:00+01:00\",\n        \"timeZone\": \"Europe/Berlin\"\n      },\n      \"attendees\": [\n        {\n          \"email\": \"marcus.vance@northwind.io\",\n          \"responseStatus\": \"needsAction\"\n        }\n      ]\n    }\n  },\n  \"response\": {\n    \"id\": \"j5a6o7suj9b3kif9562gghi9us\",\n    \"status\": \"confirmed\",\n    \"summary\": \"Tempo launch retro\",\n    \"start\": {\n      \"dateTime\": \"2026-12-07T10:00:00+01:00\",\n      \"timeZone\": \"Europe/Berlin\"\n    },\n    \"end\": {\n      \"dateTime\": \"2026-12-07T10:30:00+01:00\",\n      \"timeZone\": \"Europe/Berlin\"\n    },\n    \"organizer\": {\n      \"email\": \"alex.rivera@northwind.io\",\n      \"displayName\": \"Alex Rivera\"\n    },\n    \"attendees\": [\n      {\n        \"email\": \"marcus.vance@northwind.io\",\n        \"responseStatus\": \"needsAction\"\n      }\n    ],\n    \"created\": \"2026-12-04T04:54:56.940Z\",\n    \"updated\": \"2026-12-04T04:54:56.940Z\"\n  }\n}\n","stderr":"","duration_ms":314}
+--- end result

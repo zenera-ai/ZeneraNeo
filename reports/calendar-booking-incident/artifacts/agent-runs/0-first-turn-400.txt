@@ -1,0 +1,18 @@
+# The first turn of example 02 with Claude failed before the agent did anything, twice.
+# zen/@zenera/* 1.4.2, project built by `zen meta run /spec-sync-project` (Claude Sonnet 5.5).
+# No run record exists for either attempt: the session folders contain only .data/session.json and
+# payload blobs, and runs/ is empty (see README, "Additional defects found").
+
+## Interactive (`zen run`, question typed in the chat)
+    1ms  load skill meeting-integrations  loaded: meeting-integrations
+    0ms  current_user {}  authenticated=false hint=this run has no signed-in user; do not assume one
+! llm streaming failed — anthropic messages.stream, model "claude-sonnet-5-5": messages.2: `tool_use` ids were found without `tool_result` blocks
+  immediately after: toolu_0143bto9K655Xoum76Sv3G7a. Each `tool_use` block must have a corresponding `tool_result` block in the next message. (400
+  invalid_request_error)
+
+## Headless (`zen run "What emails do I have for today?" --json`)
+error llm streaming failed — anthropic messages.stream, model "claude-sonnet-5-5": messages.2: `tool_use` ids were found without `tool_result` blocks immediately after: toolu_01M47tVogirvcvuZZD1U9nud. Each `tool_use` block must have a corresponding `tool_result` block in the next message. (400 invalid_request_error)
+exit code: 1
+
+## After adding `skills: { preload: [meeting-integrations] }` to the agent in agents.yaml
+The same question succeeded (run 20261204-053719-edc4; see baseline-1-emails.*).

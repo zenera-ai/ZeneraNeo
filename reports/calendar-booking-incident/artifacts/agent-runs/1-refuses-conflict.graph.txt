@@ -1,0 +1,35 @@
+%% Zenera Neo run trajectory — every node of one run, in order.
+%% run       20261204-055156-ae77
+%% dir       ~/zen-scratch/api-integration/sessions/20261204-055004-fb2f/runs/20261204-055156-ae77
+%% workspace ~/zen-scratch/api-integration/sessions/20261204-055004-fb2f/workspace
+%% agent     default · started as default
+%% phase     done
+%% nodes     8 · 2 llm · 1 tool calls · 0 forks
+%% tokens    26k in · 756 out
+%% elapsed   1m48s
+%% tools     run_command x1
+%% ---
+%% reading   nN is a node id · t+ counts from the start of the turn
+%%           dotted edges are fork/join and calls answered out of order
+%%           nodes are declared in run order; every edge is in one block below
+%% detail    zen inspect node n1 n2 n5..n9 --dir ~/zen-scratch/api-integration/sessions/20261204-055004-fb2f/runs/20261204-055156-ae77
+%% why       zen inspect ask n5 "why did you do that?" --dir ~/zen-scratch/api-integration/sessions/20261204-055004-fb2f/runs/20261204-055156-ae77
+%% ---
+flowchart TD
+    n1[/"n1 user input · @default · t+0.0s"/]
+    n2[/"n2 system prompt instructions.md a2ui-instructions.md files-instructions.md markdown-instructions.md tools-instru · t+0.0s · took 26ms"/]
+    n3["n3 skills meeting-integrations · t+0.0s"]
+    n4["n4 llm claude-sonnet-5-5 · 13k in 329 out · calls run_command · t+0.0s · took 4.1s"]
+    n5["n5 run_command node /skills/meeting-integrations/scripts/meeting_api.mjs free-busy --start 2026-12-07T10:00:00+01 · t+4.2s"]
+    n6["n6 run_command = exit code 0 · t+4.2s · took 95.6s"]
+    n7["n7 llm claude-sonnet-5-5 · 13k in 427 out · t+99.8s · took 8.7s"]
+    n8(["n8 final output · t+1m48s"])
+
+%% flow — the order things happened
+    n1 --> n2
+    n2 --> n3
+    n3 --> n4
+    n4 --> n5
+    n5 --> n6
+    n6 --> n7
+    n7 --> n8

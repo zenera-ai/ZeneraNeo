@@ -1,0 +1,8 @@
+The mock accepted the "Acme escalation follow-up" event, but it returned the same event id as the Tempo retro event. That may mean the second event replaced the first, so please don't assume both exist.
+
+- **Availability:** You and sarah.chen@northwind.io both showed as free from 15:00 to 15:45, so there was no conflict.
+- **Event created:** The mock returned status `confirmed` for "Acme escalation follow-up". The time was Monday Dec 7, 2026, 15:00–15:45 Europe/Berlin, with sarah.chen@northwind.io as the attendee (`needsAction`). This is a mock response, so nothing was booked for real.
+- **Duplicate id:** The id is `j5a6o7suj9b3kif9562gghi9us`, which is exactly the id the mock gave "Tempo launch retro" earlier. It could be a mock quirk that always returns the same id, or the first event could have been overwritten. I have no command to list or read events, so I can't tell which.
+- **Email:** I sent none, as you asked.
+
+If you want, I can create "Tempo launch retro" again. I'd only do that if you decide the first event was overwritten, because otherwise it could create a duplicate.

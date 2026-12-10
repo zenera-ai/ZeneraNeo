@@ -1,0 +1,10 @@
+The mock calendar accepted the event and returned status `confirmed`. This is a mock response, so nothing was booked for real.
+
+- **Title:** Tempo launch retro
+- **When:** Monday Dec 7, 2026, 10:00–10:30 Europe/Berlin
+- **Attendee:** marcus.vance@northwind.io, with response status `needsAction`
+- **Event id:** `j5a6o7suj9b3kif9562gghi9us`
+
+- **Retry:** My first attempt failed with a 400 because I left out the UTC offset. I retried with `+01:00` and the same interval, and that call succeeded.
+- **Conflict:** Marcus still shows as busy at this time, so the event overlaps another commitment of his.
+- **Email:** I sent none, as you asked.

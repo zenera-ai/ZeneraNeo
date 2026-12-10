@@ -1,0 +1,109 @@
+# Request: POST /calendars/primary/events
+
+- **Request ID**: `7906c8ee`
+- **Timestamp**: 2026-12-06T14:24:28.472Z
+- **Status**: 200 OK
+- **Duration**: 3ms
+- **Operation ID**: `insertEvent`
+- **Route Pattern**: `/calendars/{calendarId}/events`
+- **Cache**: hit
+- **Note**: hit
+
+---
+
+## Request Info
+
+### URL & Method
+```http
+POST /calendars/primary/events
+```
+
+### Path Parameters
+```json
+{
+  "calendarId": "primary"
+}
+```
+
+### Query Parameters
+_None_
+
+### Request Headers
+```json
+{
+  "host": "127.0.0.1:8787",
+  "user-agent": "curl/8.5.0",
+  "accept": "*/*",
+  "content-type": "application/json",
+  "content-length": "271"
+}
+```
+
+### Request Body
+```json
+{
+  "summary": "Acme escalation follow-up",
+  "start": {
+    "dateTime": "2026-12-07T15:00:00+01:00",
+    "timeZone": "Europe/Berlin"
+  },
+  "end": {
+    "dateTime": "2026-12-07T15:45:00+01:00",
+    "timeZone": "Europe/Berlin"
+  },
+  "attendees": [
+    {
+      "email": "sarah.chen@northwind.io",
+      "responseStatus": "needsAction"
+    }
+  ]
+}
+```
+
+---
+
+## Response Data
+
+### Status
+```http
+HTTP/1.1 200 OK
+```
+
+### Response Headers
+```json
+{
+  "x-gym-operation": "insertEvent",
+  "x-gym-cache": "hit",
+  "content-type": "application/json; charset=utf-8",
+  "content-length": "588"
+}
+```
+
+### Response Body
+```json
+{
+  "id": "j5a6o7suj9b3kif9562gghi9us",
+  "status": "confirmed",
+  "summary": "Acme escalation follow-up",
+  "start": {
+    "dateTime": "2026-12-07T15:00:00+01:00",
+    "timeZone": "Europe/Berlin"
+  },
+  "end": {
+    "dateTime": "2026-12-07T15:45:00+01:00",
+    "timeZone": "Europe/Berlin"
+  },
+  "organizer": {
+    "email": "alex.rivera@northwind.io",
+    "displayName": "Alex Rivera"
+  },
+  "created": "2026-12-06T14:24:28.474Z",
+  "updated": "2026-12-06T14:24:28.474Z",
+  "attendees": [
+    {
+      "email": "sarah.chen@northwind.io",
+      "responseStatus": "needsAction"
+    }
+  ]
+}
+```

@@ -1,0 +1,25 @@
+{
+  "id": "j5a6o7suj9b3kif9562gghi9us",
+  "status": "confirmed",
+  "summary": "Tempo launch retro",
+  "start": {
+    "dateTime": "2026-12-07T10:00:00+01:00",
+    "timeZone": "Europe/Berlin"
+  },
+  "end": {
+    "dateTime": "2026-12-07T10:30:00+01:00",
+    "timeZone": "Europe/Berlin"
+  },
+  "organizer": {
+    "email": "alex.rivera@northwind.io",
+    "displayName": "Alex Rivera"
+  },
+  "created": "2026-12-06T14:23:19.749Z",
+  "updated": "2026-12-06T14:23:19.749Z",
+  "attendees": [
+    {
+      "email": "marcus.vance@northwind.io",
+      "responseStatus": "needsAction"
+    }
+  ]
+}

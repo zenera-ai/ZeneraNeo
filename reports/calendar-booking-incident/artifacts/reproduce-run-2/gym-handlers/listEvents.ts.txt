@@ -1,0 +1,38 @@
+export default async function handle(req, ctx) {
+  const owner = await ctx.owner();
+  let calId = req.pathParams.calendarId;
+  if (['primary', 'me', 'self', 'default'].includes(calId)) calId = owner.email;
+  const q = req.query || {};
+  const hint = q.q ? `events matching search: ${q.q}` : undefined;
+  let all: any[] = await ctx.ensure('Event', { min: 3, where: { calendarId: calId }, hint });
+  const run = () => {
+    let items = all.filter((e) => e.calendarId === calId && e.status !== 'cancelled');
+    if (q.timeMin) { const t = Date.parse(q.timeMin); if (!isNaN(t)) items = items.filter((e) => Date.parse(e.end.dateTime) > t); }
+    if (q.timeMax) { const t = Date.parse(q.timeMax); if (!isNaN(t)) items = items.filter((e) => Date.parse(e.start.dateTime) < t); }
+    if (q.q) {
+      const needle = String(q.q).toLowerCase();
+      items = items.filter((e) => {
+        const hay = [e.summary, e.description, e.location, ...(e.attendees || []).flatMap((a) => [a.email, a.displayName])]
+          .filter(Boolean).join(' ').toLowerCase();
+        return hay.includes(needle);
+      });
+    }
+    return items;
+  };
+  let items = run();
+  if (items.length === 0 && q.q) {
+    await ctx.synthesize({ collection: 'Event', where: { calendarId: calId }, hint });
+    all = ctx.db.collection('Event').all();
+    items = run();
+  }
+  if (q.orderBy === 'updated') items.sort((a, b) => Date.parse(b.updated) - Date.parse(a.updated));
+  else items.sort((a, b) => Date.parse(a.start.dateTime) - Date.parse(b.start.dateTime));
+  const size = q.maxResults ? Number(q.maxResults) : undefined;
+  const p = ctx.page(items, { token: q.pageToken, size });
+  const out: any = {
+    items: p.items.map((e) => { const { calendarId, ...r } = e; return r; }),
+    timeZone: owner.timeZone || 'UTC',
+  };
+  if (p.nextToken) out.nextPageToken = p.nextToken;
+  return out;
+}

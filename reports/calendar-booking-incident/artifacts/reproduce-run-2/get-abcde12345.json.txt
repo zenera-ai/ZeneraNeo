@@ -1,0 +1,36 @@
+{
+  "id": "abcde12345",
+  "status": "confirmed",
+  "summary": "Alex / Sarah 1:1",
+  "description": "Weekly 1:1: Tempo 4.0 launch checklist, sign-offs and open escalations.\nhttps://meet.northwind.io/product-alex-sarah-1on1",
+  "location": "Berlin HQ · Havel",
+  "start": {
+    "dateTime": "2026-12-09T15:00:00+01:00",
+    "timeZone": "Europe/Berlin"
+  },
+  "end": {
+    "dateTime": "2026-12-09T15:30:00+01:00",
+    "timeZone": "Europe/Berlin"
+  },
+  "organizer": {
+    "email": "alex.rivera@northwind.io",
+    "displayName": "Alex Rivera"
+  },
+  "attendees": [
+    {
+      "email": "alex.rivera@northwind.io",
+      "displayName": "Alex Rivera",
+      "responseStatus": "accepted"
+    },
+    {
+      "email": "sarah.chen@northwind.io",
+      "displayName": "Sarah Chen",
+      "responseStatus": "accepted"
+    }
+  ],
+  "recurrence": [
+    "RRULE:FREQ=WEEKLY;BYDAY=WE"
+  ],
+  "created": "2026-09-14T08:20:00.000Z",
+  "updated": "2026-11-18T10:05:00.000Z"
+}
