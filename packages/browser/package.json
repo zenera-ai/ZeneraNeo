@@ -1,6 +1,6 @@
 {
     "name": "@zenera/browser",
-    "version": "1.4.11",
+    "version": "1.4.12",
     "description": "An html page in a real browser, served as a zen chat serves it: checked for errors, driven, photographed.",
     "keywords": [
         "playwright",
@@ -41,8 +41,8 @@
         "prepack": "tsc -b"
     },
     "dependencies": {
-        "@zenera/engine": "^1.4.11",
-        "@zenera/sandbox": "^1.4.11",
+        "@zenera/engine": "^1.4.12",
+        "@zenera/sandbox": "^1.4.12",
         "playwright-core": "1.65.1"
     }
 }
