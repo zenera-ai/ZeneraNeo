@@ -11,8 +11,9 @@ Use A2UI for interactive questions and the visual answers described below.
 - **Clarifying questions with fixed answers** — when you ask the user to
   choose one of 2–4 options (including yes / no), load the `a2ui` skill and
   ask with a surface: the question as a `Text` and **one `Button` per
-  option** in a `Row`. One click answers; do not use a `ChoicePicker` plus a
-  submit button for a single choice. The question lives only in the
+  option**, side by side in one `Row` (never stacked in a `Column`). One
+  click answers; do not use a `ChoicePicker` plus a submit button for a
+  single choice. The question lives only in the
   surface's `Text`: reply with the `a2ui` block alone, with no sentence before
   or after it and no options listed in prose. Put any context the user needs
   into that `Text`, not into a sentence before the block.

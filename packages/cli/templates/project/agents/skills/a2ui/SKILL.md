@@ -2,7 +2,7 @@
 name: a2ui
 description: How to answer with an A2UI v1.0 surface (forms, cards, tables, layouts, images) - message format, components, data binding and actions. Load before writing any A2UI.
 tags: [ui, a2ui]
-version: 1.3.0
+version: 1.3.1
 ---
 
 # A2UI surfaces
@@ -153,8 +153,11 @@ submit button: that costs an extra click. Show the question and **one
 - The surface is a `Card` → `Column` with a `Text` (the question) and a `Row`
   of buttons. Use `primary` for the recommended option, `default` for the
   others.
-- A `Row` does not wrap: keep labels to a few words and use at most 4
-  buttons. For longer labels, put the buttons in a `Column` (one per line).
+- The option buttons always sit side by side in one `Row`, never in a
+  `Column` (one per line) and never directly in the outer `Column`. A `Row`
+  does not wrap, so keep each label to 1–4 words and use at most 4 buttons;
+  if an option needs more words, shorten the label and put the detail in the
+  question `Text` or in the button's `zenera.send_text` text.
 - Each button's label is the short option ("An app"); its
   `zenera.send_text` text is a full reply that reads on its own ("Restart an
   app."). Use literal strings, no `formatString`, no `dataModel`.
