@@ -66,6 +66,7 @@ describe('envServerLimits', () => {
             userDiskQuotaBytes: 0,
             commandLimits: { nice: 10, fileSizeBytes: 0, tmpBytes: 0 },
             stopGraceSeconds: 0,
+            gatewayKey: 'env',
         });
     });
 
@@ -86,7 +87,16 @@ describe('envServerLimits', () => {
             userDiskQuotaBytes: 2048 * 2 ** 20,
             commandLimits: { nice: 19, fileSizeBytes: 512 * 2 ** 20, tmpBytes: 0 },
             stopGraceSeconds: 540,
+            gatewayKey: 'env',
         });
         expect(envServerLimits({ ZEN_RUNTIME_NICE: '0' }).commandLimits.nice).toBe(0);
+    });
+
+    it('reads ZEN_GATEWAY_KEY, which needs a gateway url in run mode', () => {
+        const url = { BIFROST_BASE_URL: 'http://proxy/llm' };
+        expect(envServerLimits({ ...url, ZEN_GATEWAY_KEY: 'run' }).gatewayKey).toBe('run');
+        expect(envServerLimits({ ZEN_GATEWAY_KEY: 'env' }).gatewayKey).toBe('env');
+        expect(() => envServerLimits({ ZEN_GATEWAY_KEY: 'run' })).toThrow(/BIFROST_BASE_URL/);
+        expect(() => envServerLimits({ ...url, ZEN_GATEWAY_KEY: 'yes' })).toThrow(/run or env/);
     });
 });

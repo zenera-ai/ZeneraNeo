@@ -3,10 +3,13 @@
  * forwarded collects credential mounts, secret names and MODEL_CONTEXT_ENV settings;
  * the setup helpers build the sandbox specification and map per-run environment.
  * File credentials reach commands only when the project's keys policy allows them.
+ * withholdGateway keeps the gateway's url and key out of commands when runs carry their own key.
  * zenRuntimeImage names this zen's runtime image, which a podman sandbox mounts for its `zen`.
  */
 import {
     DEFAULT_SANDBOX_IMAGE,
+    GATEWAY_KEY_ENV,
+    GATEWAY_URL_ENV,
     SANDBOX_GROUP,
     WORKSPACE_MOUNT,
     identityEnv,
@@ -81,11 +84,18 @@ const KEY_MOUNT = '/run/zenera/keys';
  * is a key it can send. `keys: false`, or `network: none`, is the answer for a
  * project where that is not an acceptable trade.
  */
-function forwarded(): { secrets: string[]; env: Record<string, string>; mounts: Mount[] } {
+function forwarded(withholdGateway = false): {
+    secrets: string[];
+    env: Record<string, string>;
+    mounts: Mount[];
+} {
     const secrets: string[] = [];
     const env: Record<string, string> = {};
     const mounts: Mount[] = [];
     for (const cred of credentials()) {
+        if (withholdGateway && isGatewayEnv(cred.env)) {
+            continue;
+        }
         if (cred.holds === 'file') {
             const at = `${KEY_MOUNT}/${basename(cred.value)}`;
             mounts.push({
@@ -104,11 +114,16 @@ function forwarded(): { secrets: string[]; env: Record<string, string>; mounts: 
     // says nothing of where the gateway is.
     for (const name of MODEL_CONTEXT_ENV) {
         const value = process.env[name];
-        if (value) {
+        if (value && !(withholdGateway && isGatewayEnv(name))) {
             env[name] = value;
         }
     }
     return { secrets, env, mounts };
+}
+
+/** The gateway's url and key: what `withholdGateway` keeps out of every command. */
+function isGatewayEnv(name: string): boolean {
+    return name === GATEWAY_URL_ENV || name === GATEWAY_KEY_ENV;
 }
 
 export interface SandboxSetup {
@@ -146,6 +161,13 @@ export interface SandboxInputs {
     image?: string;
     /** `--no-keys`: refuse to forward credentials, whatever the config says */
     keys?: boolean;
+    /**
+     * Models are reached with each run's own gateway key (`ZEN_GATEWAY_KEY=run`
+     * on a server), which is the host's and never a command's: the gateway's url
+     * and key are kept out of the sandbox, whatever the config or `.env` names,
+     * so code a command runs cannot spend on the run's account.
+     */
+    withholdGateway?: boolean;
     /**
      * Names from the project's `.env`, forwarded into the container the same
      * way a credential is — by name, so the value stays out of the argv.
@@ -191,7 +213,7 @@ export function buildSandbox(opts: SandboxInputs): SandboxSetup {
         { host: runtimeDir(), at: RUNTIME_DIR, readOnly: true, source: { kind: 'runtime' } },
         ...(opts.mounts ?? []),
     ];
-    const keys = base.keys === false ? undefined : forwarded();
+    const keys = base.keys === false ? undefined : forwarded(opts.withholdGateway);
     if (keys) {
         mounts.push(...keys.mounts);
     }
@@ -200,7 +222,11 @@ export function buildSandbox(opts: SandboxInputs): SandboxSetup {
     // error about a file nobody asked for.
     // `ZENERA_AGENT` tells a `zen` run by `run_command` that no person is there.
     const extra = { HOME, PYTHONDONTWRITEBYTECODE: '1', ZENERA_AGENT: '1', ...(keys?.env ?? {}) };
-    const spec = toSpec(base, extra, secretsOf(keys?.secrets, opts.env));
+    const names = opts.withholdGateway ? opts.env?.filter((n) => !isGatewayEnv(n)) : opts.env;
+    const sandboxConfig = opts.withholdGateway
+        ? { ...base, env: base.env?.filter((n) => !isGatewayEnv(n)) }
+        : base;
+    const spec = toSpec(sandboxConfig, extra, secretsOf(keys?.secrets, names));
     if (build) {
         spec.build = { dockerfile: build.dockerfile, context: build.context };
     }

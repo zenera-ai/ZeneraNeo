@@ -25,6 +25,8 @@ export function appCalls(): AppCalls {
                 user,
                 newSandbox: serverSandbox(),
                 provider: settings().sandboxProvider,
+                // Page code never gets the gateway: runs carry their own key in `run` mode.
+                ...(settings().gatewayKey === 'run' ? { withholdGateway: true } : {}),
             });
             await (settings().preflight ?? imageReady)(setup);
             return setup;

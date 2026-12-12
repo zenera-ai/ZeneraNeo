@@ -66,6 +66,7 @@ import {
     asHttpError,
     errorMessage,
     openEngineFor,
+    RUN_TOKEN_REQUIRED,
     usesMemory,
     type ChatStore,
     type RunAccess,
@@ -570,6 +571,10 @@ export function runsRouter(store: ChatStore): Router {
               ? { retry: true }
               : { message: inputOf(req.body, Boolean(store.uploads)) };
         const runId = ID.test(req.body?.runId ?? '') ? String(req.body.runId) : randomUUID();
+        // A server that reaches models with each run's own key has none for a run sent without one.
+        if (settings().gatewayKey === 'run' && !req.get('x-zenera-mcp-token')) {
+            throw new HttpError(401, RUN_TOKEN_REQUIRED);
+        }
         // Over its storage quota, a user gets no new run (checked before the slot is taken).
         await store.admit?.(t);
 

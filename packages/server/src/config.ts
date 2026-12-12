@@ -76,6 +76,14 @@ export interface ServerSettings {
      * runs, before it interrupts the rest; 0: interrupts them at once.
      */
     stopGraceSeconds: number;
+    /**
+     * How runs reach models through the gateway (`BIFROST_BASE_URL`): `'env'` with the key in
+     * this process's environment, as `zen run` does; `'run'` with the token the run's caller sent
+     * (`x-zenera-mcp-token`), which the gateway in front (zenera-app's LLM proxy) swaps for the
+     * user's own key. In `'run'` mode a run without a token is refused, `BIFROST_API_KEY` is
+     * never used, and commands get neither the gateway's url nor a key. Unset: `'env'`.
+     */
+    gatewayKey?: 'env' | 'run';
 }
 
 /**

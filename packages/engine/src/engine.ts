@@ -115,6 +115,13 @@ export interface EngineOptions {
     memory?: MemoryIndex;
     /** whether credentials reach the sandbox — `--no-keys` sets this false */
     keys?: boolean;
+    /**
+     * The gateway key this run's models and embedders are reached with, in
+     * place of `BIFROST_API_KEY` (`ModelRegistryOptions.gatewayKey`): a server
+     * running many users' runs in one process gives each its own. When set, the
+     * gateway's url and key are also kept out of every sandbox command.
+     */
+    gatewayKey?: string;
     /** answer the sandbox's install question without asking — `--yes` */
     yes?: boolean;
     /**
@@ -250,7 +257,7 @@ export async function openEngine(opts: EngineOptions): Promise<Engine> {
     // Said before the load, because the load stops at the first model it cannot
     // build: one SDK's words about one model, when the useful answer is which
     // of the project's models are reachable and which are not.
-    for (const issue of auditModels(opts.project.dir, keys)) {
+    for (const issue of auditModels(opts.project.dir, keys, opts.gatewayKey)) {
         if (!opts.quiet) {
             onIssue(issue);
         }
@@ -306,6 +313,7 @@ export async function openEngine(opts: EngineOptions): Promise<Engine> {
             readOnly: opts.readOnly,
             image: opts.image,
             keys: opts.keys,
+            ...(opts.gatewayKey !== undefined ? { withholdGateway: true } : {}),
             env: env?.names,
             mounts,
             identity: user,
@@ -355,6 +363,7 @@ export async function openEngine(opts: EngineOptions): Promise<Engine> {
             memoryReadOnly: opts.memoryReadOnly,
             payloads,
             files,
+            ...(opts.gatewayKey !== undefined ? { gatewayKey: opts.gatewayKey } : {}),
         });
     } catch (err) {
         await (plugins ? plugins.close() : closeQuietly(providedBy, logger));

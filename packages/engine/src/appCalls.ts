@@ -274,6 +274,8 @@ export interface SessionSandboxOptions {
     /** the host's sandbox; podman on this machine when unset */
     newSandbox?: SandboxFactory;
     provider?: string;
+    /** keep the gateway's url and key out of the commands (`SandboxInputs.withholdGateway`) */
+    withholdGateway?: boolean;
 }
 
 /**
@@ -298,6 +300,7 @@ export async function openSessionSandbox(opts: SessionSandboxOptions): Promise<S
         newSandbox: opts.newSandbox,
         provider: opts.provider,
         persist: false,
+        ...(opts.withholdGateway ? { withholdGateway: true } : {}),
     });
     prepareHome(setup);
     return setup;

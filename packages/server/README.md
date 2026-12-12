@@ -244,6 +244,25 @@ Runs continue after a client disconnects and can be followed again. Defaults:
 4 concurrent runs total, 2 per user (`ZEN_RUNTIME_MAX_RUNS`,
 `ZEN_RUNTIME_MAX_USER_RUNS`).
 
+### Each run's own gateway key
+
+By default runs reach models as `zen run` does, through `BIFROST_BASE_URL` with
+the key in the environment (`BIFROST_API_KEY`). A host that bills each user for
+their own runs sets `ZEN_GATEWAY_KEY=run`: every run then reaches the gateway
+with the token its caller sent (`x-zenera-mcp-token`) as its key, and a gateway
+in front (ZeneraLite's LLM proxy) swaps it for the user's own. In that mode:
+
+- a run sent without a token is refused, 401;
+- `BIFROST_API_KEY` is never used, for the run, its sub-agents, its compaction
+  or its memory's embeddings;
+- commands and page calls get neither the gateway's url nor a key;
+- a memory recall outside a run ranks by term overlap, having no key to embed
+  the query with.
+
+`ZEN_GATEWAY_KEY=run` needs `BIFROST_BASE_URL` in the server's own environment,
+which a project's `.env` does not override; `ZEN_GATEWAY_KEY` itself is the
+host's alone, and a `.env` that sets it is ignored.
+
 ### A model provider that keeps failing
 
 A model call that fails for a reason that may pass (a 5xx, a dropped

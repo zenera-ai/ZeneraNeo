@@ -6,9 +6,9 @@
 //   envRunPlugins   - settings.plugins for a server configured from its environment
 //   envStateStore   - the UserStateStore `ZEN_STATE_STORE` names (a module exporting
 //                     `userStateStore(options)`), e.g. ZeneraLite's S3 store; none: local only
-//   envServerLimits - checkpoint interval, host subject, disk quota and command limits from
-//                     ZEN_STATE_CHECKPOINT_SECONDS, ZEN_SERVER_SYSTEM_SUBJECT,
-//                     ZEN_RUNTIME_{USER_DISK_MB,NICE,MAX_FILE_MB,TMP_MB}
+//   envServerLimits - checkpoint interval, host subject, disk quota, command limits and the
+//                     gateway key mode from ZEN_STATE_CHECKPOINT_SECONDS, ZEN_SERVER_SYSTEM_SUBJECT,
+//                     ZEN_RUNTIME_{USER_DISK_MB,NICE,MAX_FILE_MB,TMP_MB}, ZEN_GATEWAY_KEY
 import type { ZenPlugin } from '@zenera/engine';
 import { pathToFileURL } from 'node:url';
 import { DEFAULTS, type ServerSettings } from './config.ts';
@@ -97,6 +97,7 @@ export function envServerLimits(
     | 'userDiskQuotaBytes'
     | 'commandLimits'
     | 'stopGraceSeconds'
+    | 'gatewayKey'
 > {
     const limits = DEFAULTS.commandLimits;
     return {
@@ -109,5 +110,18 @@ export function envServerLimits(
             fileSizeBytes: whole(env.ZEN_RUNTIME_MAX_FILE_MB, 0) * MB,
             tmpBytes: whole(env.ZEN_RUNTIME_TMP_MB, 0) * MB,
         },
+        gatewayKey: gatewayKeyMode(env),
     };
+}
+
+/** ZEN_GATEWAY_KEY: `run` or `env` (the default); anything else stops the server starting. */
+function gatewayKeyMode(env: NodeJS.ProcessEnv): 'env' | 'run' {
+    const mode = env.ZEN_GATEWAY_KEY?.trim() || 'env';
+    if (mode !== 'env' && mode !== 'run') {
+        throw new Error(`ZEN_GATEWAY_KEY is run or env, not ${mode}`);
+    }
+    if (mode === 'run' && !env.BIFROST_BASE_URL?.trim()) {
+        throw new Error('ZEN_GATEWAY_KEY=run needs BIFROST_BASE_URL: the gateway runs reach');
+    }
+    return mode;
 }

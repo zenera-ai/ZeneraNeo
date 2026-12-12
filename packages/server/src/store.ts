@@ -265,6 +265,13 @@ export async function openEngineFor(
 ): Promise<Engine> {
     const s = settings();
     applyProjectEnv();
+    // In `run` mode the run's token is its gateway key (zenera-app's LLM proxy swaps it for the
+    // user's own); the route refuses a run without one, and this is the last word on it.
+    let gatewayKey: string | undefined;
+    if (s.gatewayKey === 'run') {
+        if (!access.mcpToken) throw new HttpError(401, RUN_TOKEN_REQUIRED);
+        gatewayKey = access.mcpToken;
+    }
     const plugins = await s.plugins({ mcpToken: access.mcpToken ?? null });
     const commandEnv = {
         ...(access.browserUrl ? { ZEN_BROWSER_URL: access.browserUrl } : {}),
@@ -289,8 +296,13 @@ export async function openEngineFor(
         ...(s.sandbox === 'podman' ? {} : { newSandbox: serverSandbox() }),
         ...(plugins.length ? { plugins } : {}),
         ...(s.modelRetry ? { modelRetry: s.modelRetry } : {}),
+        ...(gatewayKey !== undefined ? { gatewayKey } : {}),
     });
 }
+
+/** Why a run is refused in `gatewayKey: 'run'` mode when its caller sent no token. */
+export const RUN_TOKEN_REQUIRED =
+    'this server reaches models with each run’s own key: the run needs x-zenera-mcp-token';
 
 const STATUS: Record<number, number> = {
     [EXIT.usage]: 400,
