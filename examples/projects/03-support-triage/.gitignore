@@ -1,0 +1,23 @@
+# Operator private keys and the trusted-key list: never committed.
+.keys/
+
+# Credentials, and the ones test chats use instead.
+.env
+.env.test
+
+# Run state: the ledger, Gym's world and caches, logs, scratch.
+.tmp/
+
+# Sessions hold run state, blobs and whatever the agent wrote.
+sessions/
+batches/
+
+memory/memory.db-wal
+memory/memory.db-shm
+memory/.lock
+
+.DS_Store
+**/.DS_Store
+
+# Local test caches.
+node_modules/
