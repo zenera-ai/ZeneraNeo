@@ -270,13 +270,3 @@ and their limits.
 | `listing.complete: false`                                           | The service stopped paging early or repeated a token. Some emails were not read. Sync again later.                                      |
 | `ERR_UNSUPPORTED_TYPESCRIPT_SYNTAX`                                 | Node older than 24, or a non-erasable TypeScript feature in a change (test `R4` catches it).                                            |
 | `zen check`: `credential.missing`                                   | No model key: `zen key add openai`. Everything except `zen run` works without it.                                                       |
-
-## How this was built
-
-This project was written with substantial help from an AI coding assistant
-(Claude Code), directed and reviewed by the author: the design, code, tests,
-prompts and documents were drafted with it, and every claim of a passing
-check comes from a command run in this repository, logged under
-`docs/evidence/`. The author should be able to explain every line; where the
-assistant's output was wrong (see `docs/INCIDENTS.md`), the fix and its test
-are recorded.
