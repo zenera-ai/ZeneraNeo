@@ -1,0 +1,41 @@
+.tmp/world.json: 15 messages, 7 events, week of 2026-12-14
+gym listening on http://127.0.0.1:8787 (log: .tmp/gym.out)
+{
+  "E1_create_status": 200,
+  "E1_create_returned_id": "j4rjbp1cslfieu3905rc",
+  "E2_readback_matches": false,
+  "E3_listed_in_window": true,
+  "E3_found_by_marker_search": true,
+  "E4_freebusy_shows_event": true,
+  "E4_freebusy_attendee_busy": true,
+  "E5_second_id": "961qaoe1od89da5tvu62",
+  "E5_records_with_marker": 2,
+  "E6_unknown_id_status": 501,
+  "E6_unknown_id_returns_a_record": false,
+  "E6_fabricated_record_then_listed": false,
+  "E7_sent_message_readable": true,
+  "E7_sent_message_listed": true,
+  "E8_pages": 4,
+  "E8_ids": 16,
+  "E8_unique_ids": 16,
+  "E8_reused_token_same_page": false,
+  "E8_garbage_token_status": 200
+}
+.tmp/world.json: 15 messages, 7 events, week of 2026-12-14
+gym listening on http://127.0.0.1:8787 (log: .tmp/gym.out)
+{
+  "after-keep_event_listed": true,
+  "after-keep_getEvent_status": 501,
+  "after-keep_getEvent_is_ours": false,
+  "after-keep_sent_message_is_ours": true
+}
+.tmp/world.json: 15 messages, 7 events, week of 2026-12-14
+gym listening on http://127.0.0.1:8787 (log: .tmp/gym.out)
+{
+  "after-reset_event_listed": false,
+  "after-reset_getEvent_status": 501,
+  "after-reset_getEvent_is_ours": false,
+  "after-reset_sent_message_is_ours": false
+}
+stopped gym (6696)
+stopped stub (6695)

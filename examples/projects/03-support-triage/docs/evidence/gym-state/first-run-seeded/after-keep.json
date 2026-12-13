@@ -1,0 +1,88 @@
+{
+    "findings": {
+        "after-keep_event_listed": true,
+        "after-keep_getEvent_status": 501,
+        "after-keep_getEvent_is_ours": false,
+        "after-keep_sent_message_is_ours": true
+    },
+    "log": [
+        {
+            "step": "after-keep: listEvents(q=marker)",
+            "request": {
+                "method": "GET",
+                "path": "/calendars/primary/events?q=exp-mxlqohb0"
+            },
+            "status": 200,
+            "response": {
+                "items": [
+                    {
+                        "id": "d65pt47jp22dliefr7at",
+                        "status": "confirmed",
+                        "summary": "Experiment exp-mxlqohb0",
+                        "description": "[op:exp-mxlqohb0] state experiment",
+                        "start": {
+                            "dateTime": "2027-01-02T13:00:00.000Z",
+                            "timeZone": "UTC"
+                        },
+                        "end": {
+                            "dateTime": "2027-01-02T13:30:00.000Z",
+                            "timeZone": "UTC"
+                        },
+                        "organizer": {
+                            "email": "support@helio.example.com",
+                            "displayName": "Helio Support"
+                        },
+                        "attendees": [
+                            {
+                                "email": "probe@example.org",
+                                "responseStatus": "needsAction"
+                            }
+                        ],
+                        "created": "2026-12-13T11:07:09.439Z",
+                        "updated": "2026-12-13T11:07:09.439Z"
+                    }
+                ],
+                "timeZone": "Europe/London"
+            },
+            "ms": 151
+        },
+        {
+            "step": "after-keep: getEvent(created id)",
+            "request": {
+                "method": "GET",
+                "path": "/calendars/primary/events/d65pt47jp22dliefr7at"
+            },
+            "status": 501,
+            "response": {
+                "error": "no handler for getEvent",
+                "detail": "could not write a handler for GET /calendars/{calendarId}/events/{eventId}: - request {\"pathParams\":{\"calendarId\":\"ada\",\"eventId\":\"ada\"},\"query\":{}}: the answer does not match the response schema — /id must match pattern \"^[a-v0-9]{5,1024}$\". It answered: {\"id\":\"ada\",\"status\":\"confirmed\",\"summary\":\"hotel alpha\",\"description\":\"delta hotel\",\"start\":{\"dateTime\":\"2026-01-05T05:01:47Z\"},\"end\":{\"dateTime\":\"2026-05-28T18:49:03Z\",\"timeZone\":\"delta echo\"},\"organizer\":{\"email\":\"hotel@example.com\"},\"recurrence\":[\"foxtrot alpha\",\"echo delta\"],\"created\":\"2026-01-03T23:55:53Z\",\"updated\":\"2026-07-02T00:41:31Z\"}",
+                "diagnostics": [
+                    "- request {\"pathParams\":{\"calendarId\":\"ada\",\"eventId\":\"ada\"},\"query\":{}}: the answer does not match the response schema — /id must match pattern \"^[a-v0-9]{5,1024}$\". It answered: {\"id\":\"ada\",\"status\":\"confirmed\",\"summary\":\"hotel alpha\",\"description\":\"delta hotel\",\"start\":{\"dateTime\":\"2026-01-05T05:01:47Z\"},\"end\":{\"dateTime\":\"2026-05-28T18:49:03Z\",\"timeZone\":\"delta echo\"},\"organizer\":{\"email\":\"hotel@example.com\"},\"recurrence\":[\"foxtrot alpha\",\"echo delta\"],\"created\":\"2026-01-03T23:55:53Z\",\"updated\":\"2026-07-02T00:41:31Z\"}"
+                ],
+                "report": "/workspace/zeneraneo/examples/projects/03-support-triage/.tmp/gym-cache-scripted/builds/2026-12-13T11-07-14-459Z-build-GET-calendars__calendarId__events__eventId.md",
+                "agentRun": "/workspace/zeneraneo/examples/projects/03-support-triage/.tmp/gym-cache-scripted/reports/2026-12-13T11-07-14-502Z-builder-getEvent.html"
+            },
+            "ms": 100
+        },
+        {
+            "step": "after-keep: getMessage(sent id)",
+            "request": {
+                "method": "GET",
+                "path": "/users/me/messages/504b0c98ef6d55e4"
+            },
+            "status": 200,
+            "response": {
+                "id": "504b0c98ef6d55e4",
+                "threadId": "504b0c98ef6d55e4",
+                "labelIds": ["SENT"],
+                "snippet": "[op:exp-mxlqohb0] mail experiment",
+                "internalDate": "1797160029459",
+                "from": "Helio Support <support@helio.example.com>",
+                "to": ["probe@example.org"],
+                "subject": "Experiment exp-mxlqohb0",
+                "unread": false
+            },
+            "ms": 9
+        }
+    ]
+}
