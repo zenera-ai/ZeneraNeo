@@ -230,6 +230,9 @@ with the same codes:
       not `main`. The provenance names the workflow's ref and commit, so a dispatch from
       `main` builds the tag's tree under `main`'s name: `status` says `UNVERIFIED` and
       promote stops.
+    - Tags cut before the promote gate (v1.4.3 and older) carry the old workflow. It publishes
+      straight to `latest` with no promote gate. Do not re-run or dispatch those from their own
+      tag; cut a new patch instead.
     - The workflow itself is broken? Fix it on `main` and cut the next patch; leave the
       half release behind. It is only under `next`, so nobody installed it -
       `npm deprecate` its versions to keep them out of the way.

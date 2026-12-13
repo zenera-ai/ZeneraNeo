@@ -121,6 +121,20 @@ describe('promote', () => {
         expect(plan.reason).toMatch(/@zenera\/sandbox.*1\.4\.3/);
     });
 
+    it('compares prerelease numbers as numbers: latest beta.10 refuses beta.2', () => {
+        const fixture = release('v1.4.3');
+        setLatest(fixture, '1.4.3-beta.10');
+        const plan = planPromote({ ...assess(fixture), version: '1.4.3-beta.2' });
+        expect(plan).toMatchObject({ verdict: 'REFUSED', exit: EXIT.REFUSED, moves: [] });
+    });
+
+    it('promotes beta.10 over a latest of beta.2', () => {
+        const fixture = release('v1.4.3');
+        setLatest(fixture, '1.4.3-beta.2');
+        const plan = planPromote({ ...assess(fixture), version: '1.4.3-beta.10' });
+        expect(plan.verdict).not.toBe('REFUSED');
+    });
+
     it('is blocked when the release is not complete', () => {
         const missing = release('v1.4.3');
         missing.packages[0].packument = null;

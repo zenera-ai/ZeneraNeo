@@ -107,7 +107,11 @@ export function assess({
     return { tag, version, rows, verdict, exit, notes };
 }
 
-/** Compare x.y.z versions; a prerelease sorts before its release. Returns <0, 0 or >0. */
+/**
+ * Compare SemVer versions: x.y.z first, then the prerelease. A prerelease sorts before its
+ * release. Prerelease identifiers compare one by one: numbers numerically and before words,
+ * words as ASCII; when all shared ones tie, the shorter list sorts first. Returns <0, 0 or >0.
+ */
 function compareVersions(a, b) {
     const parse = (v) => {
         const [core, pre] = v.split(/-(.*)/s);
@@ -120,7 +124,16 @@ function compareVersions(a, b) {
     if (x.pre === y.pre) return 0;
     if (x.pre === undefined) return 1;
     if (y.pre === undefined) return -1;
-    return x.pre < y.pre ? -1 : 1;
+    const [xs, ys] = [x.pre.split('.'), y.pre.split('.')];
+    for (let i = 0; i < Math.min(xs.length, ys.length); i++) {
+        if (xs[i] === ys[i]) continue;
+        const [xn, yn] = [/^\d+$/.test(xs[i]), /^\d+$/.test(ys[i])];
+        // "beta.10" must follow "beta.2", so numbers cannot compare as text.
+        if (xn && yn) return Number(xs[i]) - Number(ys[i]);
+        if (xn !== yn) return xn ? -1 : 1;
+        return xs[i] < ys[i] ? -1 : 1;
+    }
+    return xs.length - ys.length;
 }
 
 /** Decide whether `latest` may move to this release. All packages move, or none do. */
