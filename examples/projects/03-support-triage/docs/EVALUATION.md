@@ -93,6 +93,10 @@ removed: ledger, Gym world, request log), with a different synthetic world:
 | `cycle-2-seed21-unseeded`    | seed 21, 19 messages, Gym unseeded            | 0 errors  | 235 passed          | 10/10   | 2 listings, 19 reads, 5 free/busy, **1 create**, **1 send**         |
 | `cycle-3-seed99-large-inbox` | seed 99, 120 extra newsletters (131 messages) | 0 errors  | 235 passed          | 10/10   | 4 listings (2 pages × 2 syncs), 131 reads, **1 create**, **1 send** |
 
+A fourth run, `final-head-seed42` (seed 42, 21 messages), repeated the whole
+cycle on the committed state after the documentation was written: 0 errors,
+235 passed, Gym E2E 10/10, 1 create and 1 send.
+
 Logs: `docs/evidence/validation/<cycle>.log`.
 
 What "Gym E2E" means here, precisely: real `zen gym serve`, the real gateway
