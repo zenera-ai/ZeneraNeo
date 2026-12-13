@@ -213,7 +213,10 @@ export type ToolEffect =
     | { kind: 'memory_op'; spec: MemoryOpSpec | MemoryRecallSpec }
     | { kind: 'skill_load'; spec: SkillLoadSpec };
 
-const TOOL_RETURN = Symbol('agent.toolReturn');
+// Registered (`Symbol.for`), as TOOL_SUSPEND below, so a plugin with no dependencies can return
+// media too: `{ [Symbol.for('zenera.neo.toolReturn')]: true, output, effects: [], media }` is
+// what `withMedia` makes.
+const TOOL_RETURN = Symbol.for('zenera.neo.toolReturn');
 
 /**
  * What a tool returns when it needs the kernel to record something beyond the
