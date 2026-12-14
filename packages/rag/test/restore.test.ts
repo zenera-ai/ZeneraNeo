@@ -20,7 +20,7 @@ import { StubEmbedder } from './stub.ts';
 //
 // The case being defended is a clone: `lance/` is binary and rebuildable, so it
 // is git-ignored, and everything else is committed. What arrives is an index
-// with a manifest saying a build finished — on a machine that is not this one.
+// with a manifest saying a build finished â€” on a machine that is not this one.
 // Every test below is a step of that story, in the order it happens to someone.
 // ---------------------------------------------------------------------------
 
@@ -184,9 +184,9 @@ describe('restoring', () => {
         const staging = stagingFor(dir);
         expect(existsSync(staging.dir)).toBe(false);
         expect(existsSync(staging.previous)).toBe(false);
-        // Hidden, because the nearest-index search skips dotted directories —
+        // Hidden, because the nearest-index search skips dotted directories â€”
         // a half-built sibling holding a manifest must never be findable.
-        expect(staging.dir.split('/').pop()!.startsWith('.')).toBe(true);
+        expect(staging.dir.split(/[\\/]/).pop()!.startsWith('.')).toBe(true);
     });
 
     it('puts the old index back when the rebuild cannot be moved into place', async () => {
