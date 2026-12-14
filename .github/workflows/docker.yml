@@ -1,4 +1,4 @@
-﻿name: Docker Verification
+name: Docker Verification
 
 on:
     workflow_dispatch:
@@ -38,9 +38,9 @@ jobs:
 
             - name: Verify persistent storage
               run: |
-                  docker compose -f dashboard/compose.yaml exec -T dashboard test -f /data/history.sqlite
+                  docker compose -f dashboard/compose.yaml exec -T dashboard test -f /data/storage/history.sqlite
                   docker compose -f dashboard/compose.yaml restart dashboard
-                  docker compose -f dashboard/compose.yaml exec -T dashboard test -f /data/history.sqlite
+                  docker compose -f dashboard/compose.yaml exec -T dashboard test -f /data/storage/history.sqlite
 
             - name: Cleanup
               if: always()
