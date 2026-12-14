@@ -1,0 +1,12 @@
+version: 1
+model: openai/gpt-4.1-mini
+default: analyst
+agents:
+    - name: analyst
+      description: Examine supplied API contracts and responses for inconsistencies.
+      system: analyst.md
+      handoffs: [reviewer]
+    - name: reviewer
+      description: Check the findings against the supplied evidence and propose regression tests.
+      system: reviewer.md
+      handoffs: [analyst]

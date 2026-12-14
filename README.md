@@ -12,7 +12,7 @@
 <img src="docs/imgs/banner-neo-dark.svg#gh-dark-mode-only" alt="ZENERA NEO" width="720">
 <img src="docs/imgs/banner-neo-light.svg#gh-light-mode-only" alt="ZENERA NEO" width="720">
 
-[![CI](https://github.com/zenera-ai/ZeneraNeo/actions/workflows/ci.yml/badge.svg)](https://github.com/zenera-ai/ZeneraNeo/actions/workflows/ci.yml)
+[![CI](https://github.com/SunilPaik1432/ZeneraNeo/actions/workflows/ci.yml/badge.svg?branch=personal%2Fpagination-hardening)](https://github.com/SunilPaik1432/ZeneraNeo/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Node](https://img.shields.io/badge/node-%E2%89%A524-brightgreen.svg)](https://nodejs.org)
 [![OpenAI · Anthropic · Gemini · OpenRouter · vLLM](https://img.shields.io/badge/models-OpenAI%20%C2%B7%20Anthropic%20%C2%B7%20Gemini%20%C2%B7%20OpenRouter%20%C2%B7%20vLLM-8957e5.svg)](#packages)
@@ -20,6 +20,26 @@
 </div>
 
 # ZeneraNeo
+
+This personal fork is maintained by **Sunil Paik**. It builds on [ZeneraNeo by Zenera and its contributors](https://github.com/zenera-ai/ZeneraNeo), retaining the [MIT license](LICENSE), original branding and contributor history.
+
+The original toolkit provides the agent runtime, CLI, project format, sandbox and Gym API simulation. This fork adds stream-isolated pagination, offline regression and mutation tests, and a private dashboard for running agent workflows, inspecting API responses and reviewing test history.
+
+[Dashboard guide](dashboard/README.md) · [Agents and workflows](dashboard/agents.md) · [Simulator](dashboard/simulator.md) · [Mobile screenshot](docs/imgs/dashboard-mobile.png)
+
+![ZeneraNeo dashboard with local process metrics and execution history](docs/imgs/dashboard-desktop.png)
+
+### Run the dashboard locally
+
+Use Node 24.2+ and npm from a trusted checkout.
+
+```sh
+npm ci
+npm run build
+npm run dashboard
+```
+
+Open the private loopback link printed at startup. The default port is 8790. Workflows that call models need provider credentials. The cursor simulator and offline tests work without them.
 
 **A toolkit for creating specialized, self-improving agent systems from a
 specification and the knowledge your work already has.**
@@ -238,6 +258,8 @@ and propose the next improvement with evidence.
 extend it with their own subcommands. Install only the capabilities a project needs.
 
 ## Learn more
+
+- [Local dashboard](dashboard/README.md) for agent workflows, Gym simulation, test results and execution logs.
 
 - [Specification-driven projects](docs/specification.md)
 - [Agent configuration](docs/agents-yaml.md)

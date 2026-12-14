@@ -41,7 +41,10 @@
         "check:node": "node -e \"if (+process.versions.node.split('.')[0] < 24) { console.error('Node >=24 required (running ' + process.version + '). Run: nvm use'); process.exit(1); }\"",
         "demo": "npm run demo --silent -w examples/sdk --",
         "verify:pagination": "node node_modules/vitest/vitest.mjs run packages/gym/test/paging.test.ts packages/gym/test/pagination-regression.test.ts packages/gym/test/runtime.test.ts packages/gym/test/server.test.ts",
-        "mutate:pagination": "node scripts/mutate-pagination.mjs"
+        "mutate:pagination": "node scripts/mutate-pagination.mjs",
+        "dashboard": "node dashboard/server.mjs",
+        "verify:browser": "node dashboard/browser.mjs",
+        "verify:dashboard": "node --test \"dashboard/*.test.mjs\""
     },
     "devDependencies": {
         "@types/node": "^24.0.0",

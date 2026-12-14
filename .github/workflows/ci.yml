@@ -18,6 +18,8 @@ jobs:
             - run: npm ci
             - run: npm run format:check
             - run: npm run typecheck
+            - run: npm run verify:dashboard
+            - run: npm run mutate:pagination
             - run: npx vitest run --exclude '**/live-*'
 
     # BwrapSandbox, and the server running a turn through it, against a real

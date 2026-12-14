@@ -1,0 +1,207 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <title>ZeneraNeo · Dashboard</title>
+        <link rel="icon" href="/logo.svg" />
+        <link rel="stylesheet" href="/style.css" />
+        <script type="module" src="/app.js"></script>
+    </head>
+    <body>
+        <header>
+            <strong><img width="32" height="32" src="/logo.svg" alt="" />ZeneraNeo</strong
+            ><span id="health">Connecting</span><button id="theme">Theme</button>
+        </header>
+        <main>
+            <nav aria-label="Workspace">
+                <button data-tab="overview">Overview</button
+                ><button data-tab="agents">Agents</button
+                ><button data-tab="workflows">Workflows</button
+                ><button data-tab="api">API simulator</button><button data-tab="tests">Tests</button
+                ><button data-tab="logs">Execution history</button>
+                <button data-tab="settings">Settings & audit</button>
+            </nav>
+            <div id="toast" role="status"></div>
+            <p id="notice" role="alert"></p>
+            <section id="workflows" hidden></section>
+            <section id="overview">
+                <small>LOCAL WORKSPACE</small>
+                <h1>Operations overview</h1>
+                <div class="grid" id="metrics"></div>
+                <article>
+                    <div class="row">
+                        <h2>Dashboard process</h2>
+                        <select id="metric" aria-label="Metric">
+                            <option value="cpu">CPU (%)</option>
+                            <option value="rss">Memory (MiB)</option>
+                        </select>
+                    </div>
+                    <canvas
+                        id="chart"
+                        height="160"
+                        aria-label="Last minute of dashboard process samples"
+                    ></canvas>
+                    <div class="row"><span>Last 60 seconds</span><span id="latest"></span></div>
+                </article>
+                <article>
+                    <h2>System health</h2>
+                    <div id="stats"></div>
+                    <p id="usage"></p>
+                    <button id="performance-export">Export performance</button>
+                </article>
+                <h2>Recent executions</h2>
+                <div id="recent"></div>
+            </section>
+            <section id="agents" hidden>
+                <small>PROJECTS</small>
+                <h1>Agent orchestration</h1>
+                <article>
+                    <div class="row">
+                        <select id="project" aria-label="Agent project"></select
+                        ><button id="check">Validate project</button>
+                    </div>
+                    <div id="roster"></div>
+                </article>
+                <article>
+                    <h2>Run workflow</h2>
+                    <p>
+                        The entry agent routes work using project handoffs. Each line starts a
+                        separate task. Up to four tasks run in pairs.
+                    </p>
+                    <label
+                        >Tasks<textarea
+                            id="tasks"
+                            rows="5"
+                            placeholder="Enter a task for the entry agent"
+                        ></textarea>
+                    </label>
+                    <p>Runs use your configured model providers and may incur charges.</p>
+                    <button class="primary" id="run">Start workflow</button>
+                </article>
+            </section>
+            <section id="api" hidden>
+                <small>GYM</small>
+                <h1>API simulator</h1>
+                <div class="grid">
+                    <article>
+                        <h2>Cursor pagination</h2>
+                        <p>Use your own JSON array with Gym’s offline runtime.</p>
+                        <label
+                            >Records<textarea
+                                id="records"
+                                rows="5"
+                                placeholder="Paste a nonempty JSON array"
+                            ></textarea>
+                        </label>
+                        <div class="row">
+                            <label
+                                >Page size<input
+                                    type="number"
+                                    id="size"
+                                    min="1"
+                                    max="50"
+                                    value="5" /></label
+                            ><label
+                                >Pages<input type="number" id="pages" min="1" max="10000" value="3"
+                            /></label>
+                        </div>
+                        <button class="primary" id="first">First page</button>
+                        <button id="next" disabled>Next page</button>
+                    </article>
+                    <article>
+                        <h2>Local Gym request</h2>
+                        <p id="target"></p>
+                        <div class="row">
+                            <select aria-label="Method" id="method">
+                                <option>GET</option>
+                                <option>POST</option>
+                                <option>PUT</option>
+                                <option>PATCH</option>
+                                <option>DELETE</option></select
+                            ><input id="path" placeholder="/path?limit=10" aria-label="Path" />
+                        </div>
+                        <label>Stream<input id="stream" value="local" /></label
+                        ><label>JSON body<textarea rows="3" id="payload"></textarea></label
+                        ><button id="send" disabled>Send request</button>
+                    </article>
+                </div>
+                <article>
+                    <h2>Response</h2>
+                    <pre id="output">No request sent.</pre>
+                </article>
+            </section>
+            <section id="tests" hidden>
+                <small>QUALITY</small>
+                <h1>Test analytics</h1>
+                <div class="grid" id="suites"></div>
+                <h2>Suite history</h2>
+                <div id="results"></div>
+            </section>
+            <section id="logs" hidden>
+                <small>DIAGNOSTICS</small>
+                <h1>Execution history</h1>
+                <div class="row">
+                    <input
+                        id="search"
+                        maxlength="80"
+                        placeholder="Search execution or log"
+                        aria-label="Search"
+                    /><select id="filter" aria-label="Status">
+                        <option value="">All statuses</option>
+                        <option>failed</option>
+                        <option>running</option>
+                        <option>stopped</option>
+                        <option>passed</option>
+                    </select>
+                </div>
+                <div id="runs"></div>
+                <div class="row">
+                    <button id="previous">Previous</button><span id="range"></span
+                    ><button id="forward">Next</button><button id="export">Export page</button>
+                </div>
+                <article>
+                    <div class="row">
+                        <h2 id="detail">Execution details</h2>
+                        <button id="stop" hidden>Stop process</button>
+                    </div>
+                    <pre id="debug">Choose an execution to review its output.</pre>
+                </article>
+            </section>
+            <section id="settings" hidden>
+                <small>LOCAL WORKSPACE</small>
+                <h1>Settings & audit</h1>
+                <article>
+                    <h2>Execution history</h2>
+                    <label
+                        >Rows per page<select id="page-size">
+                            <option>10</option>
+                            <option>20</option>
+                            <option>50</option>
+                        </select></label
+                    >
+                    <p>
+                        Keep up to 500 finished executions, 3,600 performance samples and 1,000
+                        audit events. Cleanup leaves active runs and project files intact.
+                    </p>
+                    <label
+                        >Remove records older than this many days<input
+                            id="days"
+                            type="number"
+                            min="1"
+                            max="3650"
+                            value="30"
+                    /></label>
+                    <button id="cleanup">Clean up records</button>
+                </article>
+                <article>
+                    <div class="row">
+                        <h2>Recent audit events</h2>
+                        <button id="audit-refresh">Refresh events</button>
+                    </div>
+                    <pre id="audit-list"></pre>
+                </article>
+            </section>
+        </main>
+    </body>
+</html>

@@ -1,0 +1,23 @@
+[Unit]
+Description=ZeneraNeo private development dashboard
+After=network.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/ZeneraNeo
+ExecStart=/usr/bin/node dashboard/server.mjs
+Environment=ZEN_DASH_PORT=8790
+UMask=0077
+RuntimeDirectory=zeneraneo
+RuntimeDirectoryMode=0700
+Environment=ZEN_DASH_LINK=%t/zeneraneo/startup
+StandardOutput=null
+StandardError=journal
+NoNewPrivileges=true
+PrivateTmp=true
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=15
+
+[Install]
+WantedBy=default.target

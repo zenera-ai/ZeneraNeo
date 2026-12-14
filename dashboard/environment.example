@@ -1,0 +1,6 @@
+# Optional local process settings. Use private directories outside the checkout.
+ZEN_DASH_PORT=8790
+# ZEN_DASH_DIR=/home/your-user/.zeneraneo-dashboard
+# ZEN_DASH_PROJECTS=dashboard/api-review
+# ZEN_DASH_GYM_PORT=8787
+# ZEN_DASH_LINK=/private/runtime/directory/startup

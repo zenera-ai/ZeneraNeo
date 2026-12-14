@@ -1,0 +1,21 @@
+services:
+    dashboard:
+        build:
+            context: ..
+            dockerfile: dashboard/Dockerfile
+        # Linux host networking keeps the Node listener on loopback only.
+        network_mode: host
+        init: true
+        restart: unless-stopped
+        stop_grace_period: 20s
+        cap_drop: [ALL]
+        security_opt:
+            - no-new-privileges:true
+        pids_limit: 200
+        mem_limit: 2g
+        environment:
+            ZEN_DASH_PORT: ${ZEN_DASH_PORT:-8790}
+        volumes:
+            - dashboard-data:/data
+volumes:
+    dashboard-data:
