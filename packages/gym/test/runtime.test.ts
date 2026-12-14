@@ -381,3 +381,82 @@ describe('the box', () => {
         });
     });
 });
+
+describe('configured stateless pagination', () => {
+    it.each([1, 2, 10, 200, 1000])('serves exactly %i pages and terminates', async (pages) => {
+        const { configuredPage } = await import('../src/runtime.ts');
+        const records = [{ id: 'machine-1' }, { id: 'machine-2' }];
+        const cursors = new Set<string>();
+
+        let token: string | null = null;
+        let count = 0;
+
+        for (let index = 1; index <= pages; index++) {
+            const result: import('../src/runtime.ts').Page<{ id: string }> = configuredPage(
+                records,
+                { token, size: 2 },
+                pages,
+            );
+
+            expect(result.items).toHaveLength(2);
+            expect(result.total).toBe(pages * 2);
+            expect(result.hasMore).toBe(index < pages);
+
+            count += result.items.length;
+
+            if (index < pages) {
+                expect(result.nextToken).not.toBeNull();
+                expect(cursors.has(result.nextToken!)).toBe(false);
+                cursors.add(result.nextToken!);
+            } else {
+                expect(result.nextToken).toBeNull();
+                expect(result.nextOffset).toBeNull();
+            }
+
+            token = result.nextToken;
+        }
+
+        expect(count).toBe(pages * 2);
+        expect(cursors.size).toBe(pages - 1);
+    });
+
+    it('replays a cursor without remembering previous requests', async () => {
+        const { configuredPage } = await import('../src/runtime.ts');
+        const records = [{ id: 'machine-1' }];
+        const first = configuredPage(records, { size: 2 }, 200);
+        const options = { token: first.nextToken, size: 2 };
+
+        expect(configuredPage(records, options, 200)).toEqual(
+            configuredPage(records, options, 200),
+        );
+    });
+
+    it('terminates on an invalid cursor', async () => {
+        const { configuredPage } = await import('../src/runtime.ts');
+
+        const result = configuredPage(
+            [{ id: 'machine-1' }],
+            { token: 'invalid-cursor', size: 2 },
+            200,
+        );
+
+        expect(result.items).toEqual([]);
+        expect(result.nextToken).toBeNull();
+        expect(result.hasMore).toBe(false);
+    });
+
+    it.each([0, -1, 1.5, Infinity, NaN])('rejects invalid page count %s', async (pages) => {
+        const { configuredPage } = await import('../src/runtime.ts');
+
+        expect(() => configuredPage([{ id: 'machine-1' }], { size: 2 }, pages)).toThrow();
+    });
+
+    it('handles an empty collection', async () => {
+        const { configuredPage } = await import('../src/runtime.ts');
+        const result = configuredPage([], { size: 2 }, 200);
+
+        expect(result.items).toEqual([]);
+        expect(result.nextToken).toBeNull();
+        expect(result.hasMore).toBe(false);
+    });
+});

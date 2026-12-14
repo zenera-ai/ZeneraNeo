@@ -241,3 +241,44 @@ describe('PaginationLimiter', () => {
         expect(body.cursor).toBeNull();
     });
 });
+
+it('supports a 200-page pagination stream', () => {
+    const limiter = new PaginationLimiter(3, 5000, {
+        listMachines: 200,
+    });
+    const paging: Paging = {
+        style: 'cursor',
+        param: 'cursor',
+        next: 'cursor',
+        nextNullable: true,
+        nextRequired: false,
+        more: 'has_more',
+        items: 'results',
+    };
+
+    const tokens = new Set<string>();
+    let sent: string | undefined;
+
+    for (let i = 1; i <= 200; i++) {
+        const body = {
+            results: [`machine-${i}`],
+            cursor: `token-${i}` as string | null,
+            has_more: true,
+        };
+
+        limiter.process('listMachines', 'client1', sent, body, paging);
+
+        if (i < 200) {
+            expect(body.cursor).not.toBeNull();
+            expect(body.has_more).toBe(true);
+            expect(tokens.has(body.cursor!)).toBe(false);
+            tokens.add(body.cursor!);
+            sent = body.cursor!;
+        } else {
+            expect(body.cursor).toBeNull();
+            expect(body.has_more).toBe(false);
+        }
+    }
+
+    expect(tokens.size).toBe(199);
+});

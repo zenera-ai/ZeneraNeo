@@ -185,6 +185,7 @@ export async function configuredEmbedding(keys: KeyStore): Promise<EmbeddingChoi
 }
 
 export interface SetupOptions {
+    pages?: readonly string[];
     /** API documents: files, directories or patterns */
     schemas: readonly string[];
     /** the story of the world: files, directories or patterns */
@@ -214,6 +215,7 @@ export interface SetupOptions {
 }
 
 export interface Setup {
+    operationPageLimits: Readonly<Record<string, number>>;
     router: Router;
     checks: Checks;
     cache: Cache;
@@ -266,6 +268,36 @@ export async function open(opts: SetupOptions): Promise<Setup> {
     if (operations.length === 0) {
         throw invalidError('the API documents declare no operations');
     }
+    const operationPageLimits: Record<string, number> = Object.create(null);
+
+    for (const entry of opts.pages ?? []) {
+        const match = /^([^=]+)=([1-9]\d*)$/.exec(entry);
+
+        if (!match) {
+            throw invalidError('Invalid --pages value: ' + entry);
+        }
+
+        const count = Number(match[2]);
+
+        if (!Number.isSafeInteger(count)) {
+            throw invalidError('Invalid page count: ' + entry);
+        }
+
+        const matches = operations.filter((operation) => operation.operationId === match[1]);
+
+        if (matches.length !== 1 || !matches[0]?.paging) {
+            throw invalidError('Unknown, ambiguous or non-paginated operation: ' + match[1]);
+        }
+
+        const operation = matches[0];
+
+        if (Object.hasOwn(operationPageLimits, operation.key)) {
+            throw invalidError('Duplicate pagination configuration: ' + match[1]);
+        }
+
+        operationPageLimits[operation.key] = count;
+    }
+
     const router = new Router(operations);
     const checks = new Checks();
     const catalog = await Catalog.open(files);
@@ -333,6 +365,7 @@ export async function open(opts: SetupOptions): Promise<Setup> {
         bindings,
         operations,
         attempts: opts.attempts,
+        operationPageLimits,
         concurrency: opts.concurrency,
         rebuild: opts.rebuild,
         ephemeral: opts.ephemeral,
@@ -341,6 +374,7 @@ export async function open(opts: SetupOptions): Promise<Setup> {
 
     return {
         router,
+        operationPageLimits,
         checks,
         cache,
         box,

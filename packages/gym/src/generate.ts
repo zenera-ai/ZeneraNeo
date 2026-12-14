@@ -39,6 +39,7 @@ export const DEFAULT_ATTEMPTS = 5;
 const RESTARTS = 2;
 
 export interface BuildOptions {
+    paginationPages?: number;
     model: Model;
     box: Box;
     checks: Checks;
@@ -552,7 +553,11 @@ async function walk(
     db: string,
     used: Use[],
 ): Promise<string[]> {
-    let input = walkStart(operation, paging);
+    const maxPages = opts.paginationPages ?? MAX_PAGES;
+    let input: HandlerRequest = {
+        ...walkStart(operation, paging),
+        paginationPages: opts.paginationPages,
+    };
     const seen = new Set<string>();
     let sent: string | undefined;
     // Enough content to need more than one page, so the token is exercised.
@@ -560,7 +565,7 @@ async function walk(
         input = setSize(input, paging, 2);
     }
 
-    for (let page = 1; page <= MAX_PAGES; page++) {
+    for (let page = 1; page <= maxPages; page++) {
         const outcome = await opts.box.run(operation.key, input, { db, probe: true });
         used.push(...(outcome.used ?? []));
         const what = `page ${page} of ${operation.method.toUpperCase()} ${called(operation)}`;
@@ -592,7 +597,7 @@ async function walk(
         input = nextPage(input, paging, token);
     }
     return [
-        `- ${operation.method.toUpperCase()} ${operation.path}: the pages never run out — after ${MAX_PAGES} of them \`${paging.next}\` is still set. Page with ctx.page so the list ends.`,
+        `- ${operation.method.toUpperCase()} ${operation.path}: the pages never run out — after ${maxPages} of them \`${paging.next}\` is still set. Page with ctx.page so the list ends.`,
     ];
 }
 

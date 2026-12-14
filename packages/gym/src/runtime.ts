@@ -20,6 +20,7 @@ import type { Collection, WorldStore } from './store.ts';
 // ---------------------------------------------------------------------------
 
 export interface HandlerRequest {
+    paginationPages?: number;
     operationId: string;
     method: string;
     /** the template, `/users/{userId}/messages/{id}` */
@@ -293,7 +294,10 @@ export function createContext(
             ctx.lookup<Account>(ACCOUNTS, OWNER, {
                 hint: 'the person whose mailbox, calendar and data this API serves',
             }),
-        page: (items, options = {}) => page(items, options),
+        page: (items, options = {}) =>
+            input.paginationPages === undefined
+                ? page(items, options)
+                : configuredPage(items, options, input.paginationPages),
         fail(status, body) {
             throw new HttpError(status, body);
         },
@@ -369,6 +373,77 @@ export function page<T>(items: readonly T[], options: PageOptions): Page<T> {
     };
 }
 
+/**
+ * Generate a bounded page without retaining state between requests.
+ * Only the requested page is materialized.
+ */
+export function configuredPage<T>(
+    items: readonly T[],
+    options: PageOptions,
+    pages: number,
+): Page<T> {
+    if (!Number.isSafeInteger(pages) || pages < 1) {
+        throw new RangeError('Page count must be a positive safe integer');
+    }
+
+    const size = clampSize(options.size, options.defaultSize ?? 10);
+    let total = pages * size;
+
+    if (!Number.isSafeInteger(total)) {
+        throw new RangeError('Pagination size exceeds safe integer range');
+    }
+
+    if (items.length === 0) {
+        return page(items, options);
+    }
+
+    let start = 0;
+
+    if (options.token !== undefined && options.token !== null && options.token !== '') {
+        const decoded = decodeToken(String(options.token));
+        try {
+            const cursor = JSON.parse(
+                Buffer.from(String(options.token), 'base64url').toString('utf8'),
+            );
+            if (
+                Number.isSafeInteger(cursor.total) &&
+                cursor.total >= pages &&
+                cursor.total / pages <= 500 &&
+                cursor.total % pages === 0
+            ) {
+                total = cursor.total;
+            }
+        } catch {
+            // Invalid cursors terminate safely.
+        }
+        start = decoded !== undefined && Number.isSafeInteger(decoded) ? decoded : total;
+    } else if (options.offset !== undefined && options.offset !== null && options.offset !== '') {
+        const offset = Number(options.offset);
+        start = Number.isSafeInteger(offset) && offset >= 0 ? offset : total;
+    }
+
+    start = Math.min(start, total);
+
+    const end = Math.min(start + size, total);
+    const results: T[] = [];
+
+    for (let index = start; index < end; index++) {
+        const original = items[index % items.length]!;
+        results.push(structuredClone(original));
+    }
+
+    const hasMore = end < total;
+
+    return {
+        items: results,
+        nextToken: hasMore
+            ? Buffer.from(JSON.stringify({ o: end, total })).toString('base64url')
+            : null,
+        nextOffset: hasMore ? end : null,
+        hasMore,
+        total,
+    };
+}
 function clampSize(asked: unknown, fallback: number): number {
     const n = Number(asked);
     return Number.isFinite(n) && n >= 1 ? Math.min(Math.floor(n), 500) : fallback;

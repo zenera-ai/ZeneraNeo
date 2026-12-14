@@ -56,7 +56,7 @@ export interface ServerOptions {
     cache: Cache;
     checks: Checks;
     box: Box;
-    /** fixed base seed — the same request then answers the same way */
+    /** fixed base seed â€” the same request then answers the same way */
     seed?: number;
     maxBody?: number;
     onRequest?: (line: string) => void;
@@ -65,6 +65,7 @@ export interface ServerOptions {
     history?: RequestHistory;
     limiter?: RegenerationLimiter;
     maxPages?: number | (() => number);
+    operationPageLimits?: Readonly<Record<string, number>>;
     paginationLimiter?: PaginationLimiter;
 }
 
@@ -77,7 +78,9 @@ export interface Listening {
 export function build(opts: ServerOptions): Server {
     const history = opts.history ?? new RequestHistory();
     const limiter = opts.limiter ?? new RegenerationLimiter(opts.regenLimit ?? 3);
-    const paginationLimiter = opts.paginationLimiter ?? new PaginationLimiter(opts.maxPages);
+    const paginationLimiter =
+        opts.paginationLimiter ??
+        new PaginationLimiter(opts.maxPages, 5000, opts.operationPageLimits);
     const requestsDir = opts.requestsDir ?? join(opts.box.root, 'requests');
     const enriched: ServerOptions = {
         ...opts,
@@ -226,7 +229,7 @@ async function handle(
             return;
         }
         // The path matched and the query did not, which no one guesses unaided
-        // — and it is not a 405 either, since the method is defined here.
+        // â€” and it is not a 405 either, since the method is defined here.
         const expects = opts.router.expects(method, url.pathname);
         if (expects.length > 0) {
             const bodyObj = {
@@ -380,6 +383,7 @@ async function handle(
     let cacheStatus: 'hit' | 'miss' | 'regenerated' = handler.cached ? 'hit' : 'miss';
 
     const input: HandlerRequest = {
+        paginationPages: opts.operationPageLimits?.[operation.key],
         operationId: operation.operationId,
         method: operation.method,
         path: operation.path,
@@ -413,7 +417,7 @@ async function handle(
         const desc = describeIssues(issues('', responseValidator.errors));
         outcome = {
             ok: false,
-            fault: `output does not match response schema — ${desc}`,
+            fault: `output does not match response schema â€” ${desc}`,
             stderr: outcome.stderr,
             durationMs: outcome.durationMs,
             value: outcome.value,
@@ -628,7 +632,7 @@ async function handle(
             pathParams,
             requestBody: body,
             cacheStatus,
-            note: `${note} · no body declared`,
+            note: `${note} Â· no body declared`,
         });
         res.end();
         return;
@@ -642,7 +646,7 @@ async function handle(
         responseBody: outcome.value,
         cacheStatus,
         regenerated: cacheStatus === 'regenerated',
-        note: cutResult?.cut ? `${note} · ${cutResult.reason}` : note,
+        note: cutResult?.cut ? `${note} Â· ${cutResult.reason}` : note,
     });
     end();
 }

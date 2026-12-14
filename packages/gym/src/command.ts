@@ -63,6 +63,7 @@ const SERVE_USAGE =
 
 interface Flags {
     port?: string;
+    pages?: string[];
     host?: string;
     model?: string;
     schema?: string[];
@@ -89,6 +90,7 @@ interface Flags {
 // reaches us as `ctx.json` and must not be declared again or `strict` rejects it.
 const OPTIONS = {
     port: { type: 'string' },
+    pages: { type: 'string', multiple: true },
     host: { type: 'string' },
     model: { type: 'string' },
     schema: { type: 'string', multiple: true },
@@ -127,6 +129,10 @@ export const command: Command = {
         'Options',
         ...table([
             ['  --port <n>', dim('Default 8787.')],
+            [
+                '  --pages <operationId=n>',
+                dim('Configure pagination length for an operation. Repeatable.'),
+            ],
             ['  --host <h>', dim('Default 127.0.0.1. Anything else is reachable off-machine.')],
             [
                 '  --schema <path>',
@@ -218,6 +224,7 @@ async function serve(args: readonly string[], ctx: Context): Promise<void> {
             maxBody: number(values['max-body'], 'max-body'),
             requestsDir,
             regenLimit: number(values['regen-limit'], 'regen-limit'),
+            operationPageLimits: setup.operationPageLimits,
             onRequest: values.quiet ? undefined : (line) => note(line),
         },
         host,
@@ -676,6 +683,7 @@ async function start(
     const progress = loud ? indexing() : undefined;
     const setup = await open({
         schemas: [...positionals, ...(values.schema ?? [])],
+        pages: values.pages,
         story: values.story,
         docs: values.docs,
         cwd: ctx.cwd,

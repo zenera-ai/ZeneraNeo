@@ -72,6 +72,7 @@ export interface CacheEvent {
 }
 
 export interface CacheOptions {
+    operationPageLimits?: Readonly<Record<string, number>>;
     box: Box;
     checks: Checks;
     model: Model;
@@ -231,6 +232,7 @@ export class Cache {
             bindings,
             operations,
             attempts: this.#opts.attempts,
+            paginationPages: this.#opts.operationPageLimits?.[operation.key],
             reportDir: this.#reportDir,
             sourceOf: (other) => this.getSource(other.key),
             onAttempt: (attempt, diagnostics, source, limit) =>
