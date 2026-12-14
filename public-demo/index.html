@@ -1,0 +1,244 @@
+﻿<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="UTF-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <meta
+            name="description"
+            content="ZeneraNeo - Agent Development, API Simulation and Testing Platform"
+        />
+        <title>ZeneraNeo | Developer Platform</title>
+        <link rel="icon" type="image/svg+xml" href="assets/logo.svg" />
+        <style>
+            * {
+                box-sizing: border-box;
+            }
+            body {
+                margin: 0;
+                background: #090e19;
+                color: #e5e7eb;
+                font-family: Arial, sans-serif;
+                line-height: 1.7;
+            }
+            nav {
+                display: flex;
+                justify-content: space-between;
+                align-items: center;
+                padding: 20px 7%;
+                border-bottom: 1px solid #263244;
+            }
+            nav strong {
+                font-size: 25px;
+                color: #fff;
+            }
+            a {
+                color: #60a5fa;
+                text-decoration: none;
+            }
+            .hero {
+                text-align: center;
+                padding: 85px 20px;
+            }
+            .badge {
+                display: inline-block;
+                padding: 6px 16px;
+                border: 1px solid #2563eb;
+                border-radius: 30px;
+                color: #93c5fd;
+            }
+            h1 {
+                font-size: clamp(42px, 7vw, 80px);
+                margin: 20px 0;
+                color: #fff;
+            }
+            h2 {
+                font-size: 30px;
+                color: #fff;
+            }
+            .hero p {
+                max-width: 780px;
+                margin: 15px auto;
+                color: #94a3b8;
+                font-size: 18px;
+            }
+            .button {
+                display: inline-block;
+                background: #2563eb;
+                color: white;
+                padding: 12px 24px;
+                border-radius: 8px;
+                margin: 10px;
+            }
+            section {
+                max-width: 1200px;
+                margin: auto;
+                padding: 35px 24px;
+            }
+            .grid {
+                display: grid;
+                grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+                gap: 18px;
+            }
+            .card {
+                background: #111827;
+                border: 1px solid #263244;
+                border-radius: 14px;
+                padding: 24px;
+            }
+            .number {
+                font-size: 32px;
+                font-weight: bold;
+                color: #60a5fa;
+            }
+            img {
+                max-width: 100%;
+                border-radius: 12px;
+                border: 1px solid #334155;
+            }
+            .preview {
+                display: grid;
+                grid-template-columns: 3fr 1fr;
+                gap: 20px;
+                align-items: start;
+            }
+            footer {
+                text-align: center;
+                padding: 35px;
+                color: #94a3b8;
+                border-top: 1px solid #263244;
+            }
+            @media (max-width: 700px) {
+                .preview {
+                    grid-template-columns: 1fr;
+                }
+                nav {
+                    padding: 16px;
+                }
+                .hero {
+                    padding: 50px 15px;
+                }
+            }
+        </style>
+    </head>
+    <body>
+        <nav>
+            <img src="assets/logo.svg" alt="ZeneraNeo" style="width: 180px; border: 0" />
+            <a href="https://github.com/SunilPaik1432/ZeneraNeo/tree/personal/pagination-hardening"
+                >GitHub Repository</a
+            >
+        </nav>
+
+        <header class="hero">
+            <span class="badge">Open Source Developer Platform</span>
+            <h1>ZeneraNeo</h1>
+            <p>
+                Advanced AI agent development, multi-agent workflows, API simulation, software
+                testing and real-time system monitoring.
+            </p>
+            <a class="button" href="#dashboard">Explore Dashboard</a>
+            <a
+                class="button"
+                href="https://github.com/SunilPaik1432/ZeneraNeo/tree/personal/pagination-hardening"
+                >View Source Code</a
+            >
+        </header>
+
+        <section>
+            <h2>Engineering Verification</h2>
+            <div class="grid">
+                <div class="card">
+                    <div class="number">2,582</div>
+                    Linux Regression Tests Passed
+                </div>
+                <div class="card">
+                    <div class="number">10,000</div>
+                    Page Stress Verification
+                </div>
+                <div class="card">
+                    <div class="number">22/22</div>
+                    Dashboard Integration Tests
+                </div>
+                <div class="card">
+                    <div class="number">8/8</div>
+                    Targeted Mutations Detected
+                </div>
+            </div>
+        </section>
+
+        <section>
+            <h2>Platform Capabilities</h2>
+            <div class="grid">
+                <div class="card">
+                    <h3>Agent Management</h3>
+                    Create, configure and manage intelligent agents.
+                </div>
+                <div class="card">
+                    <h3>Multi-Agent Workflows</h3>
+                    Sequential and parallel orchestration with approval checkpoints.
+                </div>
+                <div class="card">
+                    <h3>API Simulation</h3>
+                    Interactive HTTP testing, pagination and failure simulation.
+                </div>
+                <div class="card">
+                    <h3>System Monitoring</h3>
+                    CPU, memory, execution history and performance analytics.
+                </div>
+                <div class="card">
+                    <h3>Persistent Storage</h3>
+                    SQLite execution records, encrypted logs and audit history.
+                </div>
+                <div class="card">
+                    <h3>Secure Execution</h3>
+                    Authentication, validation, sandboxing and resource limits.
+                </div>
+                <div class="card">
+                    <h3>Advanced Testing</h3>
+                    Regression, concurrency, mutation and stress verification.
+                </div>
+                <div class="card">
+                    <h3>Deployment</h3>
+                    Linux CI, Docker configuration and private service support.
+                </div>
+            </div>
+        </section>
+
+        <section id="dashboard">
+            <h2>Dashboard Preview</h2>
+            <p>Desktop and mobile captures of the private ZeneraNeo dashboard.</p>
+            <div class="preview">
+                <img src="assets/desktop.png" alt="ZeneraNeo desktop dashboard" />
+                <img src="assets/mobile.png" alt="ZeneraNeo mobile dashboard" />
+            </div>
+        </section>
+
+        <section>
+            <h2>Technology Stack</h2>
+            <div class="card">
+                TypeScript | JavaScript | Node.js | SQLite | REST APIs | MCP | RAG | Vitest |
+                Playwright | Docker | GitHub Actions
+            </div>
+        </section>
+
+        <section>
+            <h2>About the Project</h2>
+            <div class="card">
+                <p>
+                    ZeneraNeo is an open-source developer platform extended with advanced
+                    pagination, persistent execution analytics, interactive dashboards and bounded
+                    agent workflows.
+                </p>
+                <p>
+                    Personal fork maintained by Sunil Paik. Original upstream attribution and
+                    contributor history are preserved under the MIT license.
+                </p>
+                <p>
+                    This public portfolio preview does not provide access to private agent
+                    execution, credentials or administrative services.
+                </p>
+            </div>
+        </section>
+
+        <footer>ZeneraNeo | Maintainer: Sunil Paik | MIT License</footer>
+    </body>
+</html>
