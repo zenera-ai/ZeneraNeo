@@ -283,6 +283,10 @@ async function chooseEmbedder(store: MemoryStore, config: ProjectConfig): Promis
             const embedder = embedderOverride(config);
             return embedder ? { embedder } : { reason: 'the project declares no embedding model' };
         }
+        // Runs bring their own gateway key in `run` mode; a recall outside a run has none.
+        if (settings().gatewayKey === 'run') {
+            return { reason: 'models are reached with a run’s own key, and a recall has none' };
+        }
         applyProjectEnv();
         (await KeyStore.open()).materialize();
         const ref = config.memory?.embedding ?? config.embedding;

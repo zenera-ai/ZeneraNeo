@@ -134,9 +134,14 @@ export function credentialFor(need: ModelRequirement): { env: string; present: b
  * at it here would only produce a worse version of the same message.
  *
  * Call *after* `KeyStore.materialize()`, so the keyring's keys are as visible
- * here as they will be to the library.
+ * here as they will be to the library. `gatewayKey`: the run's own gateway key,
+ * which then stands for `BIFROST_API_KEY` (`EngineOptions.gatewayKey`).
  */
-export function auditModels(projectDir: string, store: KeyStore): ModelIssue[] {
+export function auditModels(
+    projectDir: string,
+    store: KeyStore,
+    gatewayKey?: string,
+): ModelIssue[] {
     let config: ProjectConfig;
     try {
         config = readProjectConfig(projectDir).config;
@@ -144,7 +149,7 @@ export function auditModels(projectDir: string, store: KeyStore): ModelIssue[] {
         return [];
     }
 
-    const registry = projectRegistry(config);
+    const registry = projectRegistry(config, gatewayKey === undefined ? {} : { gatewayKey });
     const issues: ModelIssue[] = [];
 
     for (const [role, refs] of declared(config)) {

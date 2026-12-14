@@ -5,6 +5,8 @@ import { ModelRegistry } from '../src/models/factory.ts';
 import { GeminiModel } from '../src/models/gemini.ts';
 import { OpenAIModel } from '../src/models/openai-chat.ts';
 import { OpenAIResponsesModel } from '../src/models/openai-responses.ts';
+import type { ProjectConfig } from '../src/project/config.ts';
+import { projectRegistry } from '../src/project/load.ts';
 import { text } from '../src/types.ts';
 
 // ---------------------------------------------------------------------------
@@ -255,5 +257,58 @@ describe('gateway mode', () => {
 
         expect(models.requirement('vertex:gemini-3.5-flash').gateway).toBeUndefined();
         expect((models.client('vertex') as unknown as { vertexai?: boolean }).vertexai).toBe(true);
+    });
+});
+
+describe('a gateway key per registry', () => {
+    it('reaches models and embedders with its own key, never BIFROST_API_KEY', async () => {
+        const sent = wire(CHAT_REPLY);
+        const models = new ModelRegistry({ gatewayKey: 'run-token-1' });
+        await models.model('openai:gpt-4o').generate(ASK);
+        expect(sent[0]!.url).toBe(`${GATEWAY}/openai/chat/completions`);
+        expect(sent[0]!.headers.get('x-bf-vk')).toBe('run-token-1');
+        expect(sent[0]!.headers.get('authorization')).toBe('Bearer run-token-1');
+
+        const vectors = wire(OPENAI_VECTORS);
+        await models.embedder('openai:text-embedding-3-small').embed({ input: ['a'] });
+        expect(vectors[0]!.headers.get('x-bf-vk')).toBe('run-token-1');
+    });
+
+    it('keeps two registries in one process on their own keys', async () => {
+        const sent = wire(GEMINI_REPLY);
+        await new ModelRegistry({ gatewayKey: 'alice' })
+            .model('vertex:gemini-3.5-flash')
+            .generate(ASK);
+        await new ModelRegistry({ gatewayKey: 'bob' })
+            .model('vertex:gemini-3.5-flash')
+            .generate(ASK);
+        await new ModelRegistry().model('vertex:gemini-3.5-flash').generate(ASK);
+        expect(sent.map((s) => s.headers.get('x-bf-vk'))).toEqual(['alice', 'bob', VK]);
+    });
+
+    it('counts as the gateway credential, and an empty one as none', () => {
+        vi.stubEnv('BIFROST_API_KEY', '');
+        expect(
+            new ModelRegistry({ gatewayKey: 'run-token' }).requirement('openai:gpt-4o').satisfied,
+        ).toBe(true);
+        vi.stubEnv('BIFROST_API_KEY', VK);
+        expect(new ModelRegistry({ gatewayKey: '' }).requirement('openai:gpt-4o').satisfied).toBe(
+            false,
+        );
+    });
+
+    it('changes nothing without a gateway url', () => {
+        vi.stubEnv('BIFROST_BASE_URL', '');
+        const models = new ModelRegistry({ gatewayKey: 'run-token' });
+        expect(models.requirement('openai:gpt-4o').gateway).toBeUndefined();
+    });
+
+    it('is what a project loaded with gatewayKey reaches its models with', async () => {
+        const sent = wire(CHAT_REPLY);
+        const config = { agents: [] } as unknown as ProjectConfig;
+        await projectRegistry(config, { gatewayKey: 'run-token' })
+            .model('openai:gpt-4o')
+            .generate(ASK);
+        expect(sent[0]!.headers.get('x-bf-vk')).toBe('run-token');
     });
 });

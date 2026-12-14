@@ -2,7 +2,7 @@
 name: mcp
 description: Using the external services connected to this project (GitHub, Linear, Notion, Jira, Slack and others) through the mcp_* tools - finding the right tool, calling it, paging, and acting safely as the signed-in user. Load before the first call to an external service in a run.
 tags: [mcp, integrations]
-version: 1.0.0
+version: 1.1.0
 ---
 
 # External services (MCP)
@@ -13,13 +13,17 @@ there is changed for real.
 
 ## The loop
 
-1. **Pick the server.** `mcp_servers` lists what this project has enabled.
-   Choose the one whose name fits the request; do not list every server's
-   tools.
-2. **Pick the tool.** `mcp_tools` for that server. Choose by verb and object:
-   `search_*`, `list_*` and `get_*` read; `create_*`, `update_*` and
-   `delete_*` write. Prefer a search with a query over listing everything and
-   filtering yourself.
+1. **Find the tool.** `mcp_search` with one plain-words query per action, all
+   in one call. Narrow it with `server` when the user named the service, or
+   `category` when they named a kind of service ("my email": Communication,
+   "my calendar": Productivity, "our CRM": Sales).
+2. **Not found?** `mcp_categories` shows what kinds of services are enabled and
+   which servers are in each; `mcp_servers` gives each server's title,
+   category and summary. Search again inside the one that fits. `mcp_tools`
+   lists a whole server: only for small ones - some have hundreds of tools.
+   Choose by verb and object: `search_*`, `list_*` and `get_*` read;
+   `create_*`, `update_*` and `delete_*` write. Prefer a search with a query
+   over listing everything and filtering yourself.
 3. **Read its schema.** `mcp_describe` before the first call to a tool in a
    run. Take argument names, required fields, enums and paging from the
    schema, never from memory.
@@ -28,6 +32,13 @@ there is changed for real.
 5. **Read the result.** Prefer `structuredContent`. `isError: true`: fix the
    arguments once, then report the failure. `truncated: true`: ask for less;
    never present a cut-off result as complete.
+
+## Server names
+
+Servers are `<backend>:<server>` (`bifrost:GitHub_Remote`, `composio:gmail`);
+pass the full name. One app can be enabled from two backends
+(`bifrost:GitHub_Remote` and `composio:github`): separate connections with
+different tools. Use one of them for the whole task.
 
 ## Common requests
 

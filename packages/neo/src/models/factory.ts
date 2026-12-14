@@ -535,11 +535,26 @@ function expand(value: string | undefined, where: string): string | undefined {
  * at different credentials, or at a stub — neither of which should mean
  * touching a `switch`.
  */
+export interface ModelRegistryOptions {
+    /**
+     * The gateway key every model and embedder of this registry is reached with,
+     * in place of `BIFROST_API_KEY`: a host serving many users' runs in one
+     * process gives each run's registry its own. The gateway url still comes
+     * from `BIFROST_BASE_URL`; without it this changes nothing.
+     */
+    gatewayKey?: string;
+}
+
 export class ModelRegistry {
     readonly #providers = new Map<string, ProviderSpec>();
     readonly #clients = new Map<string, ProviderClient>();
     readonly #limiters = new Map<string, RateLimiter>();
+    readonly #gatewayKey: string | undefined;
     #default = 'openai';
+
+    constructor(opts: ModelRegistryOptions = {}) {
+        this.#gatewayKey = opts.gatewayKey;
+    }
 
     /** Declares (or replaces) a provider. Nothing is contacted until it is used. */
     provider(name: string, spec: ProviderSpec = {}): this {
@@ -603,7 +618,8 @@ export class ModelRegistry {
      */
     #route(spec: { model: string; client?: ProviderClient }, name: string): Route {
         const kind = this.kindOf(name);
-        const gateway = spec.client || this.#spec(name).client ? undefined : gatewayOf();
+        const gateway =
+            spec.client || this.#spec(name).client ? undefined : gatewayOf(this.#gatewayKey);
         if (gateway) {
             const protocol = gatewayProtocol(kind, spec.model);
             const apis = protocol === 'openai' ? GATEWAY_APIS : [];

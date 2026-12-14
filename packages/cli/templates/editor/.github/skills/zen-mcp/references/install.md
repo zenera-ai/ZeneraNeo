@@ -9,7 +9,8 @@ The project files do not say which MCP servers the project may use. That is set
 in the app (_Project settings → MCP servers_), and the editor cannot read it.
 Ask the user:
 
-- which servers are enabled (as named there: `github`, `linear`, `notion`, ...),
+- which servers are enabled, by their full name with the backend (`bifrost:GitHub_Remote`,
+  `composio:linear`, `composio:notion`, ...; an agent's `mcp_servers` lists them),
 - whether any server is limited to some of its tools,
 - which jobs the agents should do with them.
 
@@ -28,8 +29,8 @@ agents:
           allow: [linear_triage, house_style]
 ```
 
-- **Grant `mcp:*`, not single tools.** `mcp_servers`, `mcp_tools`,
-  `mcp_describe` and `mcp_call` are one procedure. `mcp:mcp_call` alone leaves
+- **Grant `mcp:*`, not single tools.** `mcp_search`, `mcp_servers`,
+  `mcp_categories`, `mcp_tools`, `mcp_describe` and `mcp_call` are one procedure. `mcp:mcp_call` alone leaves
   the agent guessing arguments.
 - **Take `mcp_call` away for read-only reviewers**: `tools: [mcp:*, -mcp_call]`
   lets an agent see what exists without acting on it. MCP cannot tell a read
@@ -102,14 +103,14 @@ description: Triage the user's open Linear issues - list, group by state and pri
 Needs the `mcp_*` tools. Without them, say MCP is not
 available here and stop.
 
-1. `mcp_call` server `linear`, tool `list_issues`, arguments
+1. `mcp_call` server `composio:linear`, tool `list_issues`, arguments
    `{ "assignee": "me", "state": "open", "limit": 50 }`.
    Before the first call in a run, `mcp_describe` it to confirm the arguments.
 2. Group by state, then priority. Do not fetch each issue again: the list has
    what triage needs.
 3. Propose next steps. Change nothing in Linear unless the user asks.
 
-If `linear` or `list_issues` is refused as not enabled, tell the user which one
+If `composio:linear` or `list_issues` is refused as not enabled, tell the user which one
 and that a project editor enables it in Project settings → MCP servers. Do not
 try a different server.
 ```

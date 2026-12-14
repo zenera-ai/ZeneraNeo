@@ -66,9 +66,12 @@ let script = 'echo hello';
 let lastAsked = '';
 // How many requests the provider fails with a 502 before it answers again.
 let modelDown = 0;
+// The gateway key the last request carried (`x-bf-vk`), when it came through the gateway.
+let lastGatewayKey: string | undefined;
 const model = createHttpServer(async (req, res) => {
     const chunks: Buffer[] = [];
     for await (const c of req) chunks.push(c as Buffer);
+    lastGatewayKey = req.headers['x-bf-vk'] as string | undefined;
     if (modelDown > 0) {
         modelDown--;
         res.writeHead(502, { 'content-type': 'application/json' });
@@ -419,6 +422,41 @@ describe('a turn', () => {
             ZEN_MCP_SCRIPT_TOKEN: 'a.b.c',
         });
         expect(seen[1]).not.toHaveProperty('ZEN_MCP_SCRIPT_TOKEN');
+    });
+
+    it('reaches models with the run’s own token in gatewayKey run mode, and needs one', async () => {
+        const saved = { url: process.env.BIFROST_BASE_URL, key: process.env.BIFROST_API_KEY };
+        process.env.BIFROST_BASE_URL = modelUrl.replace(/\/v1$/, '');
+        process.env.BIFROST_API_KEY = 'sk-bf-pod';
+        try {
+            const { url } = await start({ gatewayKey: 'run' });
+            const post = (headers: Record<string, string>) =>
+                call(`${url}/api/sessions/${randomUUID()}/runs`, {
+                    method: 'POST',
+                    headers: { 'content-type': 'application/json', ...headers },
+                    body: JSON.stringify({ messages: [{ id: 'm1', role: 'user', content: 'hi' }] }),
+                });
+
+            const refused = await post({});
+            expect(refused.status).toBe(401);
+            expect(await refused.text()).toMatch(/x-zenera-mcp-token/);
+
+            lastGatewayKey = undefined;
+            const evs = await events(await post({ 'x-zenera-mcp-token': 'run-token-1' }));
+            for (let i = 0; i < 50 && (await activity(url)); i++) {
+                await new Promise((r) => setTimeout(r, 20));
+            }
+            expect(evs.at(-1)?.type).toBe(EventType.RUN_FINISHED);
+            expect(lastGatewayKey).toBe('run-token-1');
+        } finally {
+            for (const [name, value] of [
+                ['BIFROST_BASE_URL', saved.url],
+                ['BIFROST_API_KEY', saved.key],
+            ] as const) {
+                if (value === undefined) delete process.env[name];
+                else process.env[name] = value;
+            }
+        }
     });
 
     describe('session listing', () => {

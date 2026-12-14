@@ -6,12 +6,14 @@ only a short-lived token, never a credential of the service::
 
     from zenera import mcp
 
-    mcp.servers()                                   # [{"server": "github", "tools": 40}, ...]
-    mcp.tools("github")                             # [{"name": ..., "description": ...}, ...]
-    mcp.describe("github", "list_issues")           # {"name", "description", "inputSchema"}
-    mcp.search(["list open issues"], server="github")
+    mcp.servers()             # [{"server": "bifrost:github", "title", "category", "tools": 40}, ...]
+    mcp.categories()          # [{"category": "Developer Tools", "servers": [...], "tools": 40}, ...]
+    mcp.tools("bifrost:github")                     # [{"name": ..., "description": ...}, ...]
+    mcp.describe("bifrost:github", "list_issues")   # {"name", "description", "inputSchema"}
+    mcp.search(["list open issues"], server="bifrost:github")
+    mcp.search(["send an email"], category="Communication")
 
-    r = mcp.call("github", "list_issues", {"owner": "acme", "repo": "api"})
+    r = mcp.call("bifrost:github", "list_issues", {"owner": "acme", "repo": "api"})
     r.json()                                        # structuredContent, else the text as JSON
     r.text()                                        # the text parts, joined
 
@@ -41,6 +43,7 @@ __all__ = [
     "McpToolError",
     "McpUnavailable",
     "call",
+    "categories",
     "describe",
     "search",
     "servers",
@@ -172,9 +175,23 @@ def _post(op: str, body: Dict[str, Any]) -> Any:
         raise McpUnavailable(f"the MCP broker could not be reached: {reason}") from None
 
 
-def servers() -> List[Dict[str, Any]]:
-    """The services this code can use: ``[{"server", "tools"}]``."""
-    return list((_post("servers", {}) or {}).get("servers") or [])
+def servers(
+    category: Optional[str] = None, backend: Optional[str] = None
+) -> List[Dict[str, Any]]:
+    """The services this code can use: ``[{"server", "title", "backend", "category",
+    "description"?, "tools"}]``, optionally only one category's or backend's."""
+    body: Dict[str, Any] = {}
+    if category is not None:
+        body["category"] = category
+    if backend is not None:
+        body["backend"] = backend
+    return list((_post("servers", body) or {}).get("servers") or [])
+
+
+def categories() -> List[Dict[str, Any]]:
+    """The categories of the services this code can use:
+    ``[{"category", "servers": [{"server", "title"}], "tools"}]``."""
+    return list((_post("categories", {}) or {}).get("categories") or [])
 
 
 def tools(server: str) -> List[Dict[str, Any]]:
@@ -192,11 +209,23 @@ def search(
     server: Optional[str] = None,
     method_type: Optional[str] = None,
     limit: Optional[int] = None,
+    servers: Optional[Sequence[str]] = None,
+    category: Optional[str] = None,
+    backend: Optional[str] = None,
 ) -> Dict[str, Any]:
-    """Tools ranked for each query: ``{"results": [{"query", "tools"}], "unavailable"?}``."""
+    """Tools ranked for each query: ``{"results": [{"query", "tools"}], "unavailable"?}``.
+
+    ``server``/``servers``, ``category`` and ``backend`` narrow which services' tools rank.
+    """
     body: Dict[str, Any] = {"queries": [queries] if isinstance(queries, str) else list(queries)}
     if server is not None:
         body["server"] = server
+    if servers is not None:
+        body["servers"] = list(servers)
+    if category is not None:
+        body["category"] = category
+    if backend is not None:
+        body["backend"] = backend
     if method_type is not None:
         body["method_type"] = method_type
     if limit is not None:

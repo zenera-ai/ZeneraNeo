@@ -200,6 +200,35 @@ describe('the sandbox a run gets', () => {
         });
         expect(Object.keys(box.spec.env)).not.toContain('ZEN_BROWSER_URL');
     });
+
+    it('keeps the gateway out of every command when runs carry their own key', () => {
+        vi.stubEnv('BIFROST_BASE_URL', 'http://proxy/llm');
+        vi.stubEnv('BIFROST_API_KEY', 'sk-bf-host');
+        vi.stubEnv('ACME_TOKEN', 'acme');
+        const root = scratch();
+        const open = (withholdGateway: boolean) =>
+            buildSandbox({
+                config: parseConfig(
+                    'agents:\n  - name: solo\nsandbox:\n  env: [BIFROST_BASE_URL]\n',
+                    'agents.yaml',
+                ),
+                session: createSessionAt(join(root, 'session'), join(root, 'ws')),
+                workspace: join(root, 'ws'),
+                root,
+                env: ['ACME_TOKEN', 'BIFROST_API_KEY'],
+                withholdGateway,
+            }).sandbox as PodmanSandbox;
+
+        const usual = open(false).spec;
+        expect(usual.secrets).toContain('BIFROST_API_KEY');
+        expect(usual.env.BIFROST_BASE_URL).toBe('http://proxy/llm');
+
+        const withheld = open(true).spec;
+        expect(withheld.secrets).not.toContain('BIFROST_API_KEY');
+        expect(withheld.secrets).toContain('ACME_TOKEN');
+        expect(withheld.env).not.toHaveProperty('BIFROST_BASE_URL');
+        expect(withheld.env).not.toHaveProperty('BIFROST_API_KEY');
+    });
 });
 
 describe('the zenera libraries', () => {

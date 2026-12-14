@@ -101,6 +101,37 @@ function findNode<T extends TrajectoryNode['type']>(
 // ---------------------------------------------------------------------------
 
 describe('smoke', () => {
+    it('takes media from a plugin tool that marks its result with the registered symbol', async () => {
+        const image = { type: 'image', url: 'data:image/png;base64,AAAA', mimeType: 'image/png' };
+        // What a plugin with no dependency on this package returns (zenera-plugins home_screenshot).
+        const shot = tool<Record<string, never>>({
+            name: 'shot',
+            description: 'Takes a picture',
+            parameters: { type: 'object', properties: {} },
+            execute: () => ({
+                [Symbol.for('zenera.neo.toolReturn')]: true,
+                output: { width: 1 },
+                effects: [],
+                media: [image],
+            }),
+        });
+        const model = new RuleModel((req) => {
+            if (hasToolResult(req, 'shot')) {
+                const attachment = req.messages.at(-1);
+                expect(attachment?.role === 'user' && attachment.content).toContainEqual(image);
+                return say('seen');
+            }
+            return {
+                text: '',
+                stopReason: 'tool_calls',
+                toolCalls: [{ id: 'c1', name: 'shot', args: '{}' }],
+            };
+        });
+        const runner = new AgentRunner({ model });
+        runner.agent({ name: 'main', tools: [shot] });
+        expect((await runner.run('main', 'look').final()).output).toBe('seen');
+    });
+
     it('delivers view_image as replayable visual input after a parallel tool batch', async () => {
         const root = mkdtempSync(join(tmpdir(), 'zen-view-image-'));
         const png = Buffer.from(

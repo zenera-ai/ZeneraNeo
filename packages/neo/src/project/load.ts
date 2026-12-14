@@ -97,6 +97,12 @@ export interface ProjectOptions<TCtx = unknown> {
      * project never reaches the network.
      */
     registry?: ModelRegistry;
+    /**
+     * The gateway key the fresh registry reaches every model with, in place of
+     * `BIFROST_API_KEY` (`ModelRegistryOptions.gatewayKey`). Ignored when
+     * `registry` is given: that one was built with its own.
+     */
+    gatewayKey?: string;
     memory?: MemoryIndex;
     /**
      * Another directory to keep the memory graph in, relative to the project
@@ -621,7 +627,9 @@ export function projectRegistry<TCtx>(
     config: ProjectConfig,
     opts: ProjectOptions<TCtx> = {},
 ): ModelRegistry {
-    const models = opts.registry ?? new ModelRegistry();
+    const models =
+        opts.registry ??
+        new ModelRegistry(opts.gatewayKey === undefined ? {} : { gatewayKey: opts.gatewayKey });
     for (const [name, spec] of Object.entries(config.providers ?? {})) {
         models.provider(name, spec);
     }

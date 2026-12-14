@@ -191,6 +191,7 @@ describe('appMcpServers', () => {
                 "    mcp.tools( 'Linear' )",
                 '    mcp.describe(server="Slack", tool="x")',
                 '    mcp.search(["q"], limit=3, server="Notion")',
+                '    mcp.search("q", servers=["composio:gmail", \'composio:slack\'])',
                 '    mcp.call(name, "x")',
             ].join('\n'),
         );
@@ -198,7 +199,15 @@ describe('appMcpServers', () => {
         writeFileSync(join(dir, '.data', 'x.py'), 'mcp.call("Hidden", "t")\n');
         writeFileSync(join(dir, 'notes.txt'), 'mcp.call("Text", "t")\n');
         expect(appMcpServers(dir)).toEqual({
-            servers: ['GitHub_Remote', 'Jira', 'Linear', 'Notion', 'Slack'],
+            servers: [
+                'GitHub_Remote',
+                'Jira',
+                'Linear',
+                'Notion',
+                'Slack',
+                'composio:gmail',
+                'composio:slack',
+            ],
             files: 2,
         });
         expect(appMcpServers(join(dir, 'missing'))).toEqual({ servers: [], files: 0 });
@@ -225,6 +234,7 @@ describe.runIf(python)('zenera.mcp', () => {
             ],
             describe: [200, { name: 'get_me', description: 'd', inputSchema: {} }],
             search: [200, { results: [] }],
+            categories: [200, { categories: [{ category: 'Developer Tools', tools: 3 }] }],
         });
         const env = { ZEN_MCP_BROKER_URL: b.url, ZEN_MCP_SCRIPT_TOKEN: TOKEN };
         expect((await outcome('mcp.servers()', env)).ok).toEqual([{ server: 'github', tools: 3 }]);
@@ -233,10 +243,32 @@ describe.runIf(python)('zenera.mcp', () => {
         expect(me.ok.big).toHaveLength(200_000);
         await outcome('mcp.describe("github", "get_me")', env);
         await outcome('mcp.search("who am i", server="github", limit=3)', env);
-        expect(b.seen.map((s) => s.op)).toEqual(['servers', 'call', 'describe', 'search']);
+        await outcome(
+            'mcp.search(["send an email"], category="Communication", backend="composio")',
+            env,
+        );
+        expect((await outcome('mcp.categories()', env)).ok).toEqual([
+            { category: 'Developer Tools', tools: 3 },
+        ]);
+        await outcome('mcp.servers(category="Developer Tools")', env);
+        expect(b.seen.map((s) => s.op)).toEqual([
+            'servers',
+            'call',
+            'describe',
+            'search',
+            'search',
+            'categories',
+            'servers',
+        ]);
         expect(b.seen.every((s) => s.auth === `Bearer ${TOKEN}`)).toBe(true);
         expect(b.seen[1].body).toEqual({ server: 'github', tool: 'get_me', arguments: {} });
         expect(b.seen[3].body).toEqual({ queries: ['who am i'], server: 'github', limit: 3 });
+        expect(b.seen[4].body).toEqual({
+            queries: ['send an email'],
+            category: 'Communication',
+            backend: 'composio',
+        });
+        expect(b.seen[6].body).toEqual({ category: 'Developer Tools' });
     });
 
     it('raises for a service not connected, a tool error, and what the broker refuses', async () => {

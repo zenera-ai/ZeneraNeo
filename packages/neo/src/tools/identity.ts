@@ -74,15 +74,17 @@ export const MCP_ENV_PREFIX = 'ZEN_MCP_';
 
 /**
  * Variables that are the host's alone: who a run acts for, which plugins load
- * into the engine, which sandbox service it uses, and the MCP broker and token
- * its code calls tools with. A project that could set one in a committed file —
- * or forward one into the sandbox it runs code in — could be anyone, run
+ * into the engine, which sandbox service it uses, the MCP broker and token
+ * its code calls tools with, and whether models are reached with each run's own
+ * gateway key (`ZEN_GATEWAY_KEY`). A project that could set one in a committed
+ * file — or forward one into the sandbox it runs code in — could be anyone, run
  * anything, or send its users' work anywhere.
  */
 export function isHostOnlyEnv(name: string): boolean {
     return (
         isIdentityEnv(name) ||
         name === 'ZEN_PLUGINS' ||
+        name === 'ZEN_GATEWAY_KEY' ||
         name.startsWith(SANDBOX_SERVICE_ENV_PREFIX) ||
         name.startsWith(MCP_ENV_PREFIX)
     );

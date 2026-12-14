@@ -45,13 +45,18 @@ export interface Gateway {
  * they reach `process.env` only when the CLI's `KeyStore.materialize()` runs.
  * Called before that, or from the library without the CLI, this returns
  * undefined unless `BIFROST_BASE_URL` is really set.
+ *
+ * `key` is a host's per-run key (`ModelRegistry`'s `gatewayKey`): the machine
+ * still says where the gateway is, but the caller says whose key is spent, and
+ * `BIFROST_API_KEY` is then never read. One process serving many users' runs
+ * cannot put each run's key in its one environment.
  */
-export function gatewayOf(): Gateway | undefined {
+export function gatewayOf(key?: string): Gateway | undefined {
     const url = process.env[GATEWAY_URL_ENV]?.trim();
     if (!url) {
         return undefined;
     }
-    const apiKey = process.env[GATEWAY_KEY_ENV]?.trim();
+    const apiKey = key === undefined ? process.env[GATEWAY_KEY_ENV]?.trim() : key.trim();
     return { baseURL: url.replace(/\/+$/, ''), ...(apiKey ? { apiKey } : {}) };
 }
 

@@ -1,7 +1,7 @@
 # Caching MCP tools in memory
 
-Discovery costs round trips and context: `mcp_servers`, then a tool listing that
-may be thousands of tokens, then `mcp_describe`. The tool list is kept for one
+Discovery costs round trips and context: `mcp_search` (or `mcp_servers` and a tool
+listing that may be thousands of tokens), then `mcp_describe`. The tool list is kept for one
 run only. Memory is what lets the next run skip discovery. The
 principle is the same as memory in front of a `zen rag` index (`zen-memory`
 skill): **keep the route, not the source.**
@@ -48,7 +48,7 @@ it depended on (`INFORMED`).
 
 ## Trust: a recalled route is a shortcut, not authority
 
-A recalled route skips `mcp_servers` and `mcp_tools`, never `mcp_describe`
+A recalled route skips `mcp_search`, `mcp_servers` and `mcp_tools`, never `mcp_describe`
 before the first call of that tool in a run. Then:
 
 1. If the server or tool is refused as not enabled, or the call fails on
