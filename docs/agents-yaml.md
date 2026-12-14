@@ -1255,6 +1255,13 @@ A's context with material it has no use for afterwards: a long file survey, a
 noisy build loop, an exploration that may go nowhere. The mechanism is identical
 to a fan-out; the number of branches is the only difference.
 
+**One fork call runs per turn.** Parallel work goes in the `branches` of a single
+call. If a model emits several `fork` calls in one response, the first valid one
+runs, and every other one is answered with an error saying it did not run, so
+the model can fold its branches into one call or fork again once the results
+are back. No call is dropped unanswered, which also keeps Gemini's thought
+signature (carried on the first call of a parallel turn) in the next request.
+
 ### `agents[].tools`
 
 An entry is a tool name, or a selector:
