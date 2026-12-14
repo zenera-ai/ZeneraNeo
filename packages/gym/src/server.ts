@@ -614,7 +614,18 @@ async function handle(
     }
 
     const note = cacheStatus;
-    const streamKey = `${operation.key}:${req.socket.remoteAddress || 'local'}`;
+    const streamKey = createHash('sha256')
+        .update(
+            JSON.stringify([
+                req.socket.remoteAddress,
+                req.headers.authorization,
+                req.headers.cookie,
+                req.headers['x-api-key'],
+                req.headers['x-gym-stream'],
+                pathParams,
+            ]),
+        )
+        .digest('hex');
     const cutResult = cut(
         operation,
         outcome.value,
@@ -622,6 +633,7 @@ async function handle(
         body,
         opts.paginationLimiter,
         streamKey,
+        responseValidator,
     );
     opts.history!.recordSuccess(operation.key, input, outcome.value);
     if (!operation.success.schema) {
@@ -667,6 +679,7 @@ function cut(
     body?: unknown,
     limiter?: PaginationLimiter,
     streamKey = 'default',
+    validate?: (value: unknown) => boolean,
 ): PaginationCutResult | undefined {
     const paging =
         operation.paging ?? pagingSeen(operation.params, operation.success.schema, query, body);
@@ -675,7 +688,7 @@ function cut(
     }
     const sent = getSentToken(query, body, paging);
     if (limiter) {
-        return limiter.process(operation.key, streamKey, sent, value, paging);
+        return limiter.process(operation.key, streamKey, sent, value, paging, validate);
     }
     if (sent !== undefined && cutLoop(value, paging, sent)) {
         return { cut: true, reason: 'cut a looping page token' };

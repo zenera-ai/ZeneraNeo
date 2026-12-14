@@ -1,6 +1,6 @@
 import type { Catalog } from './catalog.ts';
 import type { HandlerRequest } from './runtime.ts';
-import type { Paging } from './paging.ts';
+import { inverseFlag, type Paging } from './paging.ts';
 import { called, type Operation } from './spec.ts';
 
 // ---------------------------------------------------------------------------
@@ -207,7 +207,7 @@ function pagination(paging: Paging): string[] {
         );
     }
     if (paging.more) {
-        lines.push(`  \`${paging.more}\` is hasMore.`);
+        lines.push(`  \`${paging.more}\` is ${inverseFlag(paging.more) ? '!hasMore' : 'hasMore'}.`);
     }
     if (paging.items) {
         lines.push(`  \`${paging.items}\` holds the page's items.`);

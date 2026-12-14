@@ -1,4 +1,5 @@
-import { randomInt } from 'node:crypto';
+import { decodeCursor } from './cursor.ts';
+import { createHash, randomInt } from 'node:crypto';
 import { properties, type Declared, type Schema } from './schema.ts';
 import type { ParamSpec } from './spec.ts';
 
@@ -269,77 +270,48 @@ export function cutLoop(value: unknown, paging: Paging, sent: string): boolean {
     } else {
         return false;
     }
-    const more = paging.more ? holderOf(value, paging.more) : undefined;
-    if (more && paging.more) {
-        more[paging.more] = false;
-    }
+    finishFlag(value, paging);
     return true;
 }
 
-/**
- * Terminates pagination unconditionally on a response object: nullifies or deletes
- * the next token if allowed, or empties items if the token is required non-nullable.
- */
-export function cutPaging(value: unknown, paging: Paging): boolean {
-    let cut = false;
-    if (paging.next) {
-        const holder = holderOf(value, paging.next);
-        if (holder) {
-            if (paging.nextNullable) {
-                holder[paging.next] = null;
-                cut = true;
-            } else if (!paging.nextRequired) {
-                delete holder[paging.next];
-                cut = true;
-            } else if (paging.items) {
-                const itemsHolder = holderOf(value, paging.items);
-                if (itemsHolder && Array.isArray(itemsHolder[paging.items])) {
-                    itemsHolder[paging.items] = [];
-                    cut = true;
-                }
-            }
+export function inverseFlag(name: string): boolean {
+    return ['islast', 'islastpage'].includes(squash(name));
+}
+
+function finishFlag(value: unknown, paging: Paging): boolean {
+    if (!paging.more) return false;
+    const holder = holderOf(value, paging.more);
+    if (!holder) return false;
+    holder[paging.more] = inverseFlag(paging.more);
+    return true;
+}
+
+export function cutPaging(value: unknown, paging: Paging, replay = false): boolean {
+    let cut = finishFlag(value, paging);
+    const holder = paging.next && holderOf(value, paging.next);
+    if (holder && paging.next) {
+        if (paging.nextNullable) {
+            holder[paging.next] = null;
+            cut = true;
+        } else if (!paging.nextRequired) {
+            delete holder[paging.next];
+            cut = true;
+        } else {
+            replay = true;
         }
     }
-    if (paging.more) {
-        const moreHolder = holderOf(value, paging.more);
-        if (moreHolder) {
-            moreHolder[paging.more] = false;
+    if (replay && paging.items) {
+        const items = holderOf(value, paging.items);
+        if (items && Array.isArray(items[paging.items])) {
+            items[paging.items] = [];
             cut = true;
         }
     }
     return cut;
 }
 
-/** Sets the items array to empty and sets more to false. */
 export function emptyItems(value: unknown, paging: Paging): boolean {
-    let cut = false;
-    if (paging.items) {
-        const itemsHolder = holderOf(value, paging.items);
-        if (itemsHolder && Array.isArray(itemsHolder[paging.items])) {
-            itemsHolder[paging.items] = [];
-            cut = true;
-        }
-    }
-    if (paging.next) {
-        const holder = holderOf(value, paging.next);
-        if (holder) {
-            if (paging.nextNullable) {
-                holder[paging.next] = null;
-                cut = true;
-            } else if (!paging.nextRequired) {
-                delete holder[paging.next];
-                cut = true;
-            }
-        }
-    }
-    if (paging.more) {
-        const moreHolder = holderOf(value, paging.more);
-        if (moreHolder) {
-            moreHolder[paging.more] = false;
-            cut = true;
-        }
-    }
-    return cut;
+    return cutPaging(value, paging, true);
 }
 
 /** Retrieves the sent pagination token from query parameters or request body. */
@@ -381,15 +353,13 @@ export function parsePageFromToken(
     if (style !== 'cursor') {
         return undefined;
     }
-    try {
-        const decoded = Buffer.from(token, 'base64').toString('utf8');
-        const parsed = JSON.parse(decoded);
-        if (typeof parsed?.p === 'number') return parsed.p;
-        if (typeof parsed?.page === 'number') return parsed.page;
-    } catch {
-        // Not base64 JSON
-    }
-    return undefined;
+    const cursor = decodeCursor(token);
+    if (!cursor || ('p' in cursor && 'page' in cursor && cursor.p !== cursor.page))
+        return undefined;
+    const index = 'p' in cursor ? cursor.p : cursor.page;
+    return typeof index === 'number' && Number.isSafeInteger(index) && index > 0
+        ? index
+        : undefined;
 }
 
 export interface PaginationCutResult {
@@ -398,13 +368,18 @@ export interface PaginationCutResult {
 }
 
 interface ActiveToken {
-    operationKey: string;
+    chain: symbol;
     page: number;
     maxPages: number;
-    seenTokens: Set<string>;
-    streamKey: string;
     terminated?: boolean;
-    createdAt: number;
+    touched: number;
+}
+
+// Fixed-size keys bound retained memory even for large, adversarial tokens.
+function tokenKey(operation: string, stream: string, token: string): string {
+    return createHash('sha256')
+        .update(JSON.stringify([operation, stream, token]))
+        .digest('hex');
 }
 
 /**
@@ -425,6 +400,8 @@ export class PaginationLimiter {
         operationLimits: Readonly<Record<string, number>> = {},
     ) {
         this.#maxPagesFactory = typeof maxPages === 'function' ? maxPages : () => maxPages;
+        if (!Number.isSafeInteger(maxEntries) || maxEntries < 1)
+            throw new RangeError('Invalid pagination cache capacity');
         this.#maxEntries = maxEntries;
         for (const limit of Object.values(operationLimits)) {
             if (!Number.isSafeInteger(limit) || limit < 1) {
@@ -440,159 +417,77 @@ export class PaginationLimiter {
         sent: string | undefined,
         value: unknown,
         paging: Paging,
+        validate?: (value: unknown) => boolean,
     ): PaginationCutResult | undefined {
-        this.#prune();
-        const nextToken = tokenOf(value, paging);
-
-        // Case 1: First page (no cursor sent)
-        if (sent === undefined) {
-            const maxPages = Math.max(1, this.#resolveMaxPages(operationKey));
-            if (maxPages === 1) {
-                if (nextToken !== undefined) {
-                    cutPaging(value, paging);
-                    return { cut: true, reason: 'cut pagination at max pages (1)' };
-                }
-                return undefined;
+        // Test only terminal edits against the full response schema (e.g. minItems).
+        const finish = (replay = false) => {
+            if (validate) {
+                const candidate = structuredClone(value);
+                if (!cutPaging(candidate, paging, replay) || !validate(candidate)) return false;
             }
-            if (nextToken !== undefined) {
-                this.#tokens.set(nextToken, {
-                    operationKey,
-                    page: 2,
-                    maxPages,
-                    seenTokens: new Set([nextToken]),
-                    streamKey,
-                    createdAt: Date.now(),
-                });
-            }
-            return undefined;
+            return cutPaging(value, paging, replay);
+        };
+        const now = Date.now();
+        // Entries are ordered by last access, so only the expired prefix needs scanning.
+        for (const [key, entry] of this.#tokens) {
+            if (now - entry.touched < 600_000) break;
+            this.#tokens.delete(key);
+        }
+        const next = tokenOf(value, paging);
+        const key = (token: string) => tokenKey(operationKey, streamKey, token);
+        const current = sent === undefined ? undefined : key(sent);
+        const following = next === undefined ? undefined : key(next);
+        const state = current ? this.#tokens.get(current) : undefined;
+        if (state && current) this.#remember(current, state, now);
+        if (state && state.terminated) {
+            return finish(true) ? this.#limitResult(state.maxPages) : undefined;
+        }
+        const echo = current !== undefined && current === following;
+        const cycle = state && following && this.#tokens.get(following)?.chain === state.chain;
+        if (echo || cycle) {
+            if (state) state.terminated = true;
+            return finish()
+                ? {
+                      cut: true,
+                      reason: echo ? 'cut a looping page token' : 'cut a cycling page token',
+                  }
+                : undefined;
         }
 
-        // Case 2: Cursor was sent
-        const state = this.#tokens.get(sent);
-
-        // Subcase 2A: Re-requesting an already-terminated token
-        if (state?.terminated) {
-            emptyItems(value, paging);
-            return {
-                cut: true,
-                reason: `cut pagination at max pages (${state.maxPages})`,
-            };
-        }
-
-        // Subcase 2B: Echo loop (server returned the exact token that was sent)
-        if (nextToken !== undefined && nextToken === sent) {
-            const didCut = cutLoop(value, paging, sent);
-            if (state) {
-                state.terminated = true;
-            }
-            if (didCut) {
-                return { cut: true, reason: 'cut a looping page token' };
-            }
-            // Where the schema leaves no room to null or delete, leave alone
-            return undefined;
-        }
-
-        // Subcase 2C: Cycle loop (server returned a token seen earlier in this stream)
-        if (state && nextToken !== undefined && state.seenTokens.has(nextToken)) {
-            cutPaging(value, paging);
-            state.terminated = true;
-            return { cut: true, reason: 'cut a cycling page token' };
-        }
-
-        // Subcase 2D: Tracked stream reached maxPages
-        if (state) {
-            if (state.page >= state.maxPages) {
-                cutPaging(value, paging);
-                state.terminated = true;
-                if (nextToken !== undefined) {
-                    this.#tokens.set(nextToken, {
-                        operationKey,
-                        page: state.page + 1,
-                        maxPages: state.maxPages,
-                        seenTokens: state.seenTokens,
-                        streamKey,
-                        terminated: true,
-                        createdAt: Date.now(),
-                    });
-                }
-                return {
-                    cut: true,
-                    reason: `cut pagination at max pages (${state.maxPages})`,
-                };
-            }
-
-            // Not yet at maxPages: advance to next page
-            if (nextToken !== undefined) {
-                state.seenTokens.add(nextToken);
-                this.#tokens.set(nextToken, {
-                    operationKey,
-                    page: state.page + 1,
-                    maxPages: state.maxPages,
-                    seenTokens: state.seenTokens,
-                    streamKey,
-                    createdAt: Date.now(),
-                });
-            }
-            return undefined;
-        }
-
-        // Subcase 2E: Untracked token (first time seen)
-        const decodedPage = parsePageFromToken(sent, paging.style);
-        if (decodedPage !== undefined) {
-            const maxPages = Math.max(decodedPage, this.#resolveMaxPages(operationKey));
-            if (decodedPage >= maxPages) {
-                cutPaging(value, paging);
-                return {
-                    cut: true,
-                    reason: `cut pagination at max pages (${maxPages})`,
-                };
-            }
-            if (nextToken !== undefined) {
-                this.#tokens.set(nextToken, {
-                    operationKey,
-                    page: decodedPage + 1,
-                    maxPages,
-                    seenTokens: new Set([sent, nextToken]),
-                    streamKey,
-                    createdAt: Date.now(),
-                });
-            }
-            return undefined;
-        }
-
-        // Untracked arbitrary string token (e.g. 'page-1' in server.test.ts)
-        const maxPages = Math.max(2, this.#resolveMaxPages(operationKey));
-        if (nextToken !== undefined) {
-            this.#tokens.set(nextToken, {
-                operationKey,
-                page: 2,
-                maxPages,
-                seenTokens: new Set([sent, nextToken]),
-                streamKey,
-                createdAt: Date.now(),
-            });
+        const chain = state ? state.chain : Symbol();
+        const decoded = sent === undefined ? undefined : parsePageFromToken(sent, paging.style);
+        const page = Math.max(state ? state.page : 1, decoded ?? 1);
+        const maxPages = state
+            ? state.maxPages
+            : (this.#operationLimits.get(operationKey) ?? this.#maxPagesFactory());
+        if (!Number.isSafeInteger(maxPages) || maxPages < 1)
+            throw new RangeError('Invalid page limit');
+        const terminated = page >= maxPages;
+        if (current && !state)
+            this.#remember(current, { chain, page, maxPages, terminated, touched: now }, now);
+        if (following && (!terminated || !current || this.#maxEntries > 1))
+            this.#remember(
+                following,
+                { chain, page: terminated ? page : page + 1, maxPages, terminated, touched: now },
+                now,
+            );
+        if (terminated) {
+            if (state) state.terminated = true;
+            if (finish()) return this.#limitResult(maxPages);
         }
         return undefined;
     }
 
-    #resolveMaxPages(operationKey: string): number {
-        return this.#operationLimits.get(operationKey) ?? this.#maxPagesFactory();
+    #limitResult(limit: number): PaginationCutResult {
+        return { cut: true, reason: 'cut pagination at max pages (' + limit + ')' };
     }
 
-    #prune(): void {
-        const now = Date.now();
-        for (const [token, entry] of this.#tokens) {
-            if (now - entry.createdAt > 10 * 60 * 1000) {
-                this.#tokens.delete(token);
-            }
-        }
-        while (this.#tokens.size > this.#maxEntries) {
-            const first = this.#tokens.keys().next().value;
-            if (first !== undefined) {
-                this.#tokens.delete(first);
-            } else {
-                break;
-            }
+    #remember(key: string, entry: ActiveToken, now: number): void {
+        this.#tokens.delete(key);
+        entry.touched = now;
+        this.#tokens.set(key, entry);
+        if (this.#tokens.size > this.#maxEntries) {
+            this.#tokens.delete(this.#tokens.keys().next().value!);
         }
     }
 }
@@ -614,7 +509,7 @@ function holderOf(value: unknown, name: string): Record<string, unknown> | undef
                 continue;
             }
             const record = node as Record<string, unknown>;
-            if (name in record) {
+            if (Object.hasOwn(record, name)) {
                 return record;
             }
             next.push(...Object.values(record));

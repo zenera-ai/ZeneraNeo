@@ -264,6 +264,25 @@ Environment variables still win over the keyring, exactly as they do for `zen`.
 | [`@zenera/server`](https://github.com/zenera-ai/ZeneraNeo/blob/main/packages/server/README.md)   | `zen server` - multi-user chats over HTTP                      |
 | [`@zenera/browser`](https://github.com/zenera-ai/ZeneraNeo/blob/main/packages/browser/README.md) | `zen page` - an html page checked and driven in a real browser |
 
+## Local pagination checks
+
+When two agents share an address and credentials, give each independent walk a
+distinct `X-Gym-Stream` header and keep it stable across pages. Gym scopes token
+history by operation, path parameters, remote address, credentials, cookies and
+this optional header. The header is a simulation hint and grants no access.
+
+The server remembers up to 5,000 token entries across all walks. Entries expire
+after ten idle minutes, and the least recently used entries leave first. Cycle
+detection and replay protection cover retained entries. An evicted opaque cursor
+starts a new count. If a terminal edit would violate the response schema, Gym
+preserves the original response.
+
+From the repository root with dependencies installed, run `npm run typecheck`
+to build and check the workspace. Run `npm run verify:pagination` for offline
+tests including loopback HTTP requests and 10,000-page walks. Run
+`npm run mutate:pagination` to check whether the tests detect deliberately
+introduced faults in temporary copies. Neither test command needs an API key.
+
 ## License
 
 Early days and moving fast - issues, questions and pull requests are welcome.

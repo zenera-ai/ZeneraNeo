@@ -87,6 +87,7 @@ async function boot(
             cache: r.cache,
             seed: 7,
             onRequest: (line) => log.push(line),
+            maxPages: 10,
             ...opts.server,
         },
         '127.0.0.1',
@@ -405,6 +406,24 @@ describe('a looping page token', () => {
         },
         30_000,
     );
+
+    it('isolates concurrent clients sharing an address and cursor', async () => {
+        b = await boot(
+            'paged.yaml',
+            every(`export default () => ({results:[{id:'m'}],cursor:'shared',has_more:true});`),
+            { server: { maxPages: 2 } },
+        );
+        const base = b.base;
+        const request = async (stream: string, suffix = '') =>
+            (
+                await fetch(base + '/machines' + suffix, { headers: { 'x-gym-stream': stream } })
+            ).json();
+        const clients = ['a', 'b'];
+        await Promise.all(clients.map((id) => request(id)));
+        const responses = await Promise.all(clients.map((id) => request(id, '?cursor=shared')));
+        for (const response of responses)
+            expect(response).toEqual({ results: [{ id: 'm' }], cursor: null, has_more: false });
+    });
 
     it('terminates pagination at maxPages', async () => {
         b = await boot(

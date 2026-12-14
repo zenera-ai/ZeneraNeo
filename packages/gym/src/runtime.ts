@@ -1,3 +1,4 @@
+import { decodeCursor } from './cursor.ts';
 import RandExp from 'randexp';
 import type { Collection, WorldStore } from './store.ts';
 
@@ -355,11 +356,11 @@ export function page<T>(items: readonly T[], options: PageOptions): Page<T> {
     const size = clampSize(options.size, options.defaultSize ?? 10);
     let start = 0;
     if (options.token !== undefined && options.token !== null && options.token !== '') {
-        const decoded = decodeToken(String(options.token));
+        const decoded = decodeToken(String(options.token))?.offset;
         start = decoded === undefined ? items.length : decoded;
     } else if (options.offset !== undefined && options.offset !== null && options.offset !== '') {
         const n = Number(options.offset);
-        start = Number.isFinite(n) && n >= 0 ? Math.floor(n) : items.length;
+        start = Number.isSafeInteger(n) && n >= 0 ? n : items.length;
     }
     start = Math.min(start, items.length);
     const end = Math.min(start + size, items.length);
@@ -401,22 +402,20 @@ export function configuredPage<T>(
 
     if (options.token !== undefined && options.token !== null && options.token !== '') {
         const decoded = decodeToken(String(options.token));
-        try {
-            const cursor = JSON.parse(
-                Buffer.from(String(options.token), 'base64url').toString('utf8'),
-            );
-            if (
-                Number.isSafeInteger(cursor.total) &&
-                cursor.total >= pages &&
-                cursor.total / pages <= 500 &&
-                cursor.total % pages === 0
-            ) {
-                total = cursor.total;
-            }
-        } catch {
-            // Invalid cursors terminate safely.
+        const requestedTotal = decoded?.total;
+        if (
+            requestedTotal !== undefined &&
+            (typeof requestedTotal !== 'number' ||
+                !Number.isSafeInteger(requestedTotal) ||
+                requestedTotal < pages ||
+                requestedTotal / pages > 500 ||
+                requestedTotal % pages !== 0)
+        ) {
+            start = total;
+        } else {
+            total = requestedTotal ?? total;
+            start = decoded?.offset ?? total;
         }
-        start = decoded !== undefined && Number.isSafeInteger(decoded) ? decoded : total;
     } else if (options.offset !== undefined && options.offset !== null && options.offset !== '') {
         const offset = Number(options.offset);
         start = Number.isSafeInteger(offset) && offset >= 0 ? offset : total;
@@ -446,21 +445,22 @@ export function configuredPage<T>(
 }
 function clampSize(asked: unknown, fallback: number): number {
     const n = Number(asked);
-    return Number.isFinite(n) && n >= 1 ? Math.min(Math.floor(n), 500) : fallback;
+    return Number.isFinite(n) && n >= 1
+        ? Math.min(Math.floor(n), 500)
+        : Number.isSafeInteger(fallback) && fallback > 0
+          ? Math.min(fallback, 500)
+          : 10;
 }
 
 const encodeToken = (offset: number): string =>
     Buffer.from(JSON.stringify({ o: offset })).toString('base64url');
 
-function decodeToken(token: string): number | undefined {
-    try {
-        const parsed = JSON.parse(Buffer.from(token, 'base64url').toString('utf8')) as {
-            o?: unknown;
-        };
-        return typeof parsed.o === 'number' && parsed.o >= 0 ? parsed.o : undefined;
-    } catch {
-        return undefined;
-    }
+function decodeToken(token: string) {
+    const cursor = decodeCursor(token);
+    const offset = cursor?.o;
+    return typeof offset === 'number' && Number.isSafeInteger(offset) && offset >= 0
+        ? { offset, total: cursor?.total }
+        : undefined;
 }
 
 /** Some documents write a pattern as a JavaScript literal, slashes and all. */
