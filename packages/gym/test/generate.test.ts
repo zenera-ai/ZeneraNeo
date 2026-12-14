@@ -257,7 +257,7 @@ export default async (req: any, ctx: any) => ({ results: await ctx.ensure('Thing
             await build(op(again, 'listThings'), options(again, model));
             expect(model.builder[0]!.brief).toContain('Thing → stuff (keyed by id)');
         } finally {
-            await again.box.dispose();
+            await again.close();
         }
     });
 
@@ -325,7 +325,7 @@ export default async (req: any, ctx: any) => ({ results: await ctx.ensure('Thing
             const got = await again.cache.ensure(op(again, 'getThing'));
             expect(got.cached).toBe(false);
         } finally {
-            await again.box.dispose();
+            await again.close();
         }
     });
 });
@@ -372,7 +372,7 @@ describe('the cache', () => {
             expect(mine.source).toBe(theirs.source);
             expect([mine.cached, theirs.cached].sort()).toEqual([false, true]);
         } finally {
-            await other.box.dispose();
+            await other.close();
         }
     });
 
@@ -395,7 +395,7 @@ describe('the cache', () => {
                 "ctx.lookup('User'",
             );
         } finally {
-            await again.box.dispose();
+            await again.close();
         }
     });
 

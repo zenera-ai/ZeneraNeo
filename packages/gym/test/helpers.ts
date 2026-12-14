@@ -190,6 +190,7 @@ export async function rig(
         cache,
         close: async () => {
             await box.dispose();
+            cache.close();
             world.close();
             store.close();
             if (!opts.root) {

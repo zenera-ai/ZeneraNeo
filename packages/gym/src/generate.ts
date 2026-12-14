@@ -390,7 +390,7 @@ async function test(
         const { problems: misplaced, placed } = placement(used, opts);
         return { problems: [...problems, ...misplaced], placed };
     } finally {
-        opts.box.release(scratch);
+        await opts.box.release(scratch);
         opts.world.release(scratch);
         for (const suffix of ['', '-wal', '-shm']) {
             rmSync(`${scratch}${suffix}`, { force: true });

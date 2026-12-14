@@ -35,9 +35,10 @@ export type ToWorker =
           bindings: Bindings;
       }
     | { type: 'synthesized'; id: number; call: number; records?: unknown[]; error?: string }
-    | { type: 'close'; db: string };
+    | { type: 'close'; id: number; db: string };
 
 export type FromWorker =
+    | { type: 'closed'; id: number }
     | { type: 'synthesize'; id: number; call: number; db: string; request: SynthesisRequest }
     | { type: 'done'; id: number; ok: true; value: unknown; status?: number; used: Use[] }
     | { type: 'done'; id: number; ok: false; fault: string; stderr?: string; used: Use[] };
@@ -64,6 +65,7 @@ port.on('message', (message: ToWorker) => {
     if (message.type === 'close') {
         stores.get(message.db)?.close();
         stores.delete(message.db);
+        port.postMessage({ type: 'closed', id: message.id } satisfies FromWorker);
         return;
     }
     if (message.type === 'synthesized') {

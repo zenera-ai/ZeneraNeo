@@ -105,6 +105,7 @@ export class Box {
     readonly #bindings: () => Bindings;
     readonly #timeout: number;
     readonly #calls = new Map<number, Call>();
+    readonly #releases = new Map<number, { worker: Worker; settle: () => void }>();
     readonly #versions = new Map<string, string>();
     #worker?: Worker;
     #next = 0;
@@ -162,8 +163,14 @@ export class Box {
     }
 
     /** Closes the worker's handle on a borrowed world, so its file can be deleted. */
-    release(db: string): void {
-        this.#worker?.postMessage({ type: 'close', db } satisfies ToWorker);
+    async release(db: string): Promise<void> {
+        const worker = this.#worker;
+        if (!worker) return;
+        const id = ++this.#next;
+        await new Promise<void>((settle) => {
+            this.#releases.set(id, { worker, settle });
+            worker.postMessage({ type: 'close', id, db } satisfies ToWorker);
+        });
     }
 
     async dispose(): Promise<void> {
@@ -199,12 +206,26 @@ export class Box {
         worker.on('error', (err) =>
             this.#lost(worker, `the worker crashed: ${err.message}`, err.stack),
         );
-        worker.on('exit', () => this.#lost(worker, 'the worker exited'));
+        worker.on('exit', () => {
+            for (const [id, release] of this.#releases) {
+                if (release.worker === worker) {
+                    this.#releases.delete(id);
+                    release.settle();
+                }
+            }
+            this.#lost(worker, 'the worker exited');
+        });
         this.#worker = worker;
         return worker;
     }
 
     async #message(worker: Worker, m: FromWorker): Promise<void> {
+        if (m.type === 'closed') {
+            const release = this.#releases.get(m.id);
+            this.#releases.delete(m.id);
+            release?.settle();
+            return;
+        }
         const call = this.#calls.get(m.id);
         if (!call) {
             return;

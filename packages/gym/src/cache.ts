@@ -143,6 +143,11 @@ export class Cache {
     readonly #waiting: (() => void)[] = [];
     #running = 0;
 
+    close(): void {
+        this.#leaseStore?.close();
+        this.#leaseStore = undefined;
+    }
+
     constructor(opts: CacheOptions) {
         this.#opts = opts;
         this.#store = new Store(GYM_KIND, { dir: opts.cacheDir, mode: 0o600 });

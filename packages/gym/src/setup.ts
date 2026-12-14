@@ -389,6 +389,7 @@ export async function open(opts: SetupOptions): Promise<Setup> {
         root,
         close: async () => {
             await box.dispose();
+            cache.close();
             world.close();
             store.close();
             knowledge.close();

@@ -1,7 +1,7 @@
 import type { Embedder } from '@zenera/neo';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { checkTexts, expandSchemas } from '../src/inputs.ts';
 import { indexDir, NO_STORY, openKnowledge, TEXT_ONLY, type Knowledge } from '../src/knowledge.ts';
@@ -106,7 +106,7 @@ describe('naming API documents', () => {
     // The real specs this package is tested against are found the same way.
     it('finds the test specs in their directory', async () => {
         const found = await expandSchemas([join(spec('petstore.yaml'), '..')], dir);
-        expect(found.map((f) => f.split('/').at(-1))).toEqual(
+        expect(found.map((file) => basename(file))).toEqual(
             expect.arrayContaining(['petstore.yaml', 'paged.yaml']),
         );
     });

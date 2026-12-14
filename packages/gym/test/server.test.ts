@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { GYM_KIND } from '../src/cache.ts';
 import { Router } from '../src/router.ts';
 import { listen, type Listening, type ServerOptions } from '../src/server.ts';
+import { loadSpec } from '../src/spec.ts';
 import {
     call,
     CREATE_USER,
@@ -14,6 +15,7 @@ import {
     rig,
     say,
     scripted,
+    spec,
     STOP_PING,
     writes,
     type Rig,
@@ -66,7 +68,10 @@ async function boot(
     } = {},
 ): Promise<Booted> {
     const model = scripted({ world: opts.world ?? people, builder: opts.builder });
-    const r = await rig(file, model, { attempts: opts.attempts ?? 1 });
+    const r = await rig(file, model, {
+        attempts: opts.attempts ?? 1,
+        operationPageLimits: opts.server?.operationPageLimits,
+    });
     const store = new Store(GYM_KIND, { dir: join(r.root, 'store') });
     for (const o of r.operations) {
         if (handlers[o.operationId]) {
@@ -351,6 +356,55 @@ describe('a looping page token', () => {
         });
         expect(await res.json()).toEqual({ results: ['audit1'], cursor: null, has_more: false });
     });
+
+    it.each([
+        { cache: 'warm', preloaded: true },
+        { cache: 'empty', preloaded: false },
+    ])(
+        'serves 200 HTTP pages from a $cache cache',
+        async ({ preloaded }) => {
+            const operations = await loadSpec(spec('paged.yaml'));
+            const operation = operations.find((item) => item.operationId === 'listMachines')!;
+            const pages = 200;
+            const handler = `export default (req: any, ctx: any) => {
+                    const page = ctx.page([{ id: 'm1' }, { id: 'm2' }], {
+                        token: req.query.cursor,
+                        size: Number(req.query.page_size),
+                    });
+                    return { results: page.items, cursor: page.nextToken, has_more: page.hasMore };
+                };`;
+            b = await boot('paged.yaml', preloaded ? { listMachines: handler } : {}, {
+                builder: preloaded ? undefined : writes(handler),
+                server: { operationPageLimits: { [operation.key]: pages } },
+            });
+
+            const cursors = new Set<string>();
+            const url = new URL('/machines?page_size=2', b.base);
+            for (let index = 1; index <= pages; index++) {
+                const response = await fetch(url);
+                const body = await response.json();
+                expect(response.status, JSON.stringify(body)).toBe(200);
+                expect(response.headers.get('x-gym-cache')).toBe(
+                    index === 1 && !preloaded ? 'miss' : 'hit',
+                );
+                expect(body.results).toHaveLength(2);
+                expect(body.has_more).toBe(index < pages);
+                if (index === pages) {
+                    expect(body.cursor).toBeNull();
+                } else {
+                    expect(body.cursor).toEqual(expect.any(String));
+                    expect(body.cursor).not.toBe('');
+                    expect(cursors.has(body.cursor)).toBe(false);
+                    cursors.add(body.cursor);
+                    url.searchParams.set('cursor', body.cursor);
+                }
+            }
+            expect(cursors.size).toBe(199);
+            expect(b.model.builder).toHaveLength(preloaded ? 0 : 1);
+            expect(b.model.world).toHaveLength(0);
+        },
+        30_000,
+    );
 
     it('terminates pagination at maxPages', async () => {
         b = await boot(

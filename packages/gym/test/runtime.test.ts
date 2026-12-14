@@ -1,6 +1,6 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { Box, type SynthesizeHook } from '../src/box.ts';
 import type { HandlerRequest } from '../src/runtime.ts';
@@ -104,8 +104,8 @@ describe('the world store', () => {
         expect(at(undefined, 'abc')).toBe(join('/r', 'worlds', 'story-abc.sqlite'));
         expect(at()).toBe(join('/r', 'worlds', 'default.sqlite'));
         expect(at('northwind', 'abc')).toBe(join('/r', 'worlds', 'northwind.sqlite'));
-        expect(at('./w.sqlite')).toBe(join('/c', 'w.sqlite'));
-        expect(at('/x/w.db')).toBe('/x/w.db');
+        expect(at('./w.sqlite')).toBe(resolve('/c', 'w.sqlite'));
+        expect(at('/x/w.db')).toBe(resolve('/x/w.db'));
         expect(() => at('no spaces')).toThrow(/not a world name/);
     });
 });
@@ -273,9 +273,14 @@ describe('the box', () => {
         store = new WorldStore(join(root, 'world.sqlite'));
         hook = (req, c) => {
             const made = (req.ids ?? ['x']).map((id) => ({ id: String(id), probe: c.probe }));
-            new WorldStore(c.db)
-                .collection(req.collection)
-                .putMany(made.map((m) => ({ id: m.id, value: m })));
+            const target = new WorldStore(c.db);
+            try {
+                target
+                    .collection(req.collection)
+                    .putMany(made.map((m) => ({ id: m.id, value: m })));
+            } finally {
+                target.close();
+            }
             return Promise.resolve(made);
         };
         box = new Box({ root, db: store.path, timeout: 1, synthesize: (r, c) => hook(r, c) });
