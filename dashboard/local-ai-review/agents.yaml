@@ -1,0 +1,22 @@
+version: 1
+
+providers:
+    local:
+        kind: openai-compatible
+        baseURL: http://127.0.0.1:11434/v1
+        apiKey: ollama
+        timeoutMs: 300000
+
+provider: local
+model: local:qwen3:4b
+default: analyst
+
+agents:
+    - name: analyst
+      description: Analyze API responses
+      system: analyst.md
+      handoffs: [reviewer]
+
+    - name: reviewer
+      description: Review findings and recommend fixes
+      system: reviewer.md

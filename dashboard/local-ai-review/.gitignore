@@ -1,0 +1,6 @@
+sessions/
+.data/
+memory/
+*.log
+.env
+.env.*
