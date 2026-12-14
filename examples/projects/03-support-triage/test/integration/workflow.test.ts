@@ -447,6 +447,7 @@ describe('approval and booking', () => {
         const r = await desk.post('/v1/execute', { operationId: id });
         expect(r.body.outcome).toBe('failed');
         expect(desk.ledger.get(id)!.state).toBe('failed');
+        expect(desk.ledger.slotKeyOf(id)).toBeNull();
         expect(fake.inserts).toHaveLength(1);
     });
 

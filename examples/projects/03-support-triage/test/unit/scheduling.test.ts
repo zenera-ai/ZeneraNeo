@@ -4,6 +4,7 @@ import { loadPolicy } from '../../src/policy.ts';
 import { PROJECT } from '../../src/runtime.ts';
 import {
     attendeeAllowed,
+    isCalendarDate,
     parseMeetingRequest,
     planSlots,
     validateMeetingRequest,
@@ -82,9 +83,40 @@ describe('validateMeetingRequest', () => {
         ['date in the past', { dateFrom: '2026-07-01' }, 'dateFrom'],
         ['date beyond the horizon', { dateFrom: '2026-12-01' }, 'dateFrom'],
         ['range that ends before it starts', { dateTo: '2026-07-13' }, 'dateTo'],
+        // review: Date.parse rolls impossible dates over instead of failing
+        ['an impossible start date', { dateFrom: '2026-02-31' }, 'dateFrom'],
+        ['month 13', { dateFrom: '2026-13-01' }, 'dateFrom'],
+        ['an impossible end date', { dateTo: '2026-07-32' }, 'dateTo'],
+        ['an end date that is not a date', { dateTo: 'next week' }, 'dateTo'],
+        ['29 February in a common year', { dateTo: '2027-02-29' }, 'dateTo'],
+        ['a range that runs past the horizon', { dateTo: '2099-12-31' }, 'dateTo'],
         ['bad time', { preferredTime: '2pm' }, 'preferredTime'],
     ])('asks for clarification: %s', (_, patch, field) => {
         expect(fields(patch as Partial<MeetingRequest>)).toContain(field);
+    });
+
+    it('names an impossible date as such, not as a past or distant one', () => {
+        const v = validate({ dateFrom: '2026-07-14', dateTo: '2026-06-31' });
+        expect(v.status).toBe('needs_clarification');
+        if (v.status === 'needs_clarification')
+            expect(v.issues).toContainEqual(
+                expect.objectContaining({
+                    field: 'dateTo',
+                    problem: '"2026-06-31" is not a real date',
+                }),
+            );
+        const w = validate({ dateFrom: '2026-09-31' });
+        if (w.status === 'needs_clarification')
+            expect(w.issues[0]!.problem).toBe('"2026-09-31" is not a real date');
+        else expect.fail('2026-09-31 was accepted');
+    });
+
+    it('accepts a real leap day and a range inside the horizon', () => {
+        expect(validate({ dateFrom: '2026-07-14', dateTo: '2026-07-20' }).status).toBe('complete');
+        expect(isCalendarDate('2028-02-29')).toBe(true);
+        expect(isCalendarDate('2026-02-29')).toBe(false);
+        expect(isCalendarDate('2026-02-31')).toBe(false);
+        expect(isCalendarDate(undefined)).toBe(false);
     });
 
     it('reports every problem at once, each with a question', () => {

@@ -116,6 +116,14 @@ describe('validateClassification', () => {
         ['a category outside the list', { category: 'refunds' }, 'category'],
         ['a priority outside the list', { priority: 'p0' }, 'priority'],
         ['confidence above 1', { confidence: 7 }, 'confidence'],
+        ['confidence as a string (review: no coercion)', { confidence: '0.99' }, 'confidence'],
+        ['confidence null (review: no coercion)', { confidence: null }, 'confidence'],
+        ['confidence missing', { confidence: undefined }, 'confidence'],
+        [
+            'four evidence quotes (review: the contract says 1 to 3)',
+            { evidence: ['charged twice', 'charged twice', 'charged twice', 'charged twice'] },
+            '1 to 3',
+        ],
         ['a non-boolean followUpMeeting', { followUpMeeting: 'yes' }, 'followUpMeeting'],
         ['no evidence', { evidence: [] }, 'evidence'],
         [

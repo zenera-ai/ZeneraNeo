@@ -137,16 +137,17 @@ export class Executor {
             return { outcome: 'slot_taken', conflicts };
         }
 
-        // Claim: one process, one operation, one meeting.
+        // Claim: one operation, one meeting. The slot claim and the state change
+        // are one transaction: if either fails, neither is left behind.
         let claimed: OperationRow;
         try {
-            ledger.claimSlot(operationId, {
-                start: proposal.start,
-                end: proposal.end,
-                attendees: proposal.attendees,
-            });
             claimed = ledger.transition(operationId, 'booking_attempted', {
                 expectVersion: op.version,
+                claimSlot: {
+                    start: proposal.start,
+                    end: proposal.end,
+                    attendees: proposal.attendees,
+                },
                 patch: {
                     attemptAt: new Date(this.#now()).toISOString(),
                     proposalHash: proposalHash(proposal),
@@ -191,12 +192,27 @@ export class Executor {
                 ledger.transition(operationId, 'failed', {
                     reason: `create refused: ${String(err)}`,
                     expectVersion: claimed.version,
+                    releaseSlot: true,
                 });
-                ledger.releaseSlot(operationId);
                 return { outcome: 'failed', reason: String(err) };
             }
             // The create may have happened. Do not retry: look for it.
-            const found = await this.#findByMarker(proposal);
+            let found: CalendarEvent[];
+            try {
+                found = await this.#findByMarker(proposal);
+            } catch (readErr) {
+                // The check itself failed: the outcome stays unknown, recorded as such,
+                // and `reconcile` can ask again later.
+                const reason = `create outcome unknown, and the reconciliation read failed: ${String(readErr)}`;
+                ledger.audit(cid, operationId, 'service', 'booking.reconcile_failed', {
+                    error: String(readErr),
+                });
+                ledger.transition(operationId, 'unverified', {
+                    reason,
+                    patch: { verification: { status: 'unverified', reason } },
+                });
+                return { outcome: 'unverified', reason, evidence: [] };
+            }
             if (found.length === 1) {
                 eventId = found[0]!.id;
                 ledger.audit(cid, operationId, 'service', 'booking.reconciled', {
@@ -324,7 +340,25 @@ export class Executor {
         const proposal = proposalOf(op)!;
         const known = op.data.eventId as string | undefined;
         if (known) return this.verify(operationId, known);
-        const found = await this.#findByMarker(proposal);
+        let found: CalendarEvent[];
+        try {
+            found = await this.#findByMarker(proposal);
+        } catch (err) {
+            const reason = `the calendar could not be read: ${String(err)}`;
+            this.#d.ledger.audit(
+                op.correlationId,
+                operationId,
+                'service',
+                'booking.reconcile_failed',
+                {
+                    error: String(err),
+                },
+            );
+            if (op.state === 'booking_attempted') {
+                this.#d.ledger.transition(operationId, 'unverified', { reason });
+            }
+            return { outcome: 'unverified', reason, evidence: [] };
+        }
         if (found.length === 1) {
             this.#d.ledger.annotate(operationId, { eventId: found[0]!.id, reconciled: true });
             return this.verify(operationId, found[0]!.id);
@@ -375,11 +409,13 @@ export class Executor {
             });
             return { outcome: 'refused', reason: 'sending a confirmation was not approved' };
         }
-        const previous = op.data.confirmation as { status: string; messageId?: string } | undefined;
+        // Claim the send in one ledger transaction before any await, so two
+        // confirm calls (or two processes on one ledger) cannot both send.
+        const previous = ledger.claimConfirmation(operationId);
         if (previous?.status === 'sent') {
             return { outcome: 'already_sent', messageId: previous.messageId };
         }
-        if (previous && previous.status !== 'failed') {
+        if (previous) {
             // 'attempted' or 'unknown': the email may have gone out. Sending
             // again could send it twice, so a person has to check the outbox.
             return {
@@ -387,7 +423,6 @@ export class Executor {
                 reason: `an earlier send is ${previous.status}; not retried`,
             };
         }
-        ledger.annotate(operationId, { confirmation: { status: 'attempted' } });
         const external = proposal.attendees;
         try {
             const sent = await this.#d.mail.send({

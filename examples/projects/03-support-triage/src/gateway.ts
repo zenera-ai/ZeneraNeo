@@ -300,8 +300,14 @@ export function createGateway(deps: GatewayDeps): Server {
                 });
                 if (v.status === 'needs_clarification') {
                     if (op.state !== 'requires_clarification') {
+                        // From awaiting_approval or approved this also drops the
+                        // proposal and its approval: a new request replaces them.
                         ledger.transition(id, 'requires_clarification', {
-                            patch: { questions: v.issues, request },
+                            patch: {
+                                questions: v.issues,
+                                request,
+                                ...invalidated(op),
+                            },
                             reason: v.issues.map((i) => i.problem).join('; '),
                         });
                     } else {
@@ -353,9 +359,12 @@ export function createGateway(deps: GatewayDeps): Server {
                         alternatives,
                         conflicts: plan.kind === 'conflict' ? plan.conflicts : [],
                     };
-                    if (op.state === 'classified')
-                        ledger.transition(id, 'requires_clarification', { patch, reason });
-                    else ledger.annotate(id, patch);
+                    if (op.state === 'requires_clarification') ledger.annotate(id, patch);
+                    else
+                        ledger.transition(id, 'requires_clarification', {
+                            patch: { ...patch, ...invalidated(op) },
+                            reason,
+                        });
                     return {
                         operationId: id,
                         status: 'choose_alternative',
@@ -464,6 +473,16 @@ export function createGateway(deps: GatewayDeps): Server {
             log(`${new Date().toISOString()} ${cid} ${key} ${status} ${Date.now() - started}ms`);
         })();
     });
+}
+
+/**
+ * When a new scheduling request does not lead straight to a new proposal,
+ * any earlier proposal and approval stop counting: `execute` must not book
+ * a meeting the latest request no longer describes.
+ */
+function invalidated(op: OperationRow): Record<string, unknown> {
+    if (op.state !== 'awaiting_approval' && op.state !== 'approved') return {};
+    return { proposal: null, approval: null, supersededProposal: op.data.proposal ?? null };
 }
 
 function send(res: ServerResponse, status: number, payload: unknown): void {

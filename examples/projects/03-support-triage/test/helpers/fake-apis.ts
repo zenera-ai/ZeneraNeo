@@ -34,6 +34,10 @@ export interface Faults {
     sendDelayMs?: number;
     /** listMessages ends early: no nextPageToken after this many pages (Gym's paging cut) */
     truncateAfterPages?: number;
+    /** listEvents answers 503 */
+    eventsDown?: boolean;
+    /** listEvents answers its items with this value as nextPageToken (any JSON value) */
+    eventsNextPageToken?: unknown;
 }
 
 export interface Fake {
@@ -145,6 +149,7 @@ export async function startFake(
                 return json(200, { timeMin: body.timeMin, timeMax: body.timeMax, calendars });
             }
             if (req.method === 'GET' && /^\/calendars\/[^/]+\/events$/.test(p)) {
+                if (f.eventsDown) return json(503, { error: 'down' });
                 const min = Date.parse(url.searchParams.get('timeMin') ?? '1970-01-01T00:00:00Z');
                 const max = Date.parse(url.searchParams.get('timeMax') ?? '2999-01-01T00:00:00Z');
                 const q = (url.searchParams.get('q') ?? '').toLowerCase();
@@ -154,7 +159,11 @@ export async function startFake(
                         Date.parse(e.start.dateTime) < max &&
                         (!q || `${e.summary} ${e.description ?? ''}`.toLowerCase().includes(q)),
                 );
-                return json(200, { items, timeZone: world.owner.timeZone });
+                return json(200, {
+                    items,
+                    timeZone: world.owner.timeZone,
+                    ...('eventsNextPageToken' in f ? { nextPageToken: f.eventsNextPageToken } : {}),
+                });
             }
             if (req.method === 'POST' && /^\/calendars\/[^/]+\/events$/.test(p)) {
                 fake.inserts.push(body);

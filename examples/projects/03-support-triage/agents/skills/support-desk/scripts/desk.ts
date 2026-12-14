@@ -13,7 +13,8 @@
 //   confirm <operationId>                 send the approved confirmation for a verified booking
 //   report                                everything this run decided, did and verified
 
-import { readFileSync } from 'node:fs';
+import { readFileSync, realpathSync } from 'node:fs';
+import { isAbsolute, resolve, sep } from 'node:path';
 
 const BASE = (process.env.DESK_GATEWAY_URL ?? 'http://host.containers.internal:8790').replace(
     /\/+$/,
@@ -33,10 +34,21 @@ function opArg(v: string | undefined): string {
 
 function readJsonFile(file: string | undefined): unknown {
     if (!file) usage('expected a JSON file path');
-    if (!/^[\w./-]+\.json$/.test(file) || file.includes('..'))
-        usage('the file must be a .json path in the workspace');
+    // Relative to the working directory, and inside it: no absolute paths, no "..".
+    const root = resolve('.');
+    const full = resolve(root, file);
+    if (
+        !/^[\w./-]+\.json$/.test(file) ||
+        isAbsolute(file) ||
+        file.split('/').includes('..') ||
+        !full.startsWith(root + sep)
+    )
+        usage('the file must be a relative .json path inside the workspace');
     try {
-        return JSON.parse(readFileSync(file, 'utf8'));
+        // A symlink inside the workspace must not lead out of it either.
+        if (!realpathSync(full).startsWith(realpathSync(root) + sep))
+            usage('the file must be a relative .json path inside the workspace');
+        return JSON.parse(readFileSync(full, 'utf8'));
     } catch (err) {
         usage(`cannot read ${file}: ${(err as Error).message}`);
     }

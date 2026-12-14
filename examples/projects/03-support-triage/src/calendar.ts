@@ -74,12 +74,16 @@ export class CalendarApi {
         return out;
     }
 
-    /** Events overlapping [timeMin, timeMax), every page up to a bound. */
+    /**
+     * Events overlapping [timeMin, timeMax), every page up to a bound. Returns
+     * only a complete listing; one that cannot be completed is an error.
+     */
     async listEvents(opts: { timeMin?: string; timeMax?: string; q?: string; maxPages?: number }) {
         const items: CalendarEvent[] = [];
         const tokens = new Set<string>();
         let token: string | undefined;
-        for (let page = 0; page < (opts.maxPages ?? 10); page++) {
+        const maxPages = opts.maxPages ?? 10;
+        for (let page = 0; page < maxPages; page++) {
             const raw = await this.#http.get<unknown>(
                 'calendar.listEvents',
                 path('/calendars/{calendarId}/events', { calendarId: 'primary' }),
@@ -95,14 +99,33 @@ export class CalendarApi {
                 throw new ApiError('malformed', 'calendar.listEvents', 'items is not an array');
             }
             items.push(...raw.items.map(parseEvent));
+            // Only an absent token ends the listing. Anything else that cannot be
+            // followed would make a partial listing look complete, and verification
+            // would then report a booked event as missing.
             const next = raw.nextPageToken;
-            if (typeof next !== 'string' || !next || tokens.has(next)) {
-                break;
+            if (next === undefined) return items;
+            if (typeof next !== 'string' || next.length === 0 || next.length > 2048) {
+                throw new ApiError(
+                    'malformed',
+                    'calendar.listEvents',
+                    'nextPageToken is not a usable string',
+                );
+            }
+            if (tokens.has(next)) {
+                throw new ApiError(
+                    'malformed',
+                    'calendar.listEvents',
+                    'nextPageToken repeats; the listing cannot be completed',
+                );
             }
             tokens.add(next);
             token = next;
         }
-        return items;
+        throw new ApiError(
+            'malformed',
+            'calendar.listEvents',
+            `more than ${maxPages} pages; the listing was not completed`,
+        );
     }
 
     async getEvent(id: string): Promise<CalendarEvent> {

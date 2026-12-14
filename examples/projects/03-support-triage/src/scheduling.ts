@@ -36,6 +36,17 @@ export type Validation =
 
 const EMAIL = /^[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}$/;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
+
+/**
+ * A real calendar date in YYYY-MM-DD form. `Date.parse` rolls impossible
+ * dates over ("2026-02-31" becomes 3 March), so the parsed components must
+ * come back unchanged.
+ */
+export function isCalendarDate(v: string | undefined): v is string {
+    if (!v || !DATE.test(v)) return false;
+    const t = Date.parse(`${v}T00:00:00Z`);
+    return !Number.isNaN(t) && new Date(t).toISOString().slice(0, 10) === v;
+}
 const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
 
 /** Parses the scheduler agent's JSON into a MeetingRequest, dropping anything malformed. */
@@ -155,19 +166,22 @@ export function validateMeetingRequest(
         }
     }
 
-    if (
-        !req.dateFrom ||
-        !DATE.test(req.dateFrom) ||
-        Number.isNaN(Date.parse(`${req.dateFrom}T00:00:00Z`))
-    ) {
+    const fromOk = isCalendarDate(req.dateFrom);
+    if (!fromOk) {
         issues.push({
             field: 'dateFrom',
-            problem: 'no usable date given',
+            problem: req.dateFrom ? `"${req.dateFrom}" is not a real date` : 'no usable date given',
             question: 'Which day should the meeting be on?',
         });
     }
     const dateTo = req.dateTo ?? req.dateFrom;
-    if (dateTo && (!DATE.test(dateTo) || (req.dateFrom && dateTo < req.dateFrom))) {
+    if (req.dateTo !== undefined && !isCalendarDate(req.dateTo)) {
+        issues.push({
+            field: 'dateTo',
+            problem: `"${req.dateTo}" is not a real date`,
+            question: 'Which days are possible?',
+        });
+    } else if (fromOk && dateTo && dateTo < req.dateFrom!) {
         issues.push({
             field: 'dateTo',
             problem: 'date range ends before it starts',
@@ -197,6 +211,13 @@ export function validateMeetingRequest(
                 field: 'dateFrom',
                 problem: `the requested date is more than ${policy.horizonDays} days ahead`,
                 question: 'Bookings that far ahead need an operator. Is an earlier date possible?',
+            });
+        } else if (dateTo! > horizon) {
+            // Also bounds the day-by-day slot search.
+            issues.push({
+                field: 'dateTo',
+                problem: `the date range runs more than ${policy.horizonDays} days ahead`,
+                question: 'Which days within the next few weeks are possible?',
             });
         }
     }

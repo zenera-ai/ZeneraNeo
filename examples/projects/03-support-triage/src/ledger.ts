@@ -24,8 +24,8 @@ export const TRANSITIONS: Readonly<Record<OperationState, readonly OperationStat
     classified: ['requires_clarification', 'proposed', 'escalated'],
     requires_clarification: ['proposed', 'escalated'],
     proposed: ['awaiting_approval', 'escalated'],
-    awaiting_approval: ['approved', 'rejected', 'proposed', 'escalated'],
-    approved: ['booking_attempted', 'proposed', 'escalated'],
+    awaiting_approval: ['approved', 'rejected', 'proposed', 'requires_clarification', 'escalated'],
+    approved: ['booking_attempted', 'proposed', 'requires_clarification', 'escalated'],
     rejected: [],
     booking_attempted: ['verified', 'unverified', 'failed'],
     unverified: ['verified', 'escalated', 'failed'],
@@ -54,6 +54,12 @@ export interface AuditEntry {
     actor: 'agent' | 'gateway' | 'service' | 'operator';
     kind: string;
     data: Record<string, unknown>;
+}
+
+export interface SlotClaim {
+    start: string;
+    end: string;
+    attendees: string[];
 }
 
 export class ConflictError extends Error {
@@ -193,6 +199,10 @@ export class Ledger {
             patch?: Record<string, unknown>;
             actor?: AuditEntry['actor'];
             reason?: string;
+            /** claim this meeting's slot in the same transaction as the state change */
+            claimSlot?: SlotClaim;
+            /** give up this operation's slot in the same transaction */
+            releaseSlot?: boolean;
         },
     ): OperationRow {
         return this.#tx(() => {
@@ -207,6 +217,8 @@ export class Ledger {
                 throw new ConflictError(`${id}: ${op.state} -> ${to} is not an allowed transition`);
             }
             const data = { ...op.data, ...(opts.patch ?? {}) };
+            if (opts.claimSlot) this.#claimSlot(id, opts.claimSlot);
+            if (opts.releaseSlot) this.releaseSlot(id);
             const r = this.#db
                 .prepare(
                     'UPDATE operations SET state = ?, version = version + 1, data = ?, updated_at = ? WHERE id = ? AND version = ?',
@@ -239,10 +251,38 @@ export class Ledger {
     }
 
     /**
-     * Claims the slot for this operation. Fails if another operation holds the
-     * same meeting (same times, same attendees) in an active booking state.
+     * Claims the confirmation send for this operation, at most once: inside
+     * one transaction, returns the earlier send's record if there is one that
+     * did not plainly fail; otherwise marks the send `attempted` and returns
+     * undefined, meaning this caller may send.
      */
-    claimSlot(id: string, slot: { start: string; end: string; attendees: string[] }): void {
+    claimConfirmation(id: string): { status: string; messageId?: string } | undefined {
+        return this.#tx(() => {
+            const op = this.get(id);
+            if (!op) throw new ConflictError(`no operation ${id}`);
+            const previous = op.data.confirmation as
+                { status: string; messageId?: string } | undefined;
+            if (previous && previous.status !== 'failed') return previous;
+            this.#db
+                .prepare(
+                    'UPDATE operations SET version = version + 1, data = ?, updated_at = ? WHERE id = ? AND version = ?',
+                )
+                .run(
+                    JSON.stringify({ ...op.data, confirmation: { status: 'attempted' } }),
+                    this.#now(),
+                    id,
+                    op.version,
+                );
+            return undefined;
+        });
+    }
+
+    /**
+     * Sets the slot key; fails if another operation holds the same meeting
+     * (same times, same attendees) in an active booking state. Called only
+     * inside `transition`, so the claim commits or rolls back with the state change.
+     */
+    #claimSlot(id: string, slot: SlotClaim): void {
         const key = sha256(
             JSON.stringify([
                 Date.parse(slot.start),
@@ -250,17 +290,20 @@ export class Ledger {
                 [...slot.attendees].sort(),
             ]),
         ).slice(0, 32);
-        try {
-            this.#db.prepare('UPDATE operations SET slot_key = ? WHERE id = ?').run(key, id);
-        } catch (err) {
-            const holder = this.#db
-                .prepare('SELECT id FROM operations WHERE slot_key = ?')
-                .get(key) as { id: string } | undefined;
-            if (holder && holder.id !== id) {
-                throw new ConflictError(`the same meeting is already being booked by ${holder.id}`);
-            }
-            throw err;
+        const holder = this.#db
+            .prepare('SELECT id FROM operations WHERE slot_key = ? AND id != ?')
+            .get(key, id) as { id: string } | undefined;
+        if (holder) {
+            throw new ConflictError(`the same meeting is already being booked by ${holder.id}`);
         }
+        this.#db.prepare('UPDATE operations SET slot_key = ? WHERE id = ?').run(key, id);
+    }
+
+    /** The slot key this operation holds, if any (for tests and diagnostics). */
+    slotKeyOf(id: string): string | null {
+        const row = this.#db.prepare('SELECT slot_key FROM operations WHERE id = ?').get(id) as
+            { slot_key: string | null } | undefined;
+        return row?.slot_key ?? null;
     }
 
     releaseSlot(id: string): void {

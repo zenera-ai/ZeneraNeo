@@ -166,7 +166,8 @@ export function validateClassification(
             problems.push(`category ${JSON.stringify(item.category)} is not allowed`);
         if (!PRIORITIES.includes(item.priority as Priority))
             problems.push(`priority ${JSON.stringify(item.priority)} is not allowed`);
-        const confidence = Number(item.confidence);
+        // No coercion: "0.99" or null is a malformed answer, not a confidence.
+        const confidence = typeof item.confidence === 'number' ? item.confidence : Number.NaN;
         if (!(confidence >= 0 && confidence <= 1))
             problems.push('confidence must be a number 0..1');
         if (typeof item.followUpMeeting !== 'boolean')
@@ -179,8 +180,8 @@ export function validateClassification(
             problems.push('intent must be a non-empty string up to 300 characters');
         }
         const evidence = Array.isArray(item.evidence) ? item.evidence : [];
-        if (evidence.length === 0 || evidence.length > 5)
-            problems.push('evidence must hold 1 to 5 quotes');
+        if (evidence.length === 0 || evidence.length > 3)
+            problems.push('evidence must hold 1 to 3 quotes');
         if (message) {
             const haystack = `${message.subject}\n${message.snippet}`.toLowerCase();
             for (const quote of evidence) {

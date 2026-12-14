@@ -67,6 +67,23 @@ describe('policy', () => {
         [{ durationMinutes: { min: 30, max: 15, step: 15 } }, 'durationMinutes'],
         [{ internalDomains: [] }, 'internalDomains'],
         [{ minConfidence: 2 }, 'minConfidence'],
+        [{ minConfidence: '0.6' }, 'minConfidence'],
+        // review: values that bound loops and arithmetic in slot planning
+        [{ slotStepMinutes: 0 }, 'slotStepMinutes'],
+        [{ slotStepMinutes: -30 }, 'slotStepMinutes'],
+        [{ slotStepMinutes: 7.5 }, 'slotStepMinutes'],
+        [{ slotStepMinutes: '30' }, 'slotStepMinutes'],
+        [{ alternatives: 0 }, 'alternatives'],
+        [{ alternatives: 1e9 }, 'alternatives'],
+        [{ maxAttendees: 0 }, 'maxAttendees'],
+        [{ horizonDays: 0 }, 'horizonDays'],
+        [{ horizonDays: 100000 }, 'horizonDays'],
+        [{ proposalTtlMinutes: 0 }, 'proposalTtlMinutes'],
+        [{ durationMinutes: { min: 15, max: 120, step: 0 } }, 'durationMinutes'],
+        [{ businessHours: { start: '09:00', end: '17:00', days: [] } }, 'days'],
+        [{ businessHours: { start: '09:00', end: '17:00', days: [7] } }, 'days'],
+        [{ internalDomains: ['not a domain'] }, 'internalDomains'],
+        [{ confirmationSender: 'nobody' }, 'confirmationSender'],
     ])('refuses a policy that does not make sense (%j)', (patch, message) => {
         expect(() => loadPolicy(write(patch))).toThrow(message);
     });
