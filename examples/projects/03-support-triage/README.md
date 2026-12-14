@@ -174,7 +174,7 @@ node agents/skills/support-desk/scripts/desk.ts report
 From the repository root:
 
 ```sh
-npx vitest run -c examples/projects/03-support-triage/vitest.config.ts        # 235 tests, ~10 s
+npx vitest run -c examples/projects/03-support-triage/vitest.config.ts        # 291 tests, ~12 s
 DESK_E2E=1 npx vitest run -c examples/projects/03-support-triage/vitest.config.ts test/e2e   # real Gym
 examples/projects/03-support-triage/scripts/validate.sh --name mine --seed 7  # a full logged cycle
 npm run typecheck && npm run format:check                                     # repository checks
@@ -209,7 +209,7 @@ All from runs in this environment; logs in `docs/evidence/`. Details in
 
 | Measure                                                                 | Result                                                                            |
 | ----------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
-| Project test suite (unit … agent config)                                | 235 passed, 0 failed (× 3 validation cycles)                                      |
+| Project test suite (unit … agent config)                                | 291 passed, 0 failed (× 4 validation cycles)                                      |
 | Gym end to end (seed 7; seed 21 unseeded; seed 99 with 131 messages)    | 10/10 each; Gym received exactly 1 create and 1 send per run                      |
 | Unauthorised bookings or sends, false confirmations, duplicate bookings | 0 in every tested scenario                                                        |
 | Escalation of critical / unknown / injection emails                     | 8/8 held-out, 4/4 dev, every Gym run                                              |
@@ -265,7 +265,7 @@ and their limits.
 | `desk: gateway unreachable at http://host.containers.internal:8790` | The gateway is not running, or the sandbox cannot reach 127.0.0.1 on the host: start it with `--host 0.0.0.0` on a trusted machine.     |
 | `approval check failed: unknown_operator`                           | The gateway started before `keygen`. Restart it.                                                                                        |
 | `approval check failed: proposal_changed`                           | The proposal was re-made after approval. `show` it again and approve the new hash.                                                      |
-| `approval check failed: expired`                                    | Approved after the 60-minute validity. Schedule again, then approve.                                                                    |
+| `approval check failed: expired`                                    | Approved after the 60-minute validity (`approve.ts` now refuses an expired proposal). Schedule again, then approve.                     |
 | `execute` → `unverified`                                            | The calendar did not confirm the event. Run `reconcile` once. If it is still unverified, check the calendar by hand. Do not re-execute. |
 | `listing.complete: false`                                           | The service stopped paging early or repeated a token. Some emails were not read. Sync again later.                                      |
 | `ERR_UNSUPPORTED_TYPESCRIPT_SYNTAX`                                 | Node older than 24, or a non-erasable TypeScript feature in a change (test `R4` catches it).                                            |

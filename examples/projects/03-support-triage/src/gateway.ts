@@ -171,10 +171,21 @@ export function createGateway(deps: GatewayDeps): Server {
                     .filter(Boolean);
                 const { duplicates } = dedupe([...known, ...fresh]);
                 const dupOf = new Map(duplicates.map((d) => [d.id, d.duplicateOf]));
+                const copies = new Map<string, string[]>();
+                for (const d of duplicates)
+                    copies.set(d.duplicateOf, [...(copies.get(d.duplicateOf) ?? []), d.id]);
+                const knownIds = new Set(known.map((m) => m.id));
+                // The work item for a group of copies is the one that already has an
+                // operation, whichever copy is oldest: an older copy fetched late (after
+                // a failed read) must not open a second work item.
+                const canonical = (root: string): string =>
+                    [root, ...(copies.get(root) ?? [])].find((id) => knownIds.has(id)) ?? root;
+                const folded: { id: string; duplicateOf: string }[] = [];
                 for (const m of fresh) {
-                    const original = dupOf.get(m.id);
-                    if (original) {
-                        ledger.recordDuplicate(m.id, Ledger.operationId(original), cid);
+                    const keep = canonical(dupOf.get(m.id) ?? m.id);
+                    if (keep !== m.id) {
+                        ledger.recordDuplicate(m.id, Ledger.operationId(keep), cid);
+                        folded.push({ id: m.id, duplicateOf: keep });
                         continue;
                     }
                     const { op, created } = ledger.receive(m.id, cid);
@@ -190,7 +201,7 @@ export function createGateway(deps: GatewayDeps): Server {
                         warnings: listing.warnings,
                     },
                     fetchFailures: failures,
-                    duplicates: duplicates.filter((d) => fresh.some((m) => m.id === d.id)),
+                    duplicates: folded,
                     pending: pending.map((o) => ({
                         operationId: o.id,
                         messageId: o.messageId,
@@ -217,7 +228,11 @@ export function createGateway(deps: GatewayDeps): Server {
                     source === 'rules'
                         ? [...pending.values()].map(rulesClassify)
                         : body.classifications;
-                if (Array.isArray(raw) && raw.length > 200)
+                // The cap is for answers sent in; the rules fallback classifies the
+                // whole backlog itself. Wrapped ({classifications: [...]}) counts too.
+                const sent =
+                    isObject(raw) && Array.isArray(raw.classifications) ? raw.classifications : raw;
+                if (source !== 'rules' && Array.isArray(sent) && sent.length > 200)
                     throw new HttpProblem(413, 'at most 200 classifications per call');
                 const result = validateClassification(raw, pending, source);
                 const decisions: Decision[] = [];
@@ -256,6 +271,18 @@ export function createGateway(deps: GatewayDeps): Server {
                         { problems: e.problems },
                     );
                 }
+                // The rules fallback is the last resort: a message it cannot classify
+                // validly (no quotable text, for one) goes to a person, not back to the queue.
+                const unclassifiable =
+                    source === 'rules'
+                        ? result.errors.flatMap((e) => (e.messageId ? [e.messageId] : []))
+                        : [];
+                for (const messageId of unclassifiable) {
+                    ledger.transition(Ledger.operationId(messageId), 'escalated', {
+                        patch: { escalation: ['unclassifiable'] },
+                        reason: 'unclassifiable',
+                    });
+                }
                 return {
                     accepted: decisions.map((d) => ({
                         operationId: Ledger.operationId(d.messageId),
@@ -266,6 +293,7 @@ export function createGateway(deps: GatewayDeps): Server {
                         adjustments: d.adjustments,
                     })),
                     rejected: result.errors,
+                    escalatedUnclassifiable: unclassifiable.map((m) => Ledger.operationId(m)),
                     needScheduling: decisions
                         .filter((d) => d.followUpMeeting && !d.escalation)
                         .map((d) => Ledger.operationId(d.messageId)),
@@ -281,6 +309,7 @@ export function createGateway(deps: GatewayDeps): Server {
                     ![
                         'classified',
                         'requires_clarification',
+                        'proposed',
                         'awaiting_approval',
                         'approved',
                     ].includes(op.state)
@@ -292,7 +321,15 @@ export function createGateway(deps: GatewayDeps): Server {
                     throw new HttpProblem(409, 'this message does not call for a meeting');
                 const message = op.data.message as MailMessage;
                 const request = parseMeetingRequest(body.request, op.messageId);
-                ledger.audit(cid, id, 'agent', 'schedule.extracted', { request });
+                // What was extracted, without the email-derived text (summary, addresses).
+                ledger.audit(cid, id, 'agent', 'schedule.extracted', {
+                    attendees: request.attendees?.length ?? 0,
+                    durationMinutes: request.durationMinutes ?? null,
+                    timeZone: request.timeZone ?? null,
+                    dateFrom: request.dateFrom ?? null,
+                    dateTo: request.dateTo ?? null,
+                    preferredTime: request.preferredTime ?? null,
+                });
                 const v = validateMeetingRequest(request, {
                     policy,
                     now: now(),
@@ -323,6 +360,13 @@ export function createGateway(deps: GatewayDeps): Server {
                     new Date(dayEnd).toISOString(),
                     ['primary', ...r.attendees],
                 );
+                // The operation may have moved while the calendar was asked (another
+                // schedule call, an approval): decide on what it is now, or not at all.
+                if (ledger.get(id)!.version !== op.version)
+                    throw new HttpProblem(
+                        409,
+                        'the operation changed while checking the calendar; schedule again',
+                    );
                 const busy = Object.values(fb).flat();
                 ledger.audit(cid, id, 'service', 'schedule.freebusy', {
                     calendars: Object.keys(fb).length,
@@ -414,10 +458,17 @@ export function createGateway(deps: GatewayDeps): Server {
         const hash = proposalHash(proposal);
         // A new proposal replaces any earlier one; an approval of the old one no longer matches.
         const patch = { proposal, approval: null, questions: null, request: r };
-        if (op.state === 'awaiting_approval' || op.state === 'approved') {
-            ledger.transition(id, 'proposed', { patch, reason: 'proposal replaced' });
+        if (op.state === 'proposed') {
+            // left here by an interrupted earlier proposal: replace it in place
+            ledger.annotate(id, patch, op.version);
+        } else if (op.state === 'awaiting_approval' || op.state === 'approved') {
+            ledger.transition(id, 'proposed', {
+                patch,
+                reason: 'proposal replaced',
+                expectVersion: op.version,
+            });
         } else {
-            ledger.transition(id, 'proposed', { patch });
+            ledger.transition(id, 'proposed', { patch, expectVersion: op.version });
         }
         ledger.transition(id, 'awaiting_approval', {});
         ledger.audit(cid, id, 'gateway', 'proposal.created', {
@@ -481,7 +532,7 @@ export function createGateway(deps: GatewayDeps): Server {
  * a meeting the latest request no longer describes.
  */
 function invalidated(op: OperationRow): Record<string, unknown> {
-    if (op.state !== 'awaiting_approval' && op.state !== 'approved') return {};
+    if (!['proposed', 'awaiting_approval', 'approved'].includes(op.state)) return {};
     return { proposal: null, approval: null, supersededProposal: op.data.proposal ?? null };
 }
 

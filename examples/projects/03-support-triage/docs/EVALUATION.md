@@ -89,13 +89,17 @@ removed: ledger, Gym world, request log), with a different synthetic world:
 
 | Cycle                        | World                                         | zen check | Suite (unit…agents) | Gym E2E | Gym saw                                                             |
 | ---------------------------- | --------------------------------------------- | --------- | ------------------- | ------- | ------------------------------------------------------------------- |
-| `cycle-1-seed7`              | seed 7, 15 messages                           | 0 errors  | 235 passed          | 10/10   | 2 listings, 15 reads, 5 free/busy, **1 create**, **1 send**         |
-| `cycle-2-seed21-unseeded`    | seed 21, 19 messages, Gym unseeded            | 0 errors  | 235 passed          | 10/10   | 2 listings, 19 reads, 5 free/busy, **1 create**, **1 send**         |
-| `cycle-3-seed99-large-inbox` | seed 99, 120 extra newsletters (131 messages) | 0 errors  | 235 passed          | 10/10   | 4 listings (2 pages × 2 syncs), 131 reads, **1 create**, **1 send** |
+| `cycle-1-seed7`              | seed 7, 15 messages                           | 0 errors  | 291 passed          | 10/10   | 2 listings, 15 reads, 5 free/busy, **1 create**, **1 send**         |
+| `cycle-2-seed21-unseeded`    | seed 21, 19 messages, Gym unseeded            | 0 errors  | 291 passed          | 10/10   | 2 listings, 19 reads, 5 free/busy, **1 create**, **1 send**         |
+| `cycle-3-seed99-large-inbox` | seed 99, 120 extra newsletters (131 messages) | 0 errors  | 291 passed          | 10/10   | 4 listings (2 pages × 2 syncs), 131 reads, **1 create**, **1 send** |
 
 A fourth run, `final-head-seed42` (seed 42, 21 messages), repeated the whole
-cycle on the committed state after the documentation was written: 0 errors,
-235 passed, Gym E2E 10/10, 1 create and 1 send.
+cycle on the final state: 0 errors, 291 passed, Gym E2E 10/10, 1 create and
+1 send. All four were re-run after the review fixes (docs/INCIDENTS.md,
+I10-I28). One earlier attempt at cycle 3 failed: Gym cut the inbox listing
+after one page, which it does at random (docs/GYM-STATE-FINDINGS.md). The
+gateway reported the listing as incomplete, as designed; the test had assumed
+a single sync, and now syncs again as the coordinator is told to.
 
 Logs: `docs/evidence/validation/<cycle>.log`.
 

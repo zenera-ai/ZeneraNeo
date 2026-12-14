@@ -8,7 +8,7 @@ gateway. Under that model:
 
 | Guarantee                              | How                                                                                                                                                                                                             | Test                      |
 | -------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------- |
-| One work item per email                | Operation id is `op_<messageId>`; `receive` is idempotent; resends are folded by fingerprint                                                                                                                    | `S10`, unit ledger        |
+| One work item per email                | Operation id is `op_<messageId>`; `receive` is idempotent; resends are folded by fingerprint into the copy that already has an operation, whichever arrives first                                               | `S10`, unit ledger, `I22` |
 | At most one create per operation       | Only `approved → booking_attempted` leads to a create, via compare-and-set on the row version; a second `execute` returns `already_done`                                                                        | `S23`                     |
 | At most one active booking per meeting | Unique slot key (start, end, sorted attendees) claimed in the same transaction as `approved → booking_attempted`; a different operation for the same meeting is refused, and a lost race leaves no claim behind | `S23`, unit ledger, `I15` |
 | No blind retries of a write            | `JsonClient.write` never retries; an ambiguous create is reconciled by marker                                                                                                                                   | `S24`, `S24b`, `S25c`     |
@@ -50,8 +50,9 @@ A listing is used as evidence only if it is complete: a page token that is
 malformed, repeats, or runs past the page limit makes the read fail instead
 of quietly ending it, so "not in the listing" never comes from half a listing.
 
-The same rule applies to the confirmation email: an ambiguous send is
-recorded as `unknown` and is not resent.
+The same rule (`isAmbiguousWriteError`) applies to the confirmation email:
+a send that timed out, answered 5xx (other than 501) or answered malformed
+is recorded as `unknown` and is not resent. Only a 4xx is a definite failure.
 
 ## Verification
 

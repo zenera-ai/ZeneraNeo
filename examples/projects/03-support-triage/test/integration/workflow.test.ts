@@ -451,7 +451,7 @@ describe('approval and booking', () => {
         expect(fake.inserts).toHaveLength(1);
     });
 
-    it('a slot taken between approval and booking is re-proposed, not double-booked', async () => {
+    it('a slot taken between approval and booking is not double-booked, and can be scheduled again', async () => {
         const { world, desk, fake } = await boot();
         const { id, proposal } = await toApproval(world, desk);
         desk.decide(id, 'approve');
@@ -463,8 +463,29 @@ describe('approval and booking', () => {
         });
         const r = await desk.post('/v1/execute', { operationId: id });
         expect(r.body.outcome).toBe('slot_taken');
-        expect(desk.ledger.get(id)!.state).toBe('proposed');
         expect(fake.inserts).toHaveLength(0);
+        // the approval no longer counts, and the operation is not stuck
+        const status = (await desk.post('/v1/operation', { operationId: id })).body;
+        expect(status.state).toBe('requires_clarification');
+        expect(status.proposal).toBeNull();
+        expect(status.approval).toBeNull();
+        expect((await desk.post('/v1/execute', { operationId: id })).body.outcome).toBe('refused');
+        const again = await desk.post('/v1/schedule', {
+            operationId: id,
+            request: meetingOf(world, 'propose').request,
+        });
+        expect(again.status).toBe(200);
+        expect(again.body.status).toBe('choose_alternative'); // the requested time is taken now
+        const alt = again.body.alternatives[0];
+        const picked = await desk.post('/v1/schedule', {
+            operationId: id,
+            request: meetingOf(world, 'propose').request,
+            slot: alt,
+        });
+        expect(picked.body.status).toBe('awaiting_approval');
+        desk.decide(id, 'approve');
+        expect((await desk.post('/v1/execute', { operationId: id })).body.outcome).toBe('verified');
+        expect(fake.inserts).toHaveLength(1);
     });
 });
 

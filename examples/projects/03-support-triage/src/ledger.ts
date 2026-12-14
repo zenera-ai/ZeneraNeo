@@ -23,7 +23,7 @@ export const TRANSITIONS: Readonly<Record<OperationState, readonly OperationStat
     received: ['classified', 'escalated', 'failed'],
     classified: ['requires_clarification', 'proposed', 'escalated'],
     requires_clarification: ['proposed', 'escalated'],
-    proposed: ['awaiting_approval', 'escalated'],
+    proposed: ['awaiting_approval', 'requires_clarification', 'escalated'],
     awaiting_approval: ['approved', 'rejected', 'proposed', 'requires_clarification', 'escalated'],
     approved: ['booking_attempted', 'proposed', 'requires_clarification', 'escalated'],
     rejected: [],

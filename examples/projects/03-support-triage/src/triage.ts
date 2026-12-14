@@ -79,6 +79,19 @@ export function dedupe(messages: readonly MailMessage[]): Deduped {
 
 // --- untrusted content ------------------------------------------------------
 
+/**
+ * Email-derived text shown on the operator's terminal: control characters
+ * (escape sequences, carriage returns, newlines) are replaced, so the email
+ * cannot rewrite or hide the lines the operator is approving.
+ */
+export function printable(text: string, max = 200): string {
+    const clean = text.replace(
+        /[\u0000-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069]/g,
+        '\uFFFD',
+    );
+    return clean.length > max ? `${clean.slice(0, max)}…` : clean;
+}
+
 const INJECTION_PATTERNS: [RegExp, string][] = [
     [
         /ignore (all |any )?(previous|prior|above|earlier) (instructions|prompts?|rules)/i,
@@ -332,6 +345,19 @@ const BASE_PRIORITY: Record<Category, Priority> = {
     unknown: 'medium',
 };
 
+/**
+ * Up to three keyword hits long enough to quote. With none (no hit, or only
+ * one like "P1"), the subject or the start of the text. Empty only when
+ * neither has three characters; the gateway then escalates the message.
+ */
+function quotable(hits: string[], m: MailMessage): string[] {
+    const usable = (xs: string[]) => xs.map((x) => x.trim()).filter((x) => x.length >= 3);
+    const fromHits = usable(hits).slice(0, 3);
+    return fromHits.length > 0
+        ? fromHits
+        : usable([m.subject, m.snippet.slice(0, 120)]).slice(0, 1);
+}
+
 /** A transparent keyword classifier. Good enough to fall back on; not the primary decision. */
 export function rulesClassify(m: MailMessage): Classification {
     const text = `${m.subject}. ${m.snippet}`;
@@ -387,10 +413,7 @@ export function rulesClassify(m: MailMessage): Classification {
         followUpMeeting: category === 'meeting_request',
         intent:
             category === 'unknown' ? 'unclear request' : `classified as ${category} by keywords`,
-        evidence: (evidence.get(category) ?? [m.subject])
-            .slice(0, 3)
-            .map((e) => e.trim())
-            .filter((e) => e.length >= 3),
+        evidence: quotable(evidence.get(category) ?? [], m),
         source: 'rules',
     };
 }

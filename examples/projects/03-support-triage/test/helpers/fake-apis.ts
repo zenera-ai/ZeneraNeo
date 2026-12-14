@@ -28,10 +28,16 @@ export interface Faults {
     mailDown?: boolean;
     /** freeBusy answers a body without calendars */
     freeBusyMalformed?: boolean;
+    /** freeBusy delay (ms) */
+    freeBusyDelayMs?: number;
     /** getMessage answers a body missing `from` */
     messageMissingField?: boolean;
     /** sendMessage delay (ms) */
     sendDelayMs?: number;
+    /** sendMessage delivers the email, then answers with this status (a proxy's 502, say) */
+    sendStatusAfterDelivery?: number;
+    /** getMessage answers 503 for these message ids */
+    messageDownFor?: string[];
     /** listMessages ends early: no nextPageToken after this many pages (Gym's paging cut) */
     truncateAfterPages?: number;
     /** listEvents answers 503 */
@@ -102,6 +108,7 @@ export async function startFake(
                 });
             }
             if (req.method === 'GET' && (m = /^\/users\/[^/]+\/messages\/([^/]+)$/.exec(p))) {
+                if (f.messageDownFor?.includes(m[1]!)) return json(503, { error: 'down' });
                 const msg = fake.messages.find((x) => x.id === m![1]);
                 if (!msg) return json(404, { error: 'not found' });
                 if (f.messageMissingField) {
@@ -125,9 +132,12 @@ export async function startFake(
                     subject: body.subject,
                 };
                 fake.messages.push(sent);
+                if (f.sendStatusAfterDelivery)
+                    return json(f.sendStatusAfterDelivery, { error: 'injected' });
                 return json(200, sent);
             }
             if (req.method === 'POST' && p === '/freeBusy') {
+                if (f.freeBusyDelayMs) await new Promise((r) => setTimeout(r, f.freeBusyDelayMs));
                 if (f.freeBusyMalformed) return json(200, { timeMin: body.timeMin });
                 const min = Date.parse(body.timeMin);
                 const max = Date.parse(body.timeMax);

@@ -2,16 +2,16 @@
 
 ## Layers
 
-| Layer                  | Folder             | Runs against                                                                 | Count | Default run       |
-| ---------------------- | ------------------ | ---------------------------------------------------------------------------- | ----: | ----------------- |
-| Unit                   | `test/unit`        | pure functions, the ledger file, the eval scorer and datasets                |   105 | yes               |
-| API contract           | `test/contract`    | the OpenAPI specs in `examples/mock-apis/specs` (ajv), the parsers           |    59 | yes               |
-| Integration            | `test/integration` | gateway + executor + ledger + real HTTP clients, over a fault-injecting fake |    39 | yes               |
-| Security / adversarial | `test/security`    | the same, attacking it                                                       |    17 | yes               |
-| Regression             | `test/regression`  | one test per defect found while building (see `INCIDENTS.md`)                |     4 | yes               |
-| Agent configuration    | `test/agents`      | `agents.yaml`, prompts, skill; `zen check`                                   |    11 | yes               |
-| Gym end to end         | `test/e2e`         | real `zen gym serve`, gateway process, `desk.ts`, `approve.ts`               |    10 | `DESK_E2E=1`      |
-| Agent behaviour (LLM)  | `eval/`            | the triage agent's answers on labelled emails                                |     — | needs a model key |
+| Layer                  | Folder             | Runs against                                                                    | Count | Default run       |
+| ---------------------- | ------------------ | ------------------------------------------------------------------------------- | ----: | ----------------- |
+| Unit                   | `test/unit`        | pure functions, the ledger file, the eval scorer and datasets                   |   136 | yes               |
+| API contract           | `test/contract`    | the OpenAPI specs in `examples/mock-apis/specs` (ajv), the parsers              |    59 | yes               |
+| Integration            | `test/integration` | gateway + executor + ledger + real HTTP clients, over a fault-injecting fake    |    39 | yes               |
+| Security / adversarial | `test/security`    | the same, attacking it                                                          |    17 | yes               |
+| Regression             | `test/regression`  | one or more tests per defect found while building or in review (`INCIDENTS.md`) |    29 | yes               |
+| Agent configuration    | `test/agents`      | `agents.yaml`, prompts, skill; `zen check`                                      |    11 | yes               |
+| Gym end to end         | `test/e2e`         | real `zen gym serve`, gateway process, `desk.ts`, `approve.ts`                  |    10 | `DESK_E2E=1`      |
+| Agent behaviour (LLM)  | `eval/`            | the triage agent's answers on labelled emails                                   |     — | needs a model key |
 
 Counts are from the last run (`docs/evidence/validation/*.log`).
 

@@ -19,6 +19,7 @@ import { Ledger } from '../src/ledger.ts';
 import { addressOf } from '../src/mail.ts';
 import { config } from '../src/runtime.ts';
 import { formatInZone } from '../src/time.ts';
+import { printable } from '../src/triage.ts';
 import type { BookingProposal, MailMessage } from '../src/types.ts';
 
 const { values, positionals } = parseArgs({
@@ -83,10 +84,10 @@ function describe(id: string): string {
     const hash = proposalHash(proposal);
     return [
         `operation   ${op.id}  (state ${op.state})`,
-        `request     from ${addressOf(m.from)}: "${m.subject}"`,
-        `summary     ${proposal.summary}`,
+        `request     from ${printable(addressOf(m.from))}: "${printable(m.subject)}"`,
+        `summary     ${printable(proposal.summary)}`,
         `when        ${formatInZone(Date.parse(proposal.start), proposal.timeZone)} -> ${formatInZone(Date.parse(proposal.end), proposal.timeZone)} (${proposal.timeZone})`,
-        `attendees   ${proposal.attendees.join(', ')}`,
+        `attendees   ${printable(proposal.attendees.join(', '), 2000)}`,
         `confirm     ${proposal.sendConfirmation ? 'send a confirmation email to the attendees after the booking is verified' : 'no email'}`,
         `expires     ${proposal.expiresAt}`,
         `hash        ${hash}`,
@@ -109,6 +110,10 @@ switch (command) {
         const { op, proposal } = load(operationId);
         if (op.state !== 'awaiting_approval')
             fail(`${op.id} is ${op.state}, not awaiting approval`);
+        if (command === 'approve' && Date.parse(proposal.expiresAt) <= Date.now())
+            fail(
+                `refusing: the proposal expired at ${proposal.expiresAt}; schedule it again for a fresh one.`,
+            );
         const hash = proposalHash(proposal);
         if (
             command === 'approve' &&

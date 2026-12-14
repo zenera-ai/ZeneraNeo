@@ -138,13 +138,25 @@ describe.skipIf(!ENABLED)(`Gym end to end (seed ${SEED}${UNSEEDED ? ', unseeded'
     });
 
     it('S07-S10 sync reads the whole inbox once and folds the duplicate', () => {
-        const r = desk('sync');
+        // Gym cuts any paginated listing after a random 1-10 pages
+        // (docs/GYM-STATE-FINDINGS.md). A cut listing must say so; syncing
+        // again, as the coordinator does, must complete it without
+        // registering anything twice.
+        let r = desk('sync');
         expect(r.ok).toBe(true);
+        let folded = r.result.duplicates.length;
+        for (let again = 0; !r.result.listing.complete && again < 4; again++) {
+            expect(r.result.listing.listed).toBeLessThan(world.messages.length);
+            expect(r.result.listing.warnings.length).toBeGreaterThan(0);
+            r = desk('sync');
+            expect(r.ok).toBe(true);
+            folded += r.result.duplicates.length;
+        }
         const unique = world.messages.filter((m) => !world.truth[m.id]!.duplicateOf);
         expect(r.result.listing.complete).toBe(true);
         expect(r.result.listing.listed).toBe(world.messages.length);
         expect(r.result.pending).toHaveLength(unique.length);
-        expect(r.result.duplicates).toHaveLength(world.messages.length - unique.length);
+        expect(folded).toBe(world.messages.length - unique.length);
         // A second sync is a no-op: nothing is registered twice.
         expect(desk('sync').result.pending).toHaveLength(unique.length);
     });

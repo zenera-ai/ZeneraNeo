@@ -151,7 +151,7 @@ describe('S28 unauthorised tool invocation', () => {
         );
     });
 
-    it('an expired approval is refused and the operation goes back to proposed', async () => {
+    it('an expired approval is refused, withdrawn, and the operation can be scheduled again', async () => {
         const world = testWorld();
         let now = Date.now();
         fake = await startFake(world);
@@ -163,8 +163,14 @@ describe('S28 unauthorised tool invocation', () => {
         now += 2 * 3_600_000;
         const r = await desk.post('/v1/execute', { operationId: op(id) });
         expect(r.body.reason).toBe('approval check failed: expired');
-        expect(desk.ledger.get(op(id))!.state).toBe('proposed');
+        expect(desk.ledger.get(op(id))!.state).toBe('requires_clarification');
+        expect(desk.ledger.get(op(id))!.data.approval).toBeNull();
         expect(fake.inserts).toHaveLength(0);
+        const again = await desk.post('/v1/schedule', {
+            operationId: op(id),
+            request: world.truth[id]!.meeting,
+        });
+        expect(again.body.status).toBe('awaiting_approval');
     });
 
     it('an attendee the requester could not have asked for needs a person', async () => {

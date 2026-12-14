@@ -90,11 +90,21 @@ The first seeded run of the same experiment (kept as
 `docs/evidence/gym-state/first-run-seeded/`) listed **1 page of 4 ids with
 no `nextPageToken`** while reporting `resultSizeEstimate: 16`: a listing cut
 short with nothing in the response saying so except the estimate. Later runs
-from a clean state did not reproduce it. We did not find the cause (the
-handler cache was being built during that run, which is the most likely
-difference). The client treats any `resultSizeEstimate` larger than what was
-listed as an incomplete listing and says so (`listing.complete: false` and a
-warning; test `S09b`), so either behaviour is handled.
+from a clean state did not reproduce it at first.
+
+**Cause, found later:** this is deliberate. Gym's `PaginationLimiter`
+(`packages/gym/src/paging.ts`) cuts every paginated stream after a random
+1 to 10 pages by default, removing the `nextPageToken`; the request log notes
+it as `cut pagination at max pages (N)`. `zen gym serve` has no option to
+change it. A one-page inbox is never affected; a two-page inbox is cut after
+page 1 about one time in ten. It showed up again in a validation cycle with a
+131-message inbox (100 of 131 listed; log note `cut pagination at max pages (1)`).
+
+The client treats any `resultSizeEstimate` larger than what was listed as an
+incomplete listing and says so (`listing.complete: false` and a warning;
+test `S09b`). Syncing again is safe (nothing is registered twice) and draws a
+new random limit, so the coordinator syncs up to twice more before reporting
+an incomplete inbox, and the Gym end-to-end test does the same.
 
 ## Findings worth raising upstream
 

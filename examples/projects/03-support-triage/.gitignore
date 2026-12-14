@@ -21,3 +21,6 @@ memory/.lock
 
 # Local test caches.
 node_modules/
+
+# Validation evidence is published (the repository ignores *.log by default).
+!docs/evidence/validation/*.log

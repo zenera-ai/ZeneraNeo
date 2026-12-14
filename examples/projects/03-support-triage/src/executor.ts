@@ -35,6 +35,18 @@ export type ExecuteOutcome =
 /** The marker written into every event and confirmation, so the service can be searched for it. */
 export const marker = (operationId: string): string => `[op:${operationId}]`;
 
+/** Drops a proposal and its approval so neither can be booked; keeps the old one for the record. */
+export function withdrawn(op: OperationRow, why: string): Record<string, unknown> {
+    return {
+        proposal: null,
+        approval: null,
+        supersededProposal: op.data.proposal ?? null,
+        questions: [
+            { field: 'slot', problem: why, question: 'Which time should be proposed now?' },
+        ],
+    };
+}
+
 export function proposalOf(op: OperationRow): BookingProposal | undefined {
     return op.data.proposal as BookingProposal | undefined;
 }
@@ -42,7 +54,7 @@ export function proposalOf(op: OperationRow): BookingProposal | undefined {
 /** Field-by-field differences between an event the service returned and the approved proposal. */
 export function compareEvent(event: CalendarEvent, p: BookingProposal): string[] {
     const diff: string[] = [];
-    if (event.summary !== p.summary) diff.push(`summary "${event.summary}" != "${p.summary}"`);
+    if (event.summary !== p.summary) diff.push('summary differs');
     if (Date.parse(event.start.dateTime) !== Date.parse(p.start))
         diff.push(`start ${event.start.dateTime} != ${p.start}`);
     if (Date.parse(event.end.dateTime) !== Date.parse(p.end))
@@ -51,12 +63,27 @@ export function compareEvent(event: CalendarEvent, p: BookingProposal): string[]
     const want = new Set(p.attendees.map((a) => a.toLowerCase()));
     const missing = [...want].filter((a) => !got.has(a));
     const extra = [...got].filter((a) => !want.has(a));
-    if (missing.length) diff.push(`attendees missing: ${missing.join(', ')}`);
-    if (extra.length) diff.push(`attendees not approved: ${extra.join(', ')}`);
+    // counts, not addresses: this text goes into the audit trail
+    if (missing.length) diff.push(`attendees missing: ${missing.length}`);
+    if (extra.length) diff.push(`attendees not approved: ${extra.length}`);
     if (!(event.description ?? '').includes(marker(p.operationId)))
         diff.push('operation marker absent');
     if (event.status === 'cancelled') diff.push('event is cancelled');
     return diff;
+}
+
+/**
+ * After a write fails, may it still have taken effect? Yes for a timeout, a
+ * malformed answer and a 5xx other than 501 ("no handler"); no for a 4xx or
+ * a request refused before it was sent.
+ */
+export function isAmbiguousWriteError(err: unknown): boolean {
+    return (
+        err instanceof ApiError &&
+        (err.ambiguous ||
+            err.kind === 'malformed' ||
+            (err.kind === 'unavailable' && err.status !== 501))
+    );
 }
 
 export class Executor {
@@ -98,9 +125,10 @@ export class Executor {
         if (!check.ok) {
             ledger.audit(cid, operationId, 'gateway', 'booking.refused', { reason: check.reason });
             if (check.reason === 'expired') {
-                ledger.transition(operationId, 'proposed', {
-                    reason: 'approval expired; propose again',
+                ledger.transition(operationId, 'requires_clarification', {
+                    reason: 'approval expired; schedule again',
                     expectVersion: op.version,
+                    patch: withdrawn(op, 'the approved proposal expired before booking'),
                 });
             }
             return { outcome: 'refused', reason: `approval check failed: ${check.reason}` };
@@ -130,9 +158,10 @@ export class Executor {
         );
         if (conflicts.length > 0) {
             ledger.audit(cid, operationId, 'service', 'booking.slot_taken', { conflicts });
-            ledger.transition(operationId, 'proposed', {
-                reason: 'slot no longer free',
+            ledger.transition(operationId, 'requires_clarification', {
+                reason: 'slot no longer free; schedule again',
                 expectVersion: op.version,
+                patch: withdrawn(op, 'the approved slot was no longer free'),
             });
             return { outcome: 'slot_taken', conflicts };
         }
@@ -164,8 +193,9 @@ export class Executor {
         }
 
         let eventId: string | undefined;
+        let created: CalendarEvent | undefined;
         try {
-            const created = await this.#d.calendar.insertEvent({
+            created = await this.#d.calendar.insertEvent({
                 summary: proposal.summary,
                 description: `${marker(operationId)} Booked by the support desk after operator approval.`,
                 start: { dateTime: proposal.start, timeZone: proposal.timeZone },
@@ -175,15 +205,8 @@ export class Executor {
                     responseStatus: 'needsAction',
                 })),
             });
-            eventId = created.id;
-            ledger.audit(cid, operationId, 'service', 'booking.create_acknowledged', { eventId });
-            ledger.annotate(operationId, { eventId, createAcknowledged: true });
         } catch (err) {
-            const ambiguous =
-                err instanceof ApiError &&
-                (err.ambiguous ||
-                    err.kind === 'malformed' ||
-                    (err.kind === 'unavailable' && err.status !== 501));
+            const ambiguous = isAmbiguousWriteError(err);
             ledger.audit(cid, operationId, 'service', 'booking.create_error', {
                 error: String(err),
                 ambiguous,
@@ -232,7 +255,14 @@ export class Executor {
                 return { outcome: 'unverified', reason, evidence: [] };
             }
         }
-        return this.verify(operationId, eventId);
+        if (created) {
+            // Recorded outside the try: a local error here must not be mistaken
+            // for the service refusing the create (the event exists).
+            eventId = created.id;
+            ledger.audit(cid, operationId, 'service', 'booking.create_acknowledged', { eventId });
+            ledger.annotate(operationId, { eventId, createAcknowledged: true });
+        }
+        return this.verify(operationId, eventId!);
     }
 
     /**
@@ -437,8 +467,9 @@ export class Executor {
             });
             return { outcome: 'sent', messageId: sent.id };
         } catch (err) {
-            const ambiguous =
-                err instanceof ApiError && (err.ambiguous || err.kind === 'malformed');
+            // Same rule as for the create: a timeout, a malformed answer or a 5xx
+            // (other than 501, "no handler") may follow a send that went out.
+            const ambiguous = isAmbiguousWriteError(err);
             ledger.annotate(operationId, {
                 confirmation: { status: ambiguous ? 'unknown' : 'failed', error: String(err) },
             });

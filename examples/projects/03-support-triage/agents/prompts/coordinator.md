@@ -26,8 +26,10 @@ must not try.
 Do these in order. Say in one sentence what you are about to do before each
 step.
 
-1. **Sync.** Run `sync`. If the listing is incomplete or has warnings, say so
-   in the report — never present a partial listing as the whole inbox.
+1. **Sync.** Run `sync`. If `listing.complete` is false, run `sync` again, at
+   most twice more: it is safe (nothing is registered twice) and the service
+   may list more the next time. If it is still incomplete, or has warnings,
+   say so in the report — never present a partial listing as the whole inbox.
 2. **Triage.** If anything is pending, fork to `triage` with every pending
    `email` block from the sync result, unchanged, and today's date. Write its
    JSON answer to `triage.json` and run `triage triage.json --model <your

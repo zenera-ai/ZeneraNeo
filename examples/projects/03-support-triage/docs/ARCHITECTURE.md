@@ -76,6 +76,7 @@ stateDiagram-v2
     requires_clarification --> proposed: details given / alternative chosen
     requires_clarification --> escalated
     proposed --> awaiting_approval
+    proposed --> requires_clarification: interrupted proposal, new request incomplete
     proposed --> escalated
     awaiting_approval --> approved: operator signs (host)
     awaiting_approval --> rejected: operator signs (host)
@@ -83,8 +84,8 @@ stateDiagram-v2
     awaiting_approval --> requires_clarification: new request incomplete<br/>or time not free (proposal and approval dropped)
     awaiting_approval --> escalated
     approved --> booking_attempted: recheck free + claim slot (one transaction)
-    approved --> proposed: slot taken / approval expired
-    approved --> requires_clarification: new request incomplete<br/>or time not free (proposal and approval dropped)
+    approved --> proposed: proposal replaced
+    approved --> requires_clarification: slot taken / approval expired /<br/>new request incomplete (proposal and approval dropped)
     approved --> escalated
     booking_attempted --> verified: event read back and matches
     booking_attempted --> unverified: unknown / not found / mismatch

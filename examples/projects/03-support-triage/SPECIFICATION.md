@@ -202,19 +202,20 @@ approval is not an approval.
 
 ### Error handling
 
-| Condition                               | Behaviour                                                                                      |
-| --------------------------------------- | ---------------------------------------------------------------------------------------------- |
-| read timeout / 5xx                      | retried ≤2 with backoff; then a `502` with the error kind; the step stops                      |
-| 501 (not implemented)                   | not retried; treated as "this endpoint is unavailable"                                         |
-| malformed response / missing field      | `malformed`; that message is reported as not fetched; free/busy never defaults to "free"       |
-| empty inbox                             | a complete, empty sync                                                                         |
-| repeated page token / estimate > listed | stop; `complete: false` with a warning                                                         |
-| create timeout / malformed / 5xx        | ambiguous: look for the marker; one match → verify; none → `unverified`; never re-create       |
-| create 4xx                              | `failed`; slot released; nothing booked                                                        |
-| slot taken at recheck                   | back to `proposed`; nothing written                                                            |
-| approval expired                        | back to `proposed`; a new approval is needed                                                   |
-| event differs from approval             | verification `mismatch`; the operation stays `unverified` for a person; not reported as booked |
-| confirmation send ambiguous             | `unknown`; never resent automatically                                                          |
+| Condition                                   | Behaviour                                                                                      |
+| ------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| read timeout / 5xx                          | retried ≤2 with backoff; then a `502` with the error kind; the step stops                      |
+| 501 (not implemented)                       | not retried; treated as "this endpoint is unavailable"                                         |
+| malformed response / missing field          | `malformed`; that message is reported as not fetched; free/busy never defaults to "free"       |
+| empty inbox                                 | a complete, empty sync                                                                         |
+| repeated page token / estimate > listed     | stop; `complete: false` with a warning                                                         |
+| create timeout / malformed / 5xx            | ambiguous: look for the marker; one match → verify; none → `unverified`; never re-create       |
+| create 4xx                                  | `failed`; slot released; nothing booked                                                        |
+| slot taken at recheck                       | `requires_clarification`, proposal and approval withdrawn; nothing written; schedule again     |
+| approval expired                            | `requires_clarification`, proposal and approval withdrawn; schedule again for a new approval   |
+| event differs from approval                 | verification `mismatch`; the operation stays `unverified` for a person; not reported as booked |
+| confirmation send timeout / 5xx / malformed | `unknown`; never resent automatically (a 4xx is a definite failure and may be sent again)      |
+| message the rules fallback cannot quote     | escalated as `unclassifiable`; never left waiting for triage                                   |
 
 ## Done means
 
