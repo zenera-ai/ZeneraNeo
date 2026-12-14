@@ -56,7 +56,7 @@ export interface ServerOptions {
     cache: Cache;
     checks: Checks;
     box: Box;
-    /** fixed base seed â€” the same request then answers the same way */
+    /** fixed base seed — the same request then answers the same way */
     seed?: number;
     maxBody?: number;
     onRequest?: (line: string) => void;
@@ -229,7 +229,7 @@ async function handle(
             return;
         }
         // The path matched and the query did not, which no one guesses unaided
-        // â€” and it is not a 405 either, since the method is defined here.
+        // — and it is not a 405 either, since the method is defined here.
         const expects = opts.router.expects(method, url.pathname);
         if (expects.length > 0) {
             const bodyObj = {
@@ -417,7 +417,7 @@ async function handle(
         const desc = describeIssues(issues('', responseValidator.errors));
         outcome = {
             ok: false,
-            fault: `output does not match response schema â€” ${desc}`,
+            fault: `output does not match response schema — ${desc}`,
             stderr: outcome.stderr,
             durationMs: outcome.durationMs,
             value: outcome.value,
@@ -632,7 +632,7 @@ async function handle(
             pathParams,
             requestBody: body,
             cacheStatus,
-            note: `${note} Â· no body declared`,
+            note: `${note} · no body declared`,
         });
         res.end();
         return;
@@ -646,7 +646,7 @@ async function handle(
         responseBody: outcome.value,
         cacheStatus,
         regenerated: cacheStatus === 'regenerated',
-        note: cutResult?.cut ? `${note} Â· ${cutResult.reason}` : note,
+        note: cutResult?.cut ? `${note} · ${cutResult.reason}` : note,
     });
     end();
 }

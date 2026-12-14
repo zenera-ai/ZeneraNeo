@@ -6,14 +6,14 @@ import type { ParamSpec } from './spec.ts';
 // Pages
 //
 // A mock that answers `?cursor=X` with `cursor: X` validates against its schema,
-// echoes nothing it should not, and still hangs every client that walks it â€”
+// echoes nothing it should not, and still hangs every client that walks it —
 // the same class of wrong as the echo rule, and invisible for the same reason.
 // Termination is not a property of one response, so no check on one response can
 // see it.
 //
 // What lives here is only the *recognition*: which query parameter turns the
 // page and which property carries the token for the next one. The handler
-// still mints its own tokens â€” the host neither signs nor reads them â€” because
+// still mints its own tokens — the host neither signs nor reads them — because
 // the alternative is the host guessing the shape of somebody's response body
 // and overwriting it, and then the handler is no longer the whole answer.
 //
@@ -39,7 +39,7 @@ export interface Paging {
     nextNullable?: boolean;
     /** whether the object declaring `next` lists it as required */
     nextRequired?: boolean;
-    /** a boolean response property â€” `has_more` and friends */
+    /** a boolean response property — `has_more` and friends */
     more?: string;
     /** the array of things being paged over */
     items?: string;
@@ -122,8 +122,8 @@ const ITEMS_PROPS = new Set([
 /**
  * The paging shape of an operation, or nothing when it does not page.
  *
- * A page-size parameter on its own is not pagination â€” plenty of endpoints cap
- * a one-shot list â€” so a control that turns the page *and* a property that says
+ * A page-size parameter on its own is not pagination — plenty of endpoints cap
+ * a one-shot list — so a control that turns the page *and* a property that says
  * where the next one is are both required.
  */
 export function pagingOf(
@@ -183,7 +183,7 @@ export function pagingOf(
 /**
  * The paging an actual request reveals, for a document that declared none.
  *
- * Plenty of specs describe the response envelope â€” `cursor`, `has_more` â€” and
+ * Plenty of specs describe the response envelope — `cursor`, `has_more` — and
  * never write down the parameter that reads it back. A client only sends
  * `?cursor=X` because a body handed it X, so the exchange is pagination on the
  * evidence even when the document is silent, and silence is exactly the case
@@ -251,7 +251,7 @@ export function tokenOf(value: unknown, paging: Paging): string | undefined {
  *
  * Deliberately timid. Nothing re-validates a handler's output on the way to
  * the client, so writing `null` into a required, non-nullable property would
- * trade a client that hangs for a mock that lies â€” and a hang is at least
+ * trade a client that hangs for a mock that lies — and a hang is at least
  * obvious. Where the schema leaves no room, this changes nothing and says so.
  */
 export function cutLoop(value: unknown, paging: Paging, sent: string): boolean {
