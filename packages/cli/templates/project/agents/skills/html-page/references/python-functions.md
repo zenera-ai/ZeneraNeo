@@ -218,13 +218,13 @@ result you have already seen in the chat:
 from zenera import mcp
 
 def my_issues(state: str = "open"):
-    found = mcp.call("GitHub_Remote", "search_issues",
+    found = mcp.call("bifrost:GitHub_Remote", "search_issues",
                      {"query": f"is:issue assignee:@me state:{state}"}).json()
     return [{"title": i["title"], "url": i["html_url"]} for i in found["items"]]
 ```
 
-- Write the server name **literally** in the call (`mcp.call("GitHub_Remote",
-...)`), never from an argument: sharing an app offers the servers its code
+- Write the server name **literally**, in full with its backend
+  (`mcp.call("bifrost:GitHub_Remote", ...)`), never from an argument: sharing an app offers the servers its code
   names, and a page must not pick which of the user's accounts it reaches.
 - A service the user has not connected answers the page `428`: the kit shows
   a Connect button in the app around the page and calls again once the user

@@ -10,61 +10,152 @@ signed-in user. Nothing about this is configurable from the project.
 
 ## 1. `mcp_servers` - what this run can use
 
-No arguments.
+Optional `category` and `backend` narrow the list.
 
 ```json
 {
     "servers": [
-        { "server": "github", "tools": 41 },
-        { "server": "linear", "tools": 23 }
+        {
+            "server": "bifrost:GitHub_Remote",
+            "title": "GitHub_Remote",
+            "backend": "bifrost",
+            "category": "Developer Tools",
+            "description": "GitHub's official MCP server...",
+            "tools": 41
+        },
+        {
+            "server": "composio:gmail",
+            "title": "Gmail",
+            "backend": "composio",
+            "category": "Communication",
+            "description": "Gmail is Google's email service...",
+            "tools": 61
+        }
     ]
 }
 ```
 
-The servers enabled for the project, and for each the number of tools the
-project allows. This is the authority: a server not listed is refused by every
-other call. It is cheap. Call it once per run, before naming a server that
+The servers enabled for the project, and for each its name as the other tools
+take it (`<backend>:<server>`), what it is, its category and the number of tools
+the project allows. This is the authority: a server not listed is refused by
+every other call. It is cheap. Call it once per run, before naming a server that
 memory or a skill did not supply.
+
+The same app can be enabled from two backends - `bifrost:GitHub_Remote` and
+`composio:github` - as separate connections with different tools. A skill names
+one of them in full.
+
+## 1a. `mcp_categories` - what kinds of services there are
+
+No arguments.
+
+```json
+{
+    "categories": [
+        {
+            "category": "Communication",
+            "servers": [{ "server": "composio:gmail", "title": "Gmail" }],
+            "tools": 61
+        },
+        {
+            "category": "Developer Tools",
+            "servers": [{ "server": "bifrost:GitHub_Remote", "title": "GitHub_Remote" }],
+            "tools": 41
+        }
+    ]
+}
+```
+
+Only categories with an enabled server. The list a server can be in: AI Tools,
+Analytics, Communication, Customer Support, Design, Developer Tools, E-Commerce,
+Finance, Human Resources, Legal, Lifestyle, Marketing, Productivity, Project
+Management, Research, Sales, Search, and Other. Bifrost servers take theirs
+from Bifrost's MCP library; Composio's toolkits are mapped from Composio's own
+tags.
 
 ## 2. `mcp_tools` - one server's tools
 
-`{ "server": "linear" }`
+`{ "server": "bifrost:linear" }`
 
 ```json
 { "tools": [{ "name": "list_issues", "description": "List issues in the user's workspace..." }] }
 ```
 
 The name and the **first line** of each description (up to 200 characters). Only
-tools the project allows are listed. The list is kept for the rest of the
-run, so a second call in the same run is cheap. Across runs nothing is kept
-unless memory keeps it.
+tools the project allows are listed - all of them, which for some servers is
+hundreds (Composio's GitHub has over 1,300): prefer `mcp_search` with `server`.
+The list is kept for the rest of the run, so a second call in the same run is
+cheap. Across runs nothing is kept unless memory keeps it.
 
-## 3. Searching for a tool
+## 3. `mcp_search` - finding a tool
 
-There is no search endpoint. Searching is the agent reading `mcp_tools` output,
-so the cost is the size of the listings it pulls into context. The procedure
-that keeps that small:
+```json
+{
+    "queries": ["create an issue", "post a message to a channel"],
+    "category": "Project Management"
+}
+```
+
+| Argument             | Meaning                                                                  |
+| -------------------- | ------------------------------------------------------------------------ |
+| `queries`            | 1-8 plain-words actions, one per query; each gets its own ranked list    |
+| `server` / `servers` | Only these servers' tools                                                |
+| `category`           | Only servers in this category (matched loosely: `developer-tools` works) |
+| `backend`            | Only servers of this backend (`bifrost`, `composio`)                     |
+| `method_type`        | `read_only`, `read_write` or `any` (default)                             |
+| `limit`              | Tools per query, 1-20, default 5                                         |
+
+```json
+{
+    "results": [
+        {
+            "query": "create an issue",
+            "tools": [
+                {
+                    "server": "composio:linear",
+                    "name": "LINEAR_CREATE_LINEAR_ISSUE",
+                    "description": "...",
+                    "readOnly": false,
+                    "score": 0.03
+                }
+            ]
+        }
+    ],
+    "empty": [],
+    "mode": "hybrid",
+    "unavailable": [{ "server": "composio:jira", "reason": "..." }]
+}
+```
+
+It ranks only the tools the project allows, by words and by meaning (`mode`
+`text` when only words were used). Results are the closest tools, not always a
+match. `unavailable` names enabled servers in scope that cannot be used now, so
+the agent can say so instead of using another service. An unknown category is
+a 400 that lists the categories; a backend or category with no enabled server
+is a 404.
+
+The procedure that keeps context small:
 
 1. **Memory first**, if the project has it. Auto-recall often surfaces a stored
    route before any call. Otherwise use `memory_grep` with the service or verb
    (`linear`, `create_issue`) for an exact hit, or `memory_search` with the
    user's question.
 2. **A workflow skill** that names the tool. If one matches, use its route.
-3. **`mcp_servers`**, then `mcp_tools` **only for the servers whose name fits
-   the request**: GitHub for pull requests, Linear for issues. Do not list
-   every server.
-4. **Match on verb and object** in the names and one-line descriptions:
+3. **`mcp_search`**, narrowed by `server` when the user named the service, or
+   by `category` when they named a kind of service ("my email").
+4. If nothing fits, **`mcp_categories` or `mcp_servers`**, then search again
+   inside the server or category that fits. `mcp_tools` only for a small server.
+5. **Match on verb and object** in the names and one-line descriptions:
    `list_`/`search_`/`get_` to read, `create_`/`update_`/`delete_` to write,
    followed by the object (`issue`, `pull_request`, `page`). Prefer a `search_*`
    tool with a query argument over `list_*` and filtering in the model.
-5. **Describe only the chosen tool**, never every candidate.
-6. If nothing fits after one server's list, try the next plausible server.
-   After that, tell the user the enabled servers do not offer it. Do not invent
-   a tool name.
+6. **Describe only the chosen tool**, never every candidate.
+7. If nothing fits after that, tell the user the enabled servers do not offer
+   it. Do not invent a tool name.
 
 ## 4. `mcp_describe` - read before calling
 
-`{ "server": "linear", "tool": "list_issues" }`
+`{ "server": "bifrost:linear", "tool": "list_issues" }`
 
 ```json
 {
@@ -80,7 +171,7 @@ skill or memory naming an argument shape is a hint, and the schema decides.
 
 ## 5. `mcp_call` - the call
 
-`{ "server": "linear", "tool": "list_issues", "arguments": { "limit": 25 } }`
+`{ "server": "bifrost:linear", "tool": "list_issues", "arguments": { "limit": 25 } }`
 
 | Reply                                                    | Meaning and what the agent does                                                                                            |
 | -------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |

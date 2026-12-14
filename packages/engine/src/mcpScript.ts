@@ -49,6 +49,9 @@ const NAMED =
     /\bmcp\s*\.\s*(?:call|tools|describe)\s*\(\s*(?:server\s*=\s*)?(['"])([^'"\n]{1,100})\1/g;
 // `mcp.search(..., server="X")`.
 const SEARCHED = /\bmcp\s*\.\s*search\s*\([^)]*?\bserver\s*=\s*(['"])([^'"\n]{1,100})\1/g;
+// `mcp.search(..., servers=["X", 'Y'])`: each literal in the list.
+const SEARCHED_MANY = /\bmcp\s*\.\s*search\s*\([^)]*?\bservers\s*=\s*\[([^\]]{0,2000})\]/g;
+const LITERAL = /(['"])([^'"\n]{1,100})\1/g;
 
 const SCAN_MAX_FILES = 300;
 const SCAN_MAX_BYTES = 1024 * 1024;
@@ -83,6 +86,9 @@ export function appMcpServers(dir: string): { servers: string[]; files: number }
                 const text = readFileSync(path, 'utf8');
                 for (const re of [NAMED, SEARCHED]) {
                     for (const m of text.matchAll(re)) found.add(m[2].trim());
+                }
+                for (const m of text.matchAll(SEARCHED_MANY)) {
+                    for (const l of m[1].matchAll(LITERAL)) found.add(l[2].trim());
                 }
             }
         }
