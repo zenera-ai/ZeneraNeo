@@ -1,0 +1,47 @@
+﻿name: Docker Verification
+
+on:
+    workflow_dispatch:
+    push:
+        branches:
+            - personal/pagination-hardening
+
+permissions:
+    contents: read
+
+jobs:
+    docker:
+        runs-on: ubuntu-latest
+        timeout-minutes: 20
+
+        steps:
+            - uses: actions/checkout@v5
+
+            - name: Validate Compose
+              run: docker compose -f dashboard/compose.yaml config --quiet
+
+            - name: Build Docker image
+              run: docker compose -f dashboard/compose.yaml build
+
+            - name: Start dashboard
+              run: docker compose -f dashboard/compose.yaml up -d
+
+            - name: Verify health endpoint
+              run: |
+                  for i in {1..30}; do
+                    if curl -fsS http://127.0.0.1:8790/health; then
+                      exit 0
+                    fi
+                    sleep 2
+                  done
+                  exit 1
+
+            - name: Verify persistent storage
+              run: |
+                  docker compose -f dashboard/compose.yaml exec -T dashboard test -f /data/history.sqlite
+                  docker compose -f dashboard/compose.yaml restart dashboard
+                  docker compose -f dashboard/compose.yaml exec -T dashboard test -f /data/history.sqlite
+
+            - name: Cleanup
+              if: always()
+              run: docker compose -f dashboard/compose.yaml down -v
