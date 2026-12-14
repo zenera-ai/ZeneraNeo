@@ -1,0 +1,79 @@
+validation cycle cycle-3-seed99-large-inbox: seed 99,  DESK_E2E_PADDING=120
+node v24.24.0, zen 1.4.12, commit 600a6a1
+
+== 1. clean state  2026-12-14T17:32:35Z
+removed .tmp/
+
+== 2. zen check  2026-12-14T17:32:35Z
+warning project.unregistered  /workspace/zeneraneo/examples/projects/03-support-triage
+warning skills.builtin-missing  agents/skills
+note    tools.none  agents.triage
+note    tools.none  agents.scheduler
+note    assets.empty  assets
+warning credential.missing  model "main" = openai/responses:gpt-5.4-mini (openai)
+ok=true errors=0
+
+== 3. typecheck  2026-12-14T17:32:35Z
+no type errors
+
+== 4. format  2026-12-14T17:32:46Z
+All matched files use Prettier code style!
+
+== 5. test suite  2026-12-14T17:32:48Z
+
+ RUN  v4.1.11 /workspace/zeneraneo/examples/projects/03-support-triage
+
+
+ Test Files  12 passed | 1 skipped (13)
+      Tests  291 passed | 10 skipped (301)
+   Start at  17:32:48
+   Duration  12.66s (transform 319ms, setup 0ms, import 916ms, tests 10.28s, environment 1ms)
+
+
+== 6. Gym end to end  2026-12-14T17:33:01Z
+
+ RUN  v4.1.11 /workspace/zeneraneo/examples/projects/03-support-triage
+
+.tmp/world.json: 131 messages, 7 events, week of 2026-12-21
+gym listening on http://127.0.0.1:8787 (log: .tmp/gym.out)
+refusing: --hash must be at least the first 12 characters of the current proposal hash.
+
+operation   op_2b6671c9350108d9  (state awaiting_approval)
+request     from dana.kim@acme.example.org: "Request: 45-minute onboarding review call"
+summary     Onboarding review - Acme
+when        2026-12-22T14:00:00+00:00 -> 2026-12-22T14:45:00+00:00 (Europe/London)
+attendees   dana.kim@acme.example.org, tom.reyes@helio.example.com
+confirm     send a confirmation email to the attendees after the booking is verified
+expires     2026-12-14T18:33:05.369Z
+hash        27a6d15040bed6e1ec9a5b29cdebff9493090938a0d3bf579a9db17d2b342b5a
+no private key for mallory; run keygen first
+
+ Test Files  1 passed (1)
+      Tests  10 passed (10)
+   Start at  17:33:02
+   Duration  8.83s (transform 73ms, setup 0ms, import 93ms, tests 8.63s, environment 0ms)
+
+Gym requests this run (what the service actually received):
+      1 GET-calendars_primary_events
+      1 GET-calendars_primary_events_{eventId}
+      4 GET-users_me_messages
+    131 GET-users_me_messages_{messageId}
+      1 POST-calendars_primary_events
+      5 POST-freeBusy
+      1 POST-users_me_messages_send
+
+== 7. evaluation (keyword baseline, held-out)  2026-12-14T17:33:10Z
+### heldout — rules (40 emails)
+
+| metric | correct | accuracy |
+| --- | --- | --- |
+| category | 36/40 | 90% |
+| priority | 38/40 | 95% |
+| follow-up meeting | 40/40 | 100% |
+| all three | 36/40 | 90% |
+
+Invalid answers: 0. Must reach a person (critical or unknown): 8/8 did. Scheduled without being a meeting request: 0.
+
+Confusion (rows: label, columns: decision):
+
+cycle cycle-3-seed99-large-inbox passed
