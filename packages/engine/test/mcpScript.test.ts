@@ -235,6 +235,10 @@ describe.runIf(python)('zenera.mcp', () => {
             describe: [200, { name: 'get_me', description: 'd', inputSchema: {} }],
             search: [200, { results: [] }],
             categories: [200, { categories: [{ category: 'Developer Tools', tools: 3 }] }],
+            triggers: [
+                200,
+                { server: 'composio:gmail', triggers: [{ trigger: 'NEW', title: 'New' }] },
+            ],
         });
         const env = { ZEN_MCP_BROKER_URL: b.url, ZEN_MCP_SCRIPT_TOKEN: TOKEN };
         expect((await outcome('mcp.servers()', env)).ok).toEqual([{ server: 'github', tools: 3 }]);
@@ -251,6 +255,10 @@ describe.runIf(python)('zenera.mcp', () => {
             { category: 'Developer Tools', tools: 3 },
         ]);
         await outcome('mcp.servers(category="Developer Tools")', env);
+        expect((await outcome('mcp.triggers("composio:gmail")', env)).ok).toEqual([
+            { trigger: 'NEW', title: 'New' },
+        ]);
+        await outcome('mcp.triggers("composio:gmail", "NEW")', env);
         expect(b.seen.map((s) => s.op)).toEqual([
             'servers',
             'call',
@@ -259,6 +267,8 @@ describe.runIf(python)('zenera.mcp', () => {
             'search',
             'categories',
             'servers',
+            'triggers',
+            'triggers',
         ]);
         expect(b.seen.every((s) => s.auth === `Bearer ${TOKEN}`)).toBe(true);
         expect(b.seen[1].body).toEqual({ server: 'github', tool: 'get_me', arguments: {} });
@@ -269,6 +279,8 @@ describe.runIf(python)('zenera.mcp', () => {
             backend: 'composio',
         });
         expect(b.seen[6].body).toEqual({ category: 'Developer Tools' });
+        expect(b.seen[7].body).toEqual({ server: 'composio:gmail' });
+        expect(b.seen[8].body).toEqual({ server: 'composio:gmail', trigger: 'NEW' });
     });
 
     it('raises for a service not connected, a tool error, and what the broker refuses', async () => {

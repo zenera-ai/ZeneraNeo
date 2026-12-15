@@ -30,7 +30,10 @@ will hand MCP data to code it runs, also load `zen-code-python`.
    recurring job from step 1: prerequisite first, then server, tool, argument
    shape, what to ask before writing, and what to do when the route is refused
    (`references/install.md` §4). Bind each one in `skills.allow` of the agents
-   from step 2 if they have an allow list.
+   from step 2 if they have an allow list. A job that starts when something
+   happens ("when a new invoice email comes") waits for the service's event:
+   grant those agents `wait:*` too, and name the trigger and its filter in the
+   skill (`zen-mcp` §3.8, `zen-wait` §7).
 5. **Add a prompt line** to each agent from step 2 saying when to reach for the
    services.
 6. Run `zen check`. If it reports `mcp.uninstructed` or

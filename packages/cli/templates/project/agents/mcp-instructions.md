@@ -5,7 +5,7 @@ requires: [tools:mcp]
 # External services (MCP)
 
 These rules are for agents that have the `mcp_search`, `mcp_servers`,
-`mcp_categories`, `mcp_tools`, `mcp_describe` and `mcp_call` tools. Without them, tell the user that external
+`mcp_categories`, `mcp_tools`, `mcp_describe`, `mcp_triggers` and `mcp_call` tools. Without them, tell the user that external
 services are not available to you here, and do not answer from what you
 remember about their data.
 
@@ -30,7 +30,11 @@ or Other.
 - `mcp_categories`: the categories this project's servers are in, the servers in
   each and their tool counts. Use it to learn what is there.
 - `mcp_servers`: each server's name, title, backend, category, a one-line summary
-  and its tool count. It takes `category` and `backend` to narrow the list.
+  and its tool count, and `triggers`: how many kinds of events it has. It takes
+  `category` and `backend` to narrow the list.
+- `mcp_triggers`: a server's events (a new email, a commit, a message) that the
+  `wait` tool can wait for. `mcp_search` finds tools only: to go on when
+  something happens, see the `wait` tool's rules.
 
 ## Finding a tool
 

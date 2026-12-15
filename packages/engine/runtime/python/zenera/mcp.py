@@ -10,6 +10,8 @@ only a short-lived token, never a credential of the service::
     mcp.categories()          # [{"category": "Developer Tools", "servers": [...], "tools": 40}, ...]
     mcp.tools("bifrost:github")                     # [{"name": ..., "description": ...}, ...]
     mcp.describe("bifrost:github", "list_issues")   # {"name", "description", "inputSchema"}
+    mcp.triggers("composio:gmail")                  # [{"trigger", "title", "description", "delivery"}]
+    mcp.triggers("composio:gmail", "GMAIL_NEW_GMAIL_MESSAGE")   # + "config", "fields"
     mcp.search(["list open issues"], server="bifrost:github")
     mcp.search(["send an email"], category="Communication")
 
@@ -48,6 +50,7 @@ __all__ = [
     "search",
     "servers",
     "tools",
+    "triggers",
 ]
 
 BROKER_URL_ENV = "ZEN_MCP_BROKER_URL"
@@ -202,6 +205,18 @@ def tools(server: str) -> List[Dict[str, Any]]:
 def describe(server: str, tool: str) -> Dict[str, Any]:
     """One tool's description and the JSON schema of its arguments (``inputSchema``)."""
     return _post("describe", {"server": server, "tool": tool}) or {}
+
+
+def triggers(server: str, trigger: Optional[str] = None) -> Any:
+    """The events of one service the agent's ``wait`` tool can wait for:
+    ``[{"trigger", "title", "description", "delivery"}]`` (empty when it has none). With
+    ``trigger``, that one in full: ``{..., "config", "fields"}`` (its config's JSON schema, and
+    what each event holds). Waiting itself is the agent's tool, not code's."""
+    body: Dict[str, Any] = {"server": server}
+    if trigger is not None:
+        body["trigger"] = trigger
+        return _post("triggers", body) or {}
+    return list((_post("triggers", body) or {}).get("triggers") or [])
 
 
 def search(

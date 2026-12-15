@@ -50,7 +50,8 @@ the editor skill for each one - `zen-memory` for a `memory:` block,
 `zen-rag-docs` for an index, `zen-code-python` for an agent that writes or runs
 code, `zen-topology` for `handoffs:` or `fork:` on any agent,
 `zen-mcp` for `mcp:*` or any `mcp_*` tool on any agent,
-`zen-wait` for `wait:*` or the `wait` tool on any agent,
+`zen-wait` for `wait:*` or the `wait` tool on any agent, or an agent that
+should go on when something happens in a connected app (a new email, a commit),
 `zen-sandbox-capacity` before any `zen run batch`
 (except under `zen-finetune`, which sets its own concurrency),
 `zen-cli` always. A capability that is already
@@ -874,10 +875,14 @@ project, and a project declares no servers or credentials.
 
 The same host also provides `wait:*` - one tool, `wait`, that pauses a run until
 a time (N minutes, a moment, or the next slot of a cron schedule) and then goes
-on by itself, for "check again later" and "every weekday at 9". It works only in
-the app's chats and Test tab. Its house rules, `agents/wait-instructions.md`,
-reach every agent granted the group (`requires: [tools:wait]`). Load `zen-wait`
-before granting or reviewing it.
+on by itself, for "check again later" and "every weekday at 9". With `mcp:*` as
+well, it can instead wait for an event of a service the user connected - a new
+email, a commit, a Slack message - found with `mcp_triggers`: "when Anna
+replies", "on every new issue". Prefer that to a loop that polls the service.
+It works only in the app's chats and Test tab. Its house rules,
+`agents/wait-instructions.md`, reach every agent granted the group
+(`requires: [tools:wait]`). Load `zen-wait` (§7 for events) before granting or
+reviewing it.
 
 ### 3.6 The file tools (`files:*`, alias `workspace:*`)
 

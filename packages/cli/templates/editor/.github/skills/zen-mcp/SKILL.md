@@ -1,6 +1,6 @@
 ---
 name: zen-mcp
-description: 'MCP servers (GitHub, Linear, Notion, ...) in a Zenera project - the `mcp:*` tool group (`mcp_search`, `mcp_servers`, `mcp_categories`, `mcp_tools`, `mcp_describe`, `mcp_call`) that Zenera provides, where those tools work and where they only refuse, how to grant them in `agents.yaml`, the house rules `agents/mcp-instructions.md` and `agents/mcp-memory-instructions.md` that reach every agent granted the group, per-workflow skills in `agents/skills`, how an agent discovers, searches and calls a tool, the connect-your-account pause, result limits, and caching tool routes in memory. Load before adding, reviewing or debugging `mcp:*` or any `mcp_*` tool in a project, or a skill or prompt that tells an agent to use an external service through MCP, and whenever `mcp.uninstructed` or `mcp-memory.uninstructed` is reported.'
+description: 'MCP servers (GitHub, Linear, Notion, ...) in a Zenera project - the `mcp:*` tool group (`mcp_search`, `mcp_servers`, `mcp_categories`, `mcp_tools`, `mcp_describe`, `mcp_triggers`, `mcp_call`) that Zenera provides, the services' events an agent can wait for (`mcp_triggers` with the `wait` tool), where those tools work and where they only refuse, how to grant them in `agents.yaml`, the house rules `agents/mcp-instructions.md` and `agents/mcp-memory-instructions.md` that reach every agent granted the group, per-workflow skills in `agents/skills`, how an agent discovers, searches and calls a tool, the connect-your-account pause, result limits, and caching tool routes in memory. Load before adding, reviewing or debugging `mcp:*` or any `mcp_*` tool in a project, or a skill or prompt that tells an agent to use an external service through MCP, and whenever `mcp.uninstructed` or `mcp-memory.uninstructed` is reported.'
 user-invocable: false
 ---
 
@@ -106,6 +106,12 @@ rest of this list.
    the next reader. Gate by binding the skill, not the tool.
 7. **No credentials or connect URLs anywhere in the project.** Zenera gives each
    run its access. A connect URL belongs to one user's sign-in and expires.
+8. **Jobs that start when something happens** ("when a new invoice email comes",
+   "when the PR is merged") wait for the service's event instead of polling it:
+   grant `wait:*` to the same agents, and in the workflow skill name the server,
+   the trigger (`mcp_triggers` lists them) and its filter (a Gmail search, a repo
+   and branch). Services without triggers (Bifrost ones) fall back to waiting
+   for a time and checking. Load `zen-wait` (§7) for the rules.
 
 A project scaffolded before these files existed has neither: `zen check --fix`
 writes both. A project that installed the older `agents/skills/mcp_tools` skill
@@ -139,6 +145,7 @@ since the two say the same thing twice.
 | Result ends with `truncated: true` and a `note`           | Over 60,000 characters. Ask for less: filters, fields, smaller pages - discovery.md §5                   |
 | Run sits waiting after a call                             | The user has not connected the service. The card is in the chat; nothing to fix in the project           |
 | Agent pastes a link and stops                             | Older host without pause support: `auth_required` + `connect_url`. Correct behaviour                     |
+| Agent polls a service in a loop to notice something new   | Use its events: `wait` with `events` (needs `wait:*`) - §3.8, zen-wait §7                                |
 | Agent re-lists every server's tools every turn            | It skips `mcp_search`, or no workflow skill for the job, or with memory, routes are not committed        |
 | Search finds another service's near matches               | Narrow it: `server`, or a `category` from `mcp_categories`; `unavailable` names servers it could not use |
 | Agent acts on a recalled route that no longer exists      | Memory was trusted over the server. The house rules say to re-describe on any refusal - memory-cache.md  |
