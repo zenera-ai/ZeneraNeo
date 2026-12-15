@@ -1,10 +1,12 @@
 import { spawn } from 'node:child_process';
+import { once } from 'node:events';
 import { existsSync } from 'node:fs';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
+import { Worker } from 'node:worker_threads';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { IdClock } from '../src/ids.ts';
 import { readFileSync } from 'node:fs';
@@ -195,6 +197,37 @@ describe('one memory, several writers', () => {
         expect(() => a.store.write((async () => undefined) as () => unknown)).toThrow(
             /synchronous/,
         );
+    });
+
+    it('honors the busy timeout while enabling WAL on a locked database', async () => {
+        const lock = new Worker(
+            `
+                const { DatabaseSync } = require('node:sqlite');
+                const { parentPort, workerData } = require('node:worker_threads');
+                const db = new DatabaseSync(workerData);
+                db.exec('BEGIN IMMEDIATE');
+                parentPort.postMessage('locked');
+                setTimeout(() => {
+                    db.exec('COMMIT');
+                    db.close();
+                }, 500);
+            `,
+            { eval: true, workerData: join(dir, MEMORY_DB) },
+        );
+        try {
+            await once(lock, 'message');
+            await expect(MemoryStore.open(dir, { busyTimeoutMs: 0 })).rejects.toThrow(
+                /memory .* is busy/,
+            );
+            const store = await MemoryStore.open(dir);
+            open.push(store);
+            store.write(() => {
+                store.graph.add({ id: 'A1', kind: 'fact', text: 'kept', audience: ALL }, AT);
+            });
+            expect((await index()).graph.has('A1')).toBe(true);
+        } finally {
+            await lock.terminate();
+        }
     });
 
     it('loses nothing to writers in other processes committing at the same time', async () => {

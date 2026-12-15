@@ -70,7 +70,9 @@ The store is a directory in the project (`memory/` by default): one SQLite
 database, `memory.db`, holding the graph and its vectors, and `files/` beside it
 for what agents remembered byte for byte. Any number of runs may use one memory
 at once - each write is a transaction, so they never lose each other's work, and
-a run killed mid-write leaves the last commit intact. The database is worth
+a run killed mid-write leaves the last commit intact. Connection setup and
+writes wait up to five seconds for a competing lock before reporting that the
+memory is busy. The database is worth
 committing if the team shares one; `zen init` git-ignores only the write-ahead
 log beside it, which is folded back in when the last run closes. A memory
 written by an older version (`graph.json`) is converted once with

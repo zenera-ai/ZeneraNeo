@@ -38,7 +38,7 @@ export const FILES_DIR = 'files';
 /** The version 1 graph; present without a database, it means the memory needs migrating. */
 export const LEGACY_GRAPH_FILE = 'graph.json';
 
-/** How long a write waits for another to finish before giving up. */
+/** How long connection setup or a write waits for another to finish before giving up. */
 export const BUSY_TIMEOUT_MS = 5000;
 
 /** Tombstones kept for readers catching up; one further behind reloads in full. */
@@ -57,7 +57,7 @@ export interface OpenOptions {
      * directory is never created, so pointing at a mistyped path fails here.
      */
     readOnly?: boolean;
-    /** how long a write waits on another; `BUSY_TIMEOUT_MS` by default */
+    /** how long connection setup or a write waits on another; `BUSY_TIMEOUT_MS` by default */
     busyTimeoutMs?: number;
 }
 
@@ -305,7 +305,27 @@ export class MemoryStore {
                 );
             }
             if (!this.readOnly) {
-                db.exec('PRAGMA journal_mode = WAL');
+                // Changing journal mode can return SQLITE_BUSY without invoking
+                // SQLite's busy handler, so honor the timeout ourselves here.
+                const deadline = performance.now() + this.#busyMs;
+                const pause = new Int32Array(new SharedArrayBuffer(4));
+                for (;;) {
+                    try {
+                        db.exec('PRAGMA journal_mode = WAL');
+                        break;
+                    } catch (err) {
+                        const remaining = deadline - performance.now();
+                        if (
+                            !(err instanceof Error) ||
+                            !('errcode' in err) ||
+                            err.errcode !== 5 ||
+                            remaining <= 0
+                        ) {
+                            throw err;
+                        }
+                        Atomics.wait(pause, 0, 0, Math.min(10, remaining));
+                    }
+                }
                 db.exec('PRAGMA synchronous = NORMAL');
                 db.exec('PRAGMA foreign_keys = ON');
                 if (version === 0) {
