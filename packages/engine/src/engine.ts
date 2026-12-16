@@ -397,7 +397,14 @@ export async function openEngine(opts: EngineOptions): Promise<Engine> {
             recordRequests: true,
             model: opts.model ? project.models.model(opts.model) : undefined,
             onModelError: loaded.onModelError,
-            onToolCall: loaded.onToolCall,
+            // With the editor's guardrails files for the agent making the call.
+            onToolCall: loaded.onToolCall
+                ? (ctx) =>
+                      loaded.onToolCall!({
+                          ...ctx,
+                          guardrails: project.guardrails(ctx.state.agentName),
+                      })
+                : undefined,
             onToolResult: loaded.onToolResult,
             ...(opts.modelRetry ? { modelRetry: opts.modelRetry } : {}),
         });
@@ -446,6 +453,11 @@ function closingOnce(plugin: ZenPlugin): ZenPlugin {
         ...(plugin.sandbox ? { sandbox: (ctx) => plugin.sandbox!(ctx) } : {}),
         // Dropped here, a refused model call would fail the run instead of suspending it.
         ...(plugin.modelError ? { modelError: (err, ctx) => plugin.modelError!(err, ctx) } : {}),
+        // Dropped here, guardrails would never be asked (zenera-plugins' guard.ts).
+        ...(plugin.toolCall ? { toolCall: (ctx) => plugin.toolCall!(ctx) } : {}),
+        ...(plugin.toolResult
+            ? { toolResult: (result, ctx) => plugin.toolResult!(result, ctx) }
+            : {}),
         close: () => (closing ??= Promise.resolve(plugin.close?.())),
     };
 }

@@ -1,6 +1,7 @@
 // packages/neo/src/project/load.ts
 //
-// Turning a project folder (`agents.yaml`, `agents/*instructions.md`, `agents/prompts/`, skills,
+// Turning a project folder (`agents.yaml`, `agents/*instructions.md`, `agents/*-guardrails.md` (for
+// a host's guardrail judge, never a prompt), `agents/prompts/`, skills,
 // assets, memory) into an `AgentRegistry` and a runner. Also where house rules are discovered and
 // gated by their `requires:` frontmatter (`CAPABILITIES`, `tools:<group>`).
 // Main: `loadProject(dir, opts)` -> `AgentProject`; also `readProjectConfig`, `projectRegistry`,
@@ -145,6 +146,25 @@ const CONFIG_NAMES = ['agents.yaml', 'agents.yml', 'agents/agents.yaml', 'agents
 const HOUSE_RULES = 'agents/instructions.md';
 /** Every other `agents/<topic>-instructions.md`, in filename order. */
 const INSTRUCTIONS_SUFFIX = '-instructions.md';
+/** `agents/<topic>-guardrails.md`: rules for a host's guardrail judge, never in a prompt. */
+const GUARDRAILS_SUFFIX = '-guardrails.md';
+/** What a guardrails file's `levels:` may name: the host's security levels that use a judge. */
+export const GUARDRAIL_LEVELS = ['auto', 'balanced', 'strict', 'read-only'] as const;
+
+/**
+ * An editor's guardrails file (`agents/<topic>-guardrails.md`): rules a host's guardrail judge
+ * applies to the agent's tool calls. It never reaches a prompt. `tools` are the calls it is about
+ * (`<backend>:<server>:<tool>` or a tool's name, `*` matching anything; empty: every call);
+ * `levels` the security levels it holds at (empty: every one).
+ */
+export interface Guardrail {
+    /** project-relative, e.g. `agents/email-guardrails.md` */
+    file: string;
+    requires: string[];
+    tools: string[];
+    levels: string[];
+    text: string;
+}
 
 /** A project's declaration, before anything is assembled from it. */
 export interface ProjectSource {
@@ -185,6 +205,7 @@ export async function loadProject<TCtx = unknown>(
     // same paths and the same content hashes, so the report says "one document,
     // five prompts" instead of showing five identical blobs.
     const houseRules = readHouseRules(root);
+    const guardrails = readGuardrails(root);
 
     const providers = [...skillProviders(root, config, opts), ...(opts.skills ?? [])];
     const catalogs = await indexOf(providers);
@@ -224,6 +245,12 @@ export async function loadProject<TCtx = unknown>(
         root,
         source,
         config,
+        guardrails: new Map(
+            config.agents.map((spec) => [
+                spec.name,
+                guardrails.filter((g) => reaches(g.requires, spec)),
+            ]),
+        ),
         entry: entrypoint(config),
         registry,
         memory,
@@ -239,6 +266,8 @@ interface ProjectParts<TCtx> {
     root: string;
     source: string;
     config: ProjectConfig;
+    /** each agent's guardrails files, by agent name */
+    guardrails: Map<string, Guardrail[]>;
     entry: string;
     registry: AgentRegistry<TCtx>;
     skillProviders: SkillProvider[];
@@ -278,6 +307,7 @@ export class AgentProject<TCtx = unknown> {
     readonly memory: MemoryIndex | undefined;
     readonly #embedders: (ref: string | undefined, where: string) => Embedder | undefined;
     readonly #options: ProjectOptions<TCtx>;
+    readonly #guardrails: Map<string, Guardrail[]>;
     #runner?: AgentRunner<TCtx>;
 
     constructor(parts: ProjectParts<TCtx>) {
@@ -292,6 +322,15 @@ export class AgentProject<TCtx = unknown> {
         this.memory = parts.memory;
         this.#embedders = parts.embedders;
         this.#options = parts.options;
+        this.#guardrails = parts.guardrails;
+    }
+
+    /**
+     * The guardrails files that hold for this agent: those whose `requires:` it meets. For a
+     * host's guardrail judge (the engine hands them to plugins' `toolCall`); never in a prompt.
+     */
+    guardrails(agent: string): readonly Guardrail[] {
+        return this.#guardrails.get(agent) ?? [];
     }
 
     /** Releases the memory lock. A project that holds no memory need not be closed. */
@@ -406,6 +445,49 @@ function readHouseRules(root: string): HouseRule[] {
         take(`${AGENTS_DIR}/${name}`);
     }
     return rules;
+}
+
+/**
+ * `agents/<topic>-guardrails.md`, in filename order: an editor's rules for the guardrail judge.
+ * `requires:` takes the house rules' vocabulary and means the same (which agents); `levels:` the
+ * security levels it holds at. A typo in either is a load error, as for house rules.
+ */
+function readGuardrails(root: string): Guardrail[] {
+    const dir = join(root, AGENTS_DIR);
+    if (!existsSync(dir)) {
+        return [];
+    }
+    const names = readdirSync(dir, { withFileTypes: true })
+        .filter((entry) => entry.isFile() && entry.name.endsWith(GUARDRAILS_SUFFIX))
+        .map((entry) => entry.name)
+        .sort((a, b) => a.localeCompare(b));
+    return names.map((name) => {
+        const file = `${AGENTS_DIR}/${name}`;
+        const { data, body } = frontmatter(readFileSync(join(root, file), 'utf8'));
+        const requires = toList(data.requires);
+        for (const cap of requires) {
+            if (!capability(cap)) {
+                throw new Error(
+                    `${file}: unknown capability "${cap}" in requires: ` +
+                        `(known: ${[...Object.keys(CAPABILITIES), `${TOOLS_CAPABILITY}<group>`].join(', ')})`,
+                );
+            }
+        }
+        const levels = toList(data.levels);
+        for (const level of levels) {
+            if (!(GUARDRAIL_LEVELS as readonly string[]).includes(level)) {
+                throw new Error(
+                    `${file}: unknown level "${level}" in levels: (known: ${GUARDRAIL_LEVELS.join(', ')})`,
+                );
+            }
+        }
+        return { file, requires, tools: toList(data.tools), levels, text: body.trim() };
+    });
+}
+
+/** Whether an agent meets these `requires:`; a run-time condition counts as met. */
+function reaches(requires: readonly string[], spec: AgentConfig): boolean {
+    return requires.every((cap) => Boolean(capability(cap)?.(spec)));
 }
 
 /** A house-rules document and the conditions its frontmatter declared. */

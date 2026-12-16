@@ -25,6 +25,7 @@ import {
     exaTools,
     fileTools,
     frontmatter,
+    GUARDRAIL_LEVELS,
     projectRegistry,
     readProjectConfig,
     SANDBOX_BASE_VERSION,
@@ -465,6 +466,25 @@ function houseRules(root: string): RuleFile[] {
     return found;
 }
 
+/** `agents/<topic>-guardrails.md` by filename, with their frontmatter (mirrors the loader). */
+function guardrailFiles(
+    root: string,
+): { rel: string; requires: string[]; levels: string[]; body: string }[] {
+    const dir = join(root, AGENTS_DIR);
+    if (!existsSync(dir) || !statSync(dir).isDirectory()) {
+        return [];
+    }
+    return readdirSync(dir, { withFileTypes: true })
+        .filter((entry) => entry.isFile() && entry.name.endsWith('-guardrails.md'))
+        .map((entry) => entry.name)
+        .sort((a, b) => a.localeCompare(b))
+        .map((name) => {
+            const rel = `${AGENTS_DIR}/${name}`;
+            const { data, body } = frontmatter(readFileSync(join(root, rel), 'utf8'));
+            return { rel, requires: toList(data.requires), levels: toList(data.levels), body };
+        });
+}
+
 /**
  * The documents this agent's prompt actually gets. Unknown capabilities are
  * reported once, against the file, rather than silently excluding every agent.
@@ -658,6 +678,53 @@ export async function validateProject(opts: ValidateOptions): Promise<Report> {
                 where: rel,
                 message: `no agent has ${requires.join(' and ')}, so this document reaches no prompt`,
                 fix: 'relax `requires:`, or give an agent the capability it is written for',
+            });
+        }
+    }
+    // Guardrails files: for a host's guardrail judge, never a prompt (mirrors readGuardrails).
+    for (const { rel, requires, levels, body } of guardrailFiles(root)) {
+        record(rel, 'guardrails — rules for the guardrail judge, never in a prompt', 'file', false);
+        if (!body.trim()) {
+            add({
+                severity: 'warning',
+                code: 'guardrails.empty',
+                where: rel,
+                message: `${rel} has no rules, so the judge gets nothing from it`,
+                fix: 'write the rules for the judge, or delete it',
+            });
+        }
+        for (const cap of requires) {
+            if (!capability(cap)) {
+                add({
+                    severity: 'error',
+                    code: 'guardrails.requires.unknown',
+                    where: rel,
+                    message: `\`requires: ${cap}\` names no capability, so the loader refuses the project`,
+                    fix: `use one of: ${KNOWN_CAPABILITIES}`,
+                });
+            }
+        }
+        for (const level of levels) {
+            if (!(GUARDRAIL_LEVELS as readonly string[]).includes(level)) {
+                add({
+                    severity: 'error',
+                    code: 'guardrails.levels.unknown',
+                    where: rel,
+                    message: `\`levels: ${level}\` is no security level, so the loader refuses the project`,
+                    fix: `use one of: ${GUARDRAIL_LEVELS.join(', ')}`,
+                });
+            }
+        }
+        if (
+            requires.length &&
+            !config.agents.some((a) => requires.every((cap) => capability(cap)?.(a) ?? true))
+        ) {
+            add({
+                severity: 'note',
+                code: 'guardrails.unreached',
+                where: rel,
+                message: `no agent has ${requires.join(' and ')}, so these guardrails hold for no agent`,
+                fix: 'relax `requires:`, or give an agent the capability they are written for',
             });
         }
     }

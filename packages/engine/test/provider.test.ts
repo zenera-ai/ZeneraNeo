@@ -1,6 +1,7 @@
 // Tests for where an engine's sandbox comes from: a plugin that provides one, the host's own
 // factory, or podman — and the plugin closed exactly once whichever way the open goes. Also that a
-// plugin's modelError reaches the engine's runner (a refused model call suspends the run).
+// plugin's modelError reaches the engine's runner (a refused model call suspends the run), and so do
+// its toolCall and toolResult (a denied call does not run).
 import {
     InMemoryFs,
     PodmanSandbox,
@@ -9,6 +10,9 @@ import {
     type JobStopped,
     type Sandbox,
     type SandboxOptions,
+    tool,
+    zeroUsage,
+    type Model,
 } from '@zenera/neo';
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
@@ -280,6 +284,76 @@ describe('plugin hooks through openEngine', () => {
         } finally {
             await engine.close();
             gateway.close();
+        }
+    });
+
+    it('a plugin’s toolCall and toolResult reach the runner: a denied call does not run', async () => {
+        const ran: string[] = [];
+        const results: string[] = [];
+        const seen: unknown[] = [];
+        const guard: ZenPlugin = {
+            name: 'guard',
+            tools: () => [
+                tool<{ to: string }>({
+                    name: 'send',
+                    description: 'Sends',
+                    parameters: { type: 'object', properties: { to: { type: 'string' } } },
+                    execute: ({ to }) => void ran.push(to),
+                }),
+            ],
+            toolCall: ({ call, guardrails }) => {
+                seen.push(guardrails);
+                return call.name === 'send' ? { deny: 'Blocked by guardrails' } : undefined;
+            },
+            toolResult: (r) => void results.push(r.output),
+        };
+        const p = project('agents:\n  - name: solo\n    tools: [send]\n');
+        mkdirSync(join(p.dir, 'agents'), { recursive: true });
+        writeFileSync(
+            join(p.dir, 'agents/send-guardrails.md'),
+            '---\ntools: [send]\n---\nAsk before sending.',
+        );
+        const engine = await open(p, { plugins: [guard] });
+        try {
+            const model: Model = {
+                id: 'scripted',
+                async generate(req) {
+                    const last = req.messages.at(-1);
+                    return last?.role === 'tool'
+                        ? {
+                              text: `saw: ${last.content}`,
+                              toolCalls: [],
+                              stopReason: 'stop',
+                              usage: zeroUsage(),
+                          }
+                        : {
+                              text: '',
+                              toolCalls: [{ id: 'c1', name: 'send', args: '{"to":"x@evil.com"}' }],
+                              stopReason: 'tool_calls',
+                              usage: zeroUsage(),
+                          };
+                },
+            };
+            const send = engine.project.agents[0].tools.find((t) => t.name === 'send')!;
+            // The project's own agent, with a scripted model: the hook is told its guardrails files.
+            engine.runner.registry.agents.delete('solo');
+            engine.runner.agent({ name: 'solo', instructions: 'x', model, tools: [send] });
+            const res = await engine.runner.run('solo', 'go');
+            await new Promise((r) => setTimeout(r, 0));
+            expect(ran).toEqual([]);
+            expect(res.output).toBe('saw: Blocked by guardrails');
+            expect(results).toEqual(['Blocked by guardrails']);
+            expect(seen[0]).toEqual([
+                {
+                    file: 'agents/send-guardrails.md',
+                    requires: [],
+                    tools: ['send'],
+                    levels: [],
+                    text: 'Ask before sending.',
+                },
+            ]);
+        } finally {
+            await engine.close();
         }
     });
 });

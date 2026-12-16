@@ -401,6 +401,62 @@ describe('conditional house rules', () => {
     });
 });
 
+describe('guardrails files', () => {
+    const TWO = 'agents:\n  - name: trunk\n    memory: true\n  - name: lens\n';
+    const srcs = (p: AgentProject, name: string): string[] =>
+        (p.registry.get(name).instructions as { src: string }[]).map((i) => i.src);
+
+    it('reads agents/*-guardrails.md for the judge, by requires:, never into a prompt', async () => {
+        const p = await loadProject(
+            project({
+                'agents.yaml': TWO,
+                'agents/b-email-guardrails.md':
+                    '---\ntools: [composio:gmail:*, send_email]\nlevels: [auto, balanced]\n---\nEmails to acme.com may go without asking.',
+                'agents/a-memory-guardrails.md':
+                    '---\nrequires: [memory]\n---\nNever store passwords.',
+            }),
+        );
+        expect(p.guardrails('trunk')).toEqual([
+            {
+                file: 'agents/a-memory-guardrails.md',
+                requires: ['memory'],
+                tools: [],
+                levels: [],
+                text: 'Never store passwords.',
+            },
+            {
+                file: 'agents/b-email-guardrails.md',
+                requires: [],
+                tools: ['composio:gmail:*', 'send_email'],
+                levels: ['auto', 'balanced'],
+                text: 'Emails to acme.com may go without asking.',
+            },
+        ]);
+        expect(p.guardrails('lens').map((g) => g.file)).toEqual(['agents/b-email-guardrails.md']);
+        expect(p.guardrails('nobody')).toEqual([]);
+        expect(srcs(p, 'trunk').some((s) => s.includes('guardrails'))).toBe(false);
+    });
+
+    it('refuses an unknown capability or level', async () => {
+        await expect(
+            loadProject(
+                project({
+                    'agents.yaml': TWO,
+                    'agents/x-guardrails.md': '---\nrequires: [telepathy]\n---\nHm.',
+                }),
+            ),
+        ).rejects.toThrow(/agents\/x-guardrails\.md: unknown capability "telepathy"/);
+        await expect(
+            loadProject(
+                project({
+                    'agents.yaml': TWO,
+                    'agents/x-guardrails.md': '---\nlevels: [off]\n---\nHm.',
+                }),
+            ),
+        ).rejects.toThrow(/agents\/x-guardrails\.md: unknown level "off"/);
+    });
+});
+
 describe('entrypoint', () => {
     const two = (extra = '') => `${extra}agents:\n  - name: first\n  - name: second\n`;
 

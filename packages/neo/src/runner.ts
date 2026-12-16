@@ -234,6 +234,11 @@ export interface ToolCallContext {
     branch?: BranchRef;
     /** the text of a payload in `state` (a node's prompt, content, result or summary) */
     text(p: Payload): Promise<string>;
+    /**
+     * The editor's guardrails files that hold for the current agent (`agents/*-guardrails.md`,
+     * `AgentProject.guardrails`), when the host loaded a project; the engine fills it in.
+     */
+    guardrails?: readonly { file: string; tools: string[]; levels: string[]; text: string }[];
 }
 
 /** Nothing: run it. */
