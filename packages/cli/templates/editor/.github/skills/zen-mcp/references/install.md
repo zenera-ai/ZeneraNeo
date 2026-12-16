@@ -30,7 +30,7 @@ agents:
 ```
 
 - **Grant `mcp:*`, not single tools.** `mcp_search`, `mcp_servers`,
-  `mcp_categories`, `mcp_tools`, `mcp_describe` and `mcp_call` are one procedure. `mcp:mcp_call` alone leaves
+  `mcp_tools`, `mcp_describe` and `mcp_call` are one procedure. `mcp:mcp_call` alone leaves
   the agent guessing arguments.
 - **Take `mcp_call` away for read-only reviewers**: `tools: [mcp:*, -mcp_call]`
   lets an agent see what exists without acting on it. MCP cannot tell a read

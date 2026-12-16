@@ -6,6 +6,11 @@
  *
  * System: @zenera/engine, its runtime library and the hosts that give tokens (zen server,
  * ZeneraLite's zenera-app through it).
+ * Used by: Vitest.
+ *
+ * Main functions:
+ * - broker(): starts a fake broker recording requests.
+ * - py() / outcome(): execute the real Python client against that broker.
  */
 import { spawn } from 'node:child_process';
 import { spawnSync } from 'node:child_process';
@@ -233,8 +238,27 @@ describe.runIf(python)('zenera.mcp', () => {
                 },
             ],
             describe: [200, { name: 'get_me', description: 'd', inputSchema: {} }],
-            search: [200, { results: [] }],
-            categories: [200, { categories: [{ category: 'Developer Tools', tools: 3 }] }],
+            search: [
+                200,
+                {
+                    results: [
+                        {
+                            query: 'who am i',
+                            servers: [
+                                {
+                                    server: 'github',
+                                    totalAllowedTools: 3,
+                                    tools: [{ name: 'get_me' }],
+                                    hasMoreCandidates: true,
+                                },
+                            ],
+                            hasMoreCandidates: true,
+                            hasMoreServers: false,
+                            nextOffset: 3,
+                        },
+                    ],
+                },
+            ],
             triggers: [
                 200,
                 { server: 'composio:gmail', triggers: [{ trigger: 'NEW', title: 'New' }] },
@@ -246,15 +270,11 @@ describe.runIf(python)('zenera.mcp', () => {
         expect(me.ok.login).toBe('ann');
         expect(me.ok.big).toHaveLength(200_000);
         await outcome('mcp.describe("github", "get_me")', env);
-        await outcome('mcp.search("who am i", server="github", limit=3)', env);
-        await outcome(
-            'mcp.search(["send an email"], category="Communication", backend="composio")',
-            env,
-        );
-        expect((await outcome('mcp.categories()', env)).ok).toEqual([
-            { category: 'Developer Tools', tools: 3 },
-        ]);
-        await outcome('mcp.servers(category="Developer Tools")', env);
+        const found = await outcome('mcp.search("who am i", server="github", limit=3)', env);
+        expect(found.ok.results[0].servers[0].tools).toEqual([{ name: 'get_me' }]);
+        expect(found.ok.results[0].nextOffset).toBe(3);
+        await outcome('mcp.search(["send an email"], backend="composio", offset=3)', env);
+        await outcome('mcp.servers(query="find news", limit=2, offset=4)', env);
         expect((await outcome('mcp.triggers("composio:gmail")', env)).ok).toEqual([
             { trigger: 'NEW', title: 'New' },
         ]);
@@ -265,7 +285,6 @@ describe.runIf(python)('zenera.mcp', () => {
             'describe',
             'search',
             'search',
-            'categories',
             'servers',
             'triggers',
             'triggers',
@@ -275,12 +294,25 @@ describe.runIf(python)('zenera.mcp', () => {
         expect(b.seen[3].body).toEqual({ queries: ['who am i'], server: 'github', limit: 3 });
         expect(b.seen[4].body).toEqual({
             queries: ['send an email'],
-            category: 'Communication',
             backend: 'composio',
+            offset: 3,
         });
-        expect(b.seen[6].body).toEqual({ category: 'Developer Tools' });
-        expect(b.seen[7].body).toEqual({ server: 'composio:gmail' });
-        expect(b.seen[8].body).toEqual({ server: 'composio:gmail', trigger: 'NEW' });
+        expect(b.seen[5].body).toEqual({ query: 'find news', limit: 2, offset: 4 });
+        expect(b.seen[6].body).toEqual({ server: 'composio:gmail' });
+        expect(b.seen[7].body).toEqual({ server: 'composio:gmail', trigger: 'NEW' });
+    });
+
+    it('does not expose categories or accept removed category filters', async () => {
+        const absent = await py('from zenera import mcp\nassert not hasattr(mcp, "categories")');
+        expect(absent.status).toBe(0);
+        for (const expression of [
+            'mcp.servers(category="Research")',
+            'mcp.search("news", category="Research")',
+        ]) {
+            const result = await py(`from zenera import mcp\n${expression}`);
+            expect(result.status).not.toBe(0);
+            expect(result.stderr).toMatch(/TypeError: .*unexpected keyword argument 'category'/);
+        }
     });
 
     it('raises for a service not connected, a tool error, and what the broker refuses', async () => {

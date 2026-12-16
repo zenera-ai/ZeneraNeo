@@ -10,7 +10,8 @@ signed-in user. Nothing about this is configurable from the project.
 
 ## 1. `mcp_servers` - what this run can use
 
-Optional `category` and `backend` narrow the list.
+Optional `query` ranks providers by a task; `backend` deliberately narrows the list.
+Start task discovery with `mcp_search` instead of listing all providers.
 
 ```json
 {
@@ -19,7 +20,6 @@ Optional `category` and `backend` narrow the list.
             "server": "bifrost:GitHub_Remote",
             "title": "GitHub_Remote",
             "backend": "bifrost",
-            "category": "Developer Tools",
             "description": "GitHub's official MCP server...",
             "tools": 41
         },
@@ -27,7 +27,6 @@ Optional `category` and `backend` narrow the list.
             "server": "composio:gmail",
             "title": "Gmail",
             "backend": "composio",
-            "category": "Communication",
             "description": "Gmail is Google's email service...",
             "tools": 61
         }
@@ -36,42 +35,15 @@ Optional `category` and `backend` narrow the list.
 ```
 
 The servers enabled for the project, and for each its name as the other tools
-take it (`<backend>:<server>`), what it is, its category and the number of tools
+take it (`<backend>:<server>`), what it is and the number of tools
 the project allows. This is the authority: a server not listed is refused by
-every other call. It is cheap. Call it once per run, before naming a server that
-memory or a skill did not supply.
+every other call. Search results also supply valid server names, so listing is
+not a prerequisite to search. With `query`, examples and continuation metadata
+follow the same tool-budget pagination as `mcp_search`.
 
 The same app can be enabled from two backends - `bifrost:GitHub_Remote` and
 `composio:github` - as separate connections with different tools. A skill names
 one of them in full.
-
-## 1a. `mcp_categories` - what kinds of services there are
-
-No arguments.
-
-```json
-{
-    "categories": [
-        {
-            "category": "Communication",
-            "servers": [{ "server": "composio:gmail", "title": "Gmail" }],
-            "tools": 61
-        },
-        {
-            "category": "Developer Tools",
-            "servers": [{ "server": "bifrost:GitHub_Remote", "title": "GitHub_Remote" }],
-            "tools": 41
-        }
-    ]
-}
-```
-
-Only categories with an enabled server. The list a server can be in: AI Tools,
-Analytics, Communication, Customer Support, Design, Developer Tools, E-Commerce,
-Finance, Human Resources, Legal, Lifestyle, Marketing, Productivity, Project
-Management, Research, Sales, Search, and Other. Bifrost servers take theirs
-from Bifrost's MCP library; Composio's toolkits are mapped from Composio's own
-tags.
 
 ## 2. `mcp_tools` - one server's tools
 
@@ -91,34 +63,43 @@ cheap. Across runs nothing is kept unless memory keeps it.
 
 ```json
 {
-    "queries": ["create an issue", "post a message to a channel"],
-    "category": "Project Management"
+    "queries": ["create an issue", "post a message to a channel"]
 }
 ```
 
-| Argument             | Meaning                                                                  |
-| -------------------- | ------------------------------------------------------------------------ |
-| `queries`            | 1-8 plain-words actions, one per query; each gets its own ranked list    |
-| `server` / `servers` | Only these servers' tools                                                |
-| `category`           | Only servers in this category (matched loosely: `developer-tools` works) |
-| `backend`            | Only servers of this backend (`bifrost`, `composio`)                     |
-| `method_type`        | `read_only`, `read_write` or `any` (default)                             |
-| `limit`              | Tools per query, 1-20, default 5                                         |
+| Argument             | Meaning                                                               |
+| -------------------- | --------------------------------------------------------------------- |
+| `queries`            | 1-8 plain-words actions, one per query; each gets its own ranked list |
+| `server` / `servers` | Only these servers' tools                                             |
+| `backend`            | Only servers of this backend (`bifrost`, `composio`)                  |
+| `method_type`        | `read_only`, `read_write` or `any` (default)                          |
+| `limit`              | Total tools across groups per query, 1-20, default 5                  |
+| `offset`             | Continue one query and its filters with its `nextOffset`; default 0   |
 
 ```json
 {
     "results": [
         {
             "query": "create an issue",
-            "tools": [
+            "servers": [
                 {
                     "server": "composio:linear",
-                    "name": "LINEAR_CREATE_LINEAR_ISSUE",
-                    "description": "...",
-                    "readOnly": false,
-                    "score": 0.03
+                    "title": "Linear",
+                    "totalAllowedTools": 80,
+                    "tools": [
+                        {
+                            "name": "LINEAR_CREATE_LINEAR_ISSUE",
+                            "description": "...",
+                            "readOnly": false,
+                            "score": 0.03
+                        }
+                    ],
+                    "hasMoreCandidates": true
                 }
-            ]
+            ],
+            "hasMoreCandidates": true,
+            "hasMoreServers": true,
+            "nextOffset": 5
         }
     ],
     "empty": [],
@@ -130,9 +111,15 @@ cheap. Across runs nothing is kept unless memory keeps it.
 It ranks only the tools the project allows, by words and by meaning (`mode`
 `text` when only words were used). Results are the closest tools, not always a
 match. `unavailable` names enabled servers in scope that cannot be used now, so
-the agent can say so instead of using another service. An unknown category is
-a 400 that lists the categories; a backend or category with no enabled server
-is a 404.
+the agent can say so instead of using another service. A backend with no enabled
+server is a 404. Categories were removed; passing a category is a 400.
+
+`totalAllowedTools` is catalog size, not a match count. `hasMoreCandidates` means
+additional retrieved candidates, not confirmed relevant tools. Search within a
+promising server or repeat one query and its filters with `nextOffset` as `offset`.
+`hasMoreServers` means later candidates include providers absent from this page.
+Ordering can change when catalogs or background capability profiles change;
+offsets are not immutable snapshots. Scores are not relevance probabilities.
 
 The procedure that keeps context small:
 
@@ -141,10 +128,10 @@ The procedure that keeps context small:
    (`linear`, `create_issue`) for an exact hit, or `memory_search` with the
    user's question.
 2. **A workflow skill** that names the tool. If one matches, use its route.
-3. **`mcp_search`**, narrowed by `server` when the user named the service, or
-   by `category` when they named a kind of service ("my email").
-4. If nothing fits, **`mcp_categories` or `mcp_servers`**, then search again
-   inside the server or category that fits. `mcp_tools` only for a small server.
+3. **`mcp_search`**, without filters unless the user named a service or you
+   deliberately chose one.
+4. If nothing fits, continue discovery using `nextOffset`, search within a
+   promising server, or use `mcp_servers(query="the action")`. `mcp_tools` only for a small server.
 5. **Match on verb and object** in the names and one-line descriptions:
    `list_`/`search_`/`get_` to read, `create_`/`update_`/`delete_` to write,
    followed by the object (`issue`, `pull_request`, `page`). Prefer a `search_*`
