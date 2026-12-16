@@ -352,6 +352,50 @@ describe('a looping page token', () => {
         expect(await res.json()).toEqual({ results: ['audit1'], cursor: null, has_more: false });
     });
 
+    it('keeps both second pages when ctx.page issues the same cursor for two operations', async () => {
+        b = await boot(
+            'paged.yaml',
+            {
+                listMachines: `export default (req: any, ctx: any) => {
+                    const machines = [{ id: 'm1' }, { id: 'm2' }, { id: 'm3' }];
+                    const p = ctx.page(machines, { token: req.query.cursor, size: 1 });
+                    return { results: p.items, cursor: p.nextToken, has_more: p.hasMore };
+                };`,
+                collectAuditLogs: `export default (req: any, ctx: any) => {
+                    const p = ctx.page(['log1', 'log2', 'log3'], { token: req.body.cursor, size: 1 });
+                    return { results: p.items, cursor: p.nextToken, has_more: p.hasMore };
+                };`,
+            },
+            { server: { maxPages: 2 } },
+        );
+        const { base } = b;
+        const audit = async (cursor?: string) =>
+            (
+                await fetch(`${base}/audit-logs`, {
+                    method: 'POST',
+                    headers: { 'content-type': 'application/json' },
+                    body: JSON.stringify({ cursor }),
+                })
+            ).json();
+
+        const machines = await (await fetch(`${base}/machines`)).json();
+        const logs = await audit();
+        expect(machines.cursor).toEqual(expect.any(String));
+        expect(logs.cursor).toBe(machines.cursor);
+
+        const next = await fetch(`${base}/machines?cursor=${encodeURIComponent(machines.cursor)}`);
+        expect(await next.json()).toEqual({
+            results: [{ id: 'm2' }],
+            cursor: null,
+            has_more: false,
+        });
+        expect(await audit(logs.cursor)).toEqual({
+            results: ['log2'],
+            cursor: null,
+            has_more: false,
+        });
+    });
+
     it('terminates pagination at maxPages', async () => {
         b = await boot(
             'paged.yaml',
