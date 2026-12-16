@@ -352,6 +352,103 @@ describe('a looping page token', () => {
         expect(await res.json()).toEqual({ results: ['audit1'], cursor: null, has_more: false });
     });
 
+    it('serves exactly 200 pages for the configured operation alongside an ordinary list', async () => {
+        const list = `
+export default (req: any, ctx: any) => {
+    const p = ctx.page(['one', 'two', 'three'], {
+        token: req.query.cursor, size: req.query.page_size,
+    });
+    return { results: p.items, cursor: p.nextToken, has_more: p.hasMore };
+};`;
+        b = await boot(
+            'long-paged.yaml',
+            { listMachines: list, listOrdinary: list },
+            {
+                server: { maxPages: 2 },
+            },
+        );
+        const fixtures = ['one', 'two', 'three'];
+        const seen = new Set<string>();
+        let cursor: string | null = null;
+        for (let page = 1; page <= 200; page++) {
+            const url = new URL('/machines?page_size=1', b.base);
+            if (cursor !== null) url.searchParams.set('cursor', cursor);
+            const res = await fetch(url);
+            expect(res.status).toBe(200);
+            const body = (await res.json()) as {
+                results: string[];
+                cursor: string | null;
+                has_more: boolean;
+            };
+            expect(body.results).toEqual([fixtures[(page - 1) % fixtures.length]]);
+            expect(body.has_more).toBe(page < 200);
+            if (page < 200) {
+                expect(typeof body.cursor).toBe('string');
+                expect(seen.has(body.cursor!)).toBe(false);
+                seen.add(body.cursor!);
+            } else {
+                expect(body.cursor).toBeNull();
+                // Repeating the final request should return the same last page.
+                expect(await (await fetch(url)).json()).toEqual(body);
+            }
+            cursor = body.cursor;
+
+            if (page === 2) {
+                expect(await (await fetch(url)).json()).toEqual(body);
+            }
+            if (page === 1) {
+                const ordinary = await (await fetch(`${b.base}/ordinary?page_size=1`)).json();
+                expect(ordinary.cursor).toBe(cursor); // same offsets, separate operations
+                const next = new URL('/ordinary?page_size=1', b.base);
+                next.searchParams.set('cursor', ordinary.cursor);
+                expect(await (await fetch(next)).json()).toEqual({
+                    results: ['two'],
+                    cursor: null,
+                    has_more: false,
+                });
+            }
+        }
+        expect(seen.size).toBe(199);
+        expect(b.model.world).toHaveLength(0);
+    }, 15000);
+
+    it('serves unique items within a page when the requested size exceeds the fixture', async () => {
+        b = await boot(
+            'long-paged.yaml',
+            {
+                listMachines: `export default (req: any, ctx: any) => {
+                const p = ctx.page(['one', 'two'], {
+                    token: req.query.cursor, size: req.query.page_size,
+                });
+                return { results: p.items, cursor: p.nextToken, has_more: p.hasMore };
+            };`,
+            },
+            { server: { regenLimit: 0 } },
+        );
+        const url = new URL('/machines?page_size=5', b.base);
+        const first = await fetch(url);
+        expect(first.status, await first.clone().text()).toBe(200);
+        const body = await first.json();
+        expect(body).toMatchObject({ results: ['one', 'two'], has_more: true });
+        url.searchParams.set('cursor', body.cursor);
+        const second = await fetch(url);
+        expect(second.status).toBe(200);
+        const next = await second.json();
+        expect(next).toMatchObject({ results: ['one', 'two'], has_more: true });
+        expect(next.cursor).not.toBe(body.cursor);
+    });
+
+    it('still cuts an echoed token on a configured long list', async () => {
+        b = await boot('long-paged.yaml', {
+            listMachines: `export default (req: any) => ({
+                results: ['one'], cursor: req.query.cursor, has_more: true,
+            });`,
+        });
+        const res = await fetch(`${b.base}/machines?cursor=repeat`);
+        expect(await res.json()).toEqual({ results: ['one'], cursor: null, has_more: false });
+        expect(b.log.at(-1)).toContain('cut a looping page token');
+    });
+
     it('terminates pagination at maxPages', async () => {
         b = await boot(
             'paged.yaml',

@@ -208,6 +208,24 @@ advances and is absent on the last page; it is walked before it is kept; and at
 request time a repeated or cycling token is cut, and streams are capped to a
 random 1-10 pages. `GET /__gym/routes` reports the shape recognised.
 
+Set `x-gym-pages` on one OpenAPI or Swagger operation to serve a long list.
+
+```yaml
+paths:
+    /machines:
+        get:
+            operationId: listMachines
+            x-gym-pages: 200
+            # Keep the operation's parameters and responses here.
+```
+
+The operation must declare pagination with a next token that can be omitted or
+set to null. For a nonempty result, `ctx.page` serves that many pages at a
+constant page size. Keep the size and filters fixed while following a cursor.
+The runtime repeats fixture records across pages and may return a shorter page
+when the fixture contains fewer items than requested. An empty match stays
+empty. The server still cuts repeated and cycling tokens.
+
 A path key with a query string on it — `/x/{id}?action=retry` — is read for what
 it means: the path is the part before the `?`, and each pair after it becomes a
 required query value that tells those operations apart.

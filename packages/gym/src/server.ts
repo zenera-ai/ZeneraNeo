@@ -390,9 +390,10 @@ async function handle(
         seed: seedFor(opts.seed, operation, pathParams, url.searchParams),
     };
 
+    const pageOptions = { pageCount: operation.paging?.pageCount };
     let outcome: Outcome;
     try {
-        outcome = await opts.box.run(operation.key, input);
+        outcome = await opts.box.run(operation.key, input, pageOptions);
     } catch (err) {
         if (err instanceof WorkerUnavailable) {
             await workerDown(err, { requestBody: body, cacheStatus });
@@ -540,7 +541,7 @@ async function handle(
             );
 
             // Re-run the request with the newly regenerated handler
-            outcome = await opts.box.run(operation.key, input);
+            outcome = await opts.box.run(operation.key, input, pageOptions);
             if (
                 outcome.ok &&
                 outcome.status === undefined &&
@@ -671,7 +672,14 @@ function cut(
     }
     const sent = getSentToken(query, body, paging);
     if (limiter) {
-        return limiter.process(operation.key, streamKey, sent, value, paging);
+        // Different page sizes can produce the same offset at different page numbers.
+        const size =
+            paging.pageCount !== undefined && paging.size
+                ? (query.get(paging.size) ??
+                  (body as Record<string, unknown> | undefined)?.[paging.size])
+                : undefined;
+        const stream = size === undefined ? streamKey : JSON.stringify([streamKey, size]);
+        return limiter.process(operation.key, stream, sent, value, paging);
     }
     if (sent !== undefined && cutLoop(value, paging, sent)) {
         return { cut: true, reason: 'cut a looping page token' };

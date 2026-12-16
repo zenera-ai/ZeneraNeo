@@ -196,6 +196,11 @@ function pagination(paging: Paging): string[] {
             : `{ offset: ${where}.${paging.param}`;
     const size = paging.size ? `, size: ${where}.${paging.size}` : '';
     const lines = ['PAGINATION', `  This operation pages: \`ctx.page(items, ${from}${size} })\`.`];
+    if (paging.pageCount !== undefined) {
+        lines.push(
+            '  Pass nonempty matching fixtures to ctx.page. The runtime sets the configured page count, including a shorter count during judging.',
+        );
+    }
     if (paging.next) {
         const end = paging.nextNullable
             ? 'null'

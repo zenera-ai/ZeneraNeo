@@ -43,6 +43,21 @@ describe('paging', () => {
         });
     });
 
+    it('derives a virtual page from its offset on each call', () => {
+        const opts = { offset: 398, size: 2 };
+        const last = page(['a', 'b', 'c'], opts, 200);
+        expect(last).toEqual({
+            items: ['c', 'a'],
+            nextToken: null,
+            nextOffset: null,
+            total: 400,
+            hasMore: false,
+        });
+        expect(page(['a', 'b', 'c'], opts, 200)).toEqual(last);
+        expect(page(['a', 'b', 'c'], { ...opts, offset: 400 }, 200).items).toEqual([]);
+        expect(page([], { size: 2 }, 200)).toMatchObject({ items: [], hasMore: false });
+    });
+
     // A token it cannot read is the end of the list, never the start of it:
     // the start again is how a client loops forever.
     it('answers an unreadable token with an empty last page', () => {
