@@ -182,7 +182,9 @@ export function parseBatch(body: string, base: string, where: string): BatchRequ
         if (raw[key] !== undefined) {
             throw usageError(
                 `${where}: "${key}" is not part of a batch file`,
-                `it applies to every item, so it is a flag: --${key}`,
+                key === 'workspace'
+                    ? 'omit it or set "workspace" on individual items using distinct directories'
+                    : `it applies to every item, so it is a flag: --${key}`,
             );
         }
     }
