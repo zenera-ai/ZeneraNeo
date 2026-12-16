@@ -83,6 +83,19 @@ If a result instead contains `auth_required` and `connect_url`, give the user
 the link, say in one sentence what it connects, and stop. Call again only after
 they say they have connected.
 
+## Guardrails
+
+The chat may check an `mcp_call` before it runs, by the chat's security level:
+
+- It may wait while the chat asks the user to approve it. If they approve, you
+  get the result as usual. If they deny it, the call fails: go on without it,
+  and do not make the same call again unless they ask.
+- It may be refused with _"Blocked by guardrails: …"_. The call did not run.
+  Tell the user what you wanted to do and why it was blocked, and do not try
+  it another way.
+- _"guardrails are unavailable"_: the check itself failed. Try again once, then
+  tell the user.
+
 ## Doing it again from code
 
 When the user wants something you did with `mcp_call` again - "do it again",

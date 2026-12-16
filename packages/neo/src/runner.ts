@@ -155,6 +155,22 @@ export interface RunnerOptions<TCtx = unknown> {
      */
     onModelError?: ModelErrorHandler;
     /**
+     * Asked before each tool call runs, after its `before_tool_call` event: a
+     * guardrail. Nothing runs the call; `{ deny }` records the message as the
+     * call's failed result without running it, so the model reads why;
+     * `{ suspend }` suspends the run at the call as a tool's own `suspend` does,
+     * and resuming with `rerun` runs it again — and asks again. In a fork branch
+     * a suspend becomes a deny, as it does for tools. A hook that throws denies
+     * the call: a check that could not be made must not let it through.
+     */
+    onToolCall?: ToolCallHook;
+    /**
+     * Told about each tool result once it is recorded, including answers to
+     * suspended calls and denied calls. Not awaited: it cannot slow the run, and
+     * what it throws or rejects with is dropped (the host's hook logs its own).
+     */
+    onToolResult?: ToolResultHook;
+    /**
      * How long a model call that keeps failing for a reason that may pass (a
      * 5xx, a dropped connection, a 429) is made again before the run stops.
      * Each wait is announced with a `model_retry` event. A run that runs out of
@@ -196,6 +212,51 @@ export type ModelErrorHandler = (
     err: unknown,
     ctx: ModelErrorContext,
 ) => SuspendSpec | undefined | Promise<SuspendSpec | undefined>;
+
+/** A tool call as a guardrail sees it: its arguments as the model wrote them. */
+export interface ToolCallInfo {
+    callId: string;
+    name: string;
+    /** the arguments' JSON text, unparsed (it may not be valid JSON) */
+    args: string;
+}
+
+/** What `onToolCall` is told. */
+export interface ToolCallContext {
+    call: ToolCallInfo;
+    /**
+     * Every call of the model answer this one belongs to that has not run yet,
+     * this one included, in order: a guardrail can judge them together.
+     */
+    answerCalls: ToolCallInfo[];
+    state: AgentState;
+    /** set inside a fork branch, where a suspend becomes a deny */
+    branch?: BranchRef;
+}
+
+/** Nothing: run it. */
+export type ToolCallVerdict = undefined | { suspend: SuspendSpec } | { deny: string };
+
+export type ToolCallHook = (ctx: ToolCallContext) => ToolCallVerdict | Promise<ToolCallVerdict>;
+
+/** A recorded tool result as a guardrail sees it. */
+export interface ToolResultInfo {
+    /** the `tool_result` node's id */
+    nodeId: string;
+    callId: string;
+    name: string;
+    output: string;
+    isError: boolean;
+}
+
+export type ToolResultHook = (
+    result: ToolResultInfo,
+    ctx: { state: AgentState; branch?: BranchRef },
+) => void | Promise<void>;
+
+/** What the model is told when a guardrail check itself failed. */
+export const GUARD_FAILED_MESSAGE =
+    'error: the guardrail check for this call failed, so it did not run; try again later';
 
 export interface RunOptions<T = string, TCtx = unknown> {
     context?: TCtx;
@@ -246,6 +307,8 @@ export class AgentRunner<TCtx = unknown> {
     readonly #recordRequests: boolean;
     readonly #clock: IdClock;
     readonly #onModelError?: ModelErrorHandler;
+    readonly #onToolCall?: ToolCallHook;
+    readonly #onToolResult?: ToolResultHook;
     readonly #retry: Required<ModelRetryPolicy>;
 
     constructor(opts: RunnerOptions<TCtx> = {}) {
@@ -253,6 +316,8 @@ export class AgentRunner<TCtx = unknown> {
         this.#context = opts.context;
         this.#clock = opts.clock ?? systemClock;
         this.#onModelError = opts.onModelError;
+        this.#onToolCall = opts.onToolCall;
+        this.#onToolResult = opts.onToolResult;
         this.#retry = { ...DEFAULT_MODEL_RETRY, ...opts.modelRetry };
         this.services =
             opts.services ??
@@ -394,9 +459,74 @@ export class AgentRunner<TCtx = unknown> {
             const node = appended(was, state).find((n) => n.type === 'tool_result');
             if (node) {
                 yield tag(state, undefined, { type: 'after_tool_call', state, node });
+                this.#toolResult(node, state, undefined);
             }
         }
         return state;
+    }
+
+    /** Asks the `onToolCall` hook about `call`; nothing when there is no hook. */
+    async #checkToolCall(
+        state: AgentState,
+        call: PendingToolCall,
+        answer: readonly PendingToolCall[],
+        branch: BranchRef | undefined,
+    ): Promise<ToolCallVerdict> {
+        const hook = this.#onToolCall;
+        if (!hook) {
+            return undefined;
+        }
+        let verdict: ToolCallVerdict;
+        try {
+            const infos = await Promise.all(
+                answer.map(async (c) => ({
+                    callId: c.callId,
+                    name: c.name,
+                    args: await this.services.payloads.get(c.args),
+                })),
+            );
+            const info = infos.find((c) => c.callId === call.callId) ?? {
+                callId: call.callId,
+                name: call.name,
+                args: await this.services.payloads.get(call.args),
+            };
+            verdict = await hook({ call: info, answerCalls: infos, state, branch });
+        } catch (e) {
+            return {
+                deny: `${GUARD_FAILED_MESSAGE} (${e instanceof Error ? e.message : String(e)})`,
+            };
+        }
+        if (verdict && 'suspend' in verdict && branch) {
+            return {
+                deny:
+                    `error: ${call.name} needs a person and cannot wait inside a fork branch` +
+                    (verdict.suspend.message ? `: ${verdict.suspend.message}` : ''),
+            };
+        }
+        return verdict;
+    }
+
+    /** Tells the `onToolResult` hook about a recorded result, without waiting for it. */
+    #toolResult(node: TrajectoryNode, state: AgentState, branch: BranchRef | undefined): void {
+        const hook = this.#onToolResult;
+        if (!hook || node.type !== 'tool_result') {
+            return;
+        }
+        void (async () => {
+            const output = await this.services.payloads.get(node.result);
+            await hook(
+                {
+                    nodeId: node.id,
+                    callId: node.callId,
+                    name: node.name,
+                    output,
+                    isError: node.isError,
+                },
+                { state, branch },
+            );
+        })().catch(() => {
+            // Dropped on purpose (see RunnerOptions.onToolResult): the host's hook logs its own.
+        });
     }
 
     #env<T>(opts: RunOptions<T, TCtx>): Kernel.KernelEnv {
@@ -622,7 +752,18 @@ export class AgentRunner<TCtx = unknown> {
                     for (const call of runnable) {
                         yield tag(state, branch, { type: 'before_tool_call', state, call });
                         const was = state;
-                        const ran = await this.#runTool(state, tools, call, opts);
+                        const verdict = await this.#checkToolCall(
+                            state,
+                            call,
+                            runnable.slice(runnable.indexOf(call)),
+                            branch,
+                        );
+                        const ran =
+                            verdict && 'deny' in verdict
+                                ? { output: verdict.deny, isError: true }
+                                : verdict && 'suspend' in verdict
+                                  ? verdict
+                                  : await this.#runTool(state, tools, call, opts);
                         if ('suspend' in ran) {
                             state = Kernel.applySuspension(
                                 state,
@@ -638,6 +779,7 @@ export class AgentRunner<TCtx = unknown> {
                         const node = added.find((n) => n.type === 'tool_result');
                         if (node) {
                             yield tag(state, branch, { type: 'after_tool_call', state, node });
+                            this.#toolResult(node, state, branch);
                         }
                         const handoff = added.find((n) => n.type === 'handoff');
                         if (handoff) {

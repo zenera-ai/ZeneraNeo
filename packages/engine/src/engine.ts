@@ -397,6 +397,8 @@ export async function openEngine(opts: EngineOptions): Promise<Engine> {
             recordRequests: true,
             model: opts.model ? project.models.model(opts.model) : undefined,
             onModelError: loaded.onModelError,
+            onToolCall: loaded.onToolCall,
+            onToolResult: loaded.onToolResult,
             ...(opts.modelRetry ? { modelRetry: opts.modelRetry } : {}),
         });
 

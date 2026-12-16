@@ -1,6 +1,6 @@
 // Tests for plugins.ts: loading and closing plugins, name and group clashes, plugin tools selected by
 // `group:*` in a project, ZEN_PLUGINS imports and warnings, ZEN_PLUGINS refused in a project .env, and
-// the plugins' modelError hooks combined into one runner hook.
+// the plugins' modelError, toolCall and toolResult hooks combined into runner hooks.
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -106,6 +106,63 @@ describe('loadPlugins', () => {
     it('modelError: no hook at all when no plugin has one', async () => {
         expect(
             (await loadPlugins([plugin('mcp', [])], ctx(), builtins)).onModelError,
+        ).toBeUndefined();
+    });
+
+    it('toolCall: the first answer wins, a throwing plugin denies, user and session are passed', async () => {
+        const seen: unknown[] = [];
+        const quiet: ZenPlugin = { name: 'quiet', toolCall: () => undefined };
+        const guard: ZenPlugin = {
+            name: 'guard',
+            toolCall: (c) => {
+                seen.push(c);
+                return c.call.name === 'send' ? { deny: 'blocked' } : undefined;
+            },
+        };
+        const loaded = await loadPlugins([quiet, guard], ctx(), builtins);
+        const at = (name: string) => {
+            const call = { callId: 'c1', name, args: '{}' };
+            return { call, answerCalls: [call], state: {} as never };
+        };
+        expect(await loaded.onToolCall!(at('send'))).toEqual({ deny: 'blocked' });
+        expect(await loaded.onToolCall!(at('read'))).toBeUndefined();
+        expect(seen[0]).toMatchObject({ user: { id: 'u-1' }, call: { name: 'send' } });
+
+        const broken = await loadPlugins(
+            [{ name: 'broken', toolCall: () => Promise.reject(new Error('down')) }],
+            ctx(),
+            builtins,
+        );
+        warnings.length = 0;
+        const verdict = await broken.onToolCall!(at('send'));
+        expect(verdict).toMatchObject({ deny: expect.stringContaining('down') });
+        expect(warnings[0]).toContain('plugin broken: toolCall send c1 failed');
+    });
+
+    it('toolResult: every plugin is told; one that throws is logged', async () => {
+        const told: string[] = [];
+        const loaded = await loadPlugins(
+            [
+                { name: 'a', toolResult: (r) => void told.push(`a:${r.output}`) },
+                {
+                    name: 'b',
+                    toolResult: () => {
+                        throw new Error('boom');
+                    },
+                },
+            ],
+            ctx(),
+            builtins,
+        );
+        warnings.length = 0;
+        await loaded.onToolResult!(
+            { nodeId: 'n1', callId: 'c1', name: 'send', output: 'ok', isError: false },
+            { state: {} as never },
+        );
+        expect(told).toEqual(['a:ok']);
+        expect(warnings).toEqual(['plugin b: toolResult send c1 failed: boom']);
+        expect(
+            (await loadPlugins([plugin('mcp', [])], ctx(), builtins)).onToolCall,
         ).toBeUndefined();
     });
 

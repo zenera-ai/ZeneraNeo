@@ -1,19 +1,28 @@
 // Plugins: tools a host brings to the engine (ZenPlugin) - loading them, checking their names
 // against the built-ins, closing them, and the ones the machine names in ZEN_PLUGINS. A plugin
-// may also say where sandboxes run (SandboxProvider) - a sandbox service instead of podman - and
-// whether a failed model call should suspend the run instead of failing it (modelError).
+// may also say where sandboxes run (SandboxProvider) - a sandbox service instead of podman -
+// whether a failed model call should suspend the run instead of failing it (modelError), and
+// guard each tool call before it runs (toolCall: run / deny / suspend) and see each result (toolResult).
 // Used by: engine.ts (openEngine asks every plugin for its tools); the CLI's `zen check`
 // (machinePluginTools, cli/src/validate.ts); hosts such as ZeneraLite's project pod (EngineOptions.plugins).
 import {
     explain,
+    GUARD_FAILED_MESSAGE,
     isOutOfCredits,
     ProviderError,
+    type AgentState,
     type AnyTool,
+    type BranchRef,
     type ModelErrorHandler,
     type RunIdentity,
     type SandboxConfig,
     type SandboxFactory,
     type SuspendSpec,
+    type ToolCallContext,
+    type ToolCallHook,
+    type ToolCallVerdict,
+    type ToolResultHook,
+    type ToolResultInfo,
 } from '@zenera/neo';
 import { isAbsolute } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -75,6 +84,19 @@ export interface ZenPlugin {
         err: unknown,
         ctx: ModelErrorPluginContext,
     ): SuspendSpec | undefined | Promise<SuspendSpec | undefined>;
+    /**
+     * A guardrail, asked before each tool call runs (see
+     * `RunnerOptions.onToolCall`): nothing runs it, `{ deny: message }` fails
+     * it with that message for the model, `{ suspend }` waits for a person.
+     * Plugins are asked in order and the first answer wins. A plugin that
+     * throws denies the call and is logged. Only asked for plugins asked for tools.
+     */
+    toolCall?(ctx: ToolCallPluginContext): ToolCallVerdict | Promise<ToolCallVerdict>;
+    /**
+     * Told about each tool result once recorded; not awaited. A plugin that
+     * throws is logged.
+     */
+    toolResult?(result: ToolResultInfo, ctx: ToolResultPluginContext): void | Promise<void>;
     /** Called when the engine closes, or when it fails to open after the plugin was asked. */
     close?(): void | Promise<void>;
 }
@@ -95,6 +117,19 @@ export interface ModelErrorPluginContext {
     /** the gateway's spending limit is used up (Bifrost's 402 `budget_exceeded`) */
     outOfCredits: boolean;
     /** who the run acts for, when anyone */
+    user?: RunIdentity;
+    session?: SessionPaths;
+}
+
+/** What a plugin's `toolCall` is told: the runner's context, plus who and where. */
+export interface ToolCallPluginContext extends ToolCallContext {
+    user?: RunIdentity;
+    session?: SessionPaths;
+}
+
+export interface ToolResultPluginContext {
+    state: AgentState;
+    branch?: BranchRef;
     user?: RunIdentity;
     session?: SessionPaths;
 }
@@ -180,6 +215,10 @@ export interface LoadedPlugins {
     tools: AnyTool[];
     /** Asks the plugins' `modelError` hooks in order; absent when no plugin has one. */
     onModelError?: ModelErrorHandler;
+    /** Asks the plugins' `toolCall` hooks in order; absent when no plugin has one. */
+    onToolCall?: ToolCallHook;
+    /** Tells every plugin with `toolResult`; absent when none has one. */
+    onToolResult?: ToolResultHook;
     /** Closes every plugin that was asked for tools, latest first. Never throws: failures are warnings. */
     close(): Promise<void>;
 }
@@ -252,7 +291,66 @@ export async function loadPlugins(
         await close();
         throw err;
     }
-    return { tools, onModelError: modelErrorHandler(asked, ctx), close };
+    return {
+        tools,
+        onModelError: modelErrorHandler(asked, ctx),
+        onToolCall: toolCallHandler(asked, ctx),
+        onToolResult: toolResultHandler(asked, ctx),
+        close,
+    };
+}
+
+/** One runner hook over the plugins that have `toolCall`, asked in order. */
+function toolCallHandler(
+    plugins: readonly ZenPlugin[],
+    ctx: PluginContext,
+): ToolCallHook | undefined {
+    const hooked = plugins.filter((p) => p.toolCall);
+    if (!hooked.length) {
+        return undefined;
+    }
+    return async (call) => {
+        const info: ToolCallPluginContext = { ...call, user: ctx.user, session: ctx.session };
+        for (const plugin of hooked) {
+            try {
+                const verdict = await plugin.toolCall!(info);
+                if (verdict) {
+                    return verdict;
+                }
+            } catch (err) {
+                ctx.logger.warn(
+                    `plugin ${plugin.name}: toolCall ${call.call.name} ${call.call.callId} failed; denying the call: ${message(err)}`,
+                );
+                return { deny: `${GUARD_FAILED_MESSAGE} (${message(err)})` };
+            }
+        }
+        return undefined;
+    };
+}
+
+/** One runner hook telling every plugin that has `toolResult`. */
+function toolResultHandler(
+    plugins: readonly ZenPlugin[],
+    ctx: PluginContext,
+): ToolResultHook | undefined {
+    const hooked = plugins.filter((p) => p.toolResult);
+    if (!hooked.length) {
+        return undefined;
+    }
+    return async (result, run) => {
+        const info: ToolResultPluginContext = { ...run, user: ctx.user, session: ctx.session };
+        await Promise.all(
+            hooked.map(async (plugin) => {
+                try {
+                    await plugin.toolResult!(result, info);
+                } catch (err) {
+                    ctx.logger.warn(
+                        `plugin ${plugin.name}: toolResult ${result.name} ${result.callId} failed: ${message(err)}`,
+                    );
+                }
+            }),
+        );
+    };
 }
 
 /** One runner hook over the plugins that have `modelError`, asked in order. */
