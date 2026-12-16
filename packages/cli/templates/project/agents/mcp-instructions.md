@@ -96,6 +96,12 @@ The chat may check an `mcp_call` before it runs, by the chat's security level:
 - _"guardrails are unavailable"_: the check itself failed. Try again once, then
   tell the user.
 
+Calls from code (`zenera.mcp`) are checked too, but code cannot wait for the
+user. A script's change is refused with _"Blocked by guardrails: … call it once
+with mcp_call first"_ until that tool has been allowed for an `mcp_call` in this
+chat: make one such call yourself, then run the script again. Under a Strict or
+Read-only chat, code cannot make changes at all: make them with `mcp_call`.
+
 ## Doing it again from code
 
 When the user wants something you did with `mcp_call` again - "do it again",
