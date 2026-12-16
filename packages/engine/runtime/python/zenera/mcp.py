@@ -6,14 +6,14 @@ only a short-lived token, never a credential of the service::
 
     from zenera import mcp
 
-    mcp.servers()             # [{"server": "bifrost:github", "title", "category", "tools": 40}, ...]
-    mcp.categories()          # [{"category": "Developer Tools", "servers": [...], "tools": 40}, ...]
+    mcp.servers()             # [{"server": "bifrost:github", "title": "GitHub", "tools": 40}, ...]
+    mcp.servers(query="find company news")          # ranked services with example tools
     mcp.tools("bifrost:github")                     # [{"name": ..., "description": ...}, ...]
     mcp.describe("bifrost:github", "list_issues")   # {"name", "description", "inputSchema"}
     mcp.triggers("composio:gmail")                  # [{"trigger", "title", "description", "delivery"}]
     mcp.triggers("composio:gmail", "GMAIL_NEW_GMAIL_MESSAGE")   # + "config", "fields"
     mcp.search(["list open issues"], server="bifrost:github")
-    mcp.search(["send an email"], category="Communication")
+    mcp.search(["send an email"])                  # results grouped by server
 
     r = mcp.call("bifrost:github", "list_issues", {"owner": "acme", "repo": "api"})
     r.json()                                        # structuredContent, else the text as JSON
@@ -45,7 +45,6 @@ __all__ = [
     "McpToolError",
     "McpUnavailable",
     "call",
-    "categories",
     "describe",
     "search",
     "servers",
@@ -179,22 +178,26 @@ def _post(op: str, body: Dict[str, Any]) -> Any:
 
 
 def servers(
-    category: Optional[str] = None, backend: Optional[str] = None
+    query: Optional[str] = None,
+    backend: Optional[str] = None,
+    limit: Optional[int] = None,
+    offset: Optional[int] = None,
 ) -> List[Dict[str, Any]]:
-    """The services this code can use: ``[{"server", "title", "backend", "category",
-    "description"?, "tools"}]``, optionally only one category's or backend's."""
+    """Allowed services: server, title, backend, description and tool count.
+
+    With ``query``, ranks services by a task and includes example tools.
+    For continuation metadata and grouped tool results, use ``search``.
+    """
     body: Dict[str, Any] = {}
-    if category is not None:
-        body["category"] = category
+    if query is not None:
+        body["query"] = query
     if backend is not None:
         body["backend"] = backend
+    if limit is not None:
+        body["limit"] = limit
+    if offset is not None:
+        body["offset"] = offset
     return list((_post("servers", body) or {}).get("servers") or [])
-
-
-def categories() -> List[Dict[str, Any]]:
-    """The categories of the services this code can use:
-    ``[{"category", "servers": [{"server", "title"}], "tools"}]``."""
-    return list((_post("categories", {}) or {}).get("categories") or [])
 
 
 def tools(server: str) -> List[Dict[str, Any]]:
@@ -225,26 +228,29 @@ def search(
     method_type: Optional[str] = None,
     limit: Optional[int] = None,
     servers: Optional[Sequence[str]] = None,
-    category: Optional[str] = None,
     backend: Optional[str] = None,
+    offset: Optional[int] = None,
 ) -> Dict[str, Any]:
-    """Tools ranked for each query: ``{"results": [{"query", "tools"}], "unavailable"?}``.
+    """Tools grouped by server for each query: ``{"results": [{"query", "servers"}], ...}``.
 
-    ``server``/``servers``, ``category`` and ``backend`` narrow which services' tools rank.
+    Start without filters. ``server``/``servers`` and ``backend`` deliberately narrow discovery.
+    Groups include ``totalAllowedTools`` (catalog size, not a match count) and
+    ``hasMoreCandidates``. Repeat one query and its filters with ``nextOffset`` as ``offset``
+    to continue, or search within a server. Scores are rankings, not match probabilities.
     """
     body: Dict[str, Any] = {"queries": [queries] if isinstance(queries, str) else list(queries)}
     if server is not None:
         body["server"] = server
     if servers is not None:
         body["servers"] = list(servers)
-    if category is not None:
-        body["category"] = category
     if backend is not None:
         body["backend"] = backend
     if method_type is not None:
         body["method_type"] = method_type
     if limit is not None:
         body["limit"] = limit
+    if offset is not None:
+        body["offset"] = offset
     return _post("search", body) or {}
 
 

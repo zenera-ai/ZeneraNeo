@@ -1,6 +1,6 @@
 ---
 name: zen-mcp
-description: 'MCP servers (GitHub, Linear, Notion, ...) in a Zenera project - the `mcp:*` tool group (`mcp_search`, `mcp_servers`, `mcp_categories`, `mcp_tools`, `mcp_describe`, `mcp_triggers`, `mcp_call`) that Zenera provides, the services' events an agent can wait for (`mcp_triggers` with the `wait` tool), where those tools work and where they only refuse, how to grant them in `agents.yaml`, the house rules `agents/mcp-instructions.md` and `agents/mcp-memory-instructions.md` that reach every agent granted the group, per-workflow skills in `agents/skills`, how an agent discovers, searches and calls a tool, the connect-your-account pause, result limits, and caching tool routes in memory. Load before adding, reviewing or debugging `mcp:*` or any `mcp_*` tool in a project, or a skill or prompt that tells an agent to use an external service through MCP, and whenever `mcp.uninstructed` or `mcp-memory.uninstructed` is reported.'
+description: 'MCP servers (GitHub, Linear, Notion, ...) in a Zenera project - the `mcp:*` tool group (`mcp_search`, `mcp_servers`, `mcp_tools`, `mcp_describe`, `mcp_triggers`, `mcp_call`) that Zenera provides, the services' events an agent can wait for (`mcp_triggers` with the `wait` tool), where those tools work and where they only refuse, how to grant them in `agents.yaml`, the house rules `agents/mcp-instructions.md` and `agents/mcp-memory-instructions.md` that reach every agent granted the group, per-workflow skills in `agents/skills`, how an agent discovers, searches and calls a tool, the connect-your-account pause, result limits, and caching tool routes in memory. Load before adding, reviewing or debugging `mcp:*` or any `mcp_*` tool in a project, or a skill or prompt that tells an agent to use an external service through MCP, and whenever `mcp.uninstructed` or `mcp-memory.uninstructed` is reported.'
 user-invocable: false
 ---
 
@@ -12,18 +12,16 @@ Composio) - reach an agent as **six generic tools** in group `mcp`. A project
 does not declare servers, URLs or credentials. It grants the group and teaches
 its agents how to use it.
 
-| Tool             | Arguments                                                                             | Returns                                                                                                   |
-| ---------------- | ------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
-| `mcp_search`     | `queries`; optional `server`/`servers`, `category`, `backend`, `method_type`, `limit` | `{ results: [{ query, tools: [{ server, name, description, score }] }], unavailable? }`: ranked tools     |
-| `mcp_servers`    | optional `category`, `backend`                                                        | `{ servers: [{ server, title, backend, category, description, tools }] }`: what this run can use          |
-| `mcp_categories` | none                                                                                  | `{ categories: [{ category, servers: [{ server, title }], tools }] }`: what kinds of services are enabled |
-| `mcp_tools`      | `server`                                                                              | `{ tools: [{ name, description }] }`: one-line descriptions, every tool                                   |
-| `mcp_describe`   | `server`, `tool`                                                                      | `{ name, description, inputSchema }`: full text and JSON schema                                           |
-| `mcp_call`       | `server`, `tool`, `arguments`                                                         | `{ isError, content, structuredContent? }`, or a connect request                                          |
+| Tool           | Arguments                                                                           | Returns                                                                                                                                                             |
+| -------------- | ----------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `mcp_search`   | `queries`; optional `server`/`servers`, `backend`, `method_type`, `limit`, `offset` | `{ results: [{ query, servers: [{ server, title, tools, totalAllowedTools, hasMoreCandidates }], hasMoreCandidates, hasMoreServers, nextOffset? }], unavailable? }` |
+| `mcp_servers`  | optional `query`, `backend`, `limit`, `offset`                                      | `{ servers: [{ server, title, backend, description, tools, examples? }] }`: enabled providers, optionally ranked                                                    |
+| `mcp_tools`    | `server`                                                                            | `{ tools: [{ name, description }] }`: one-line descriptions, every tool                                                                                             |
+| `mcp_describe` | `server`, `tool`                                                                    | `{ name, description, inputSchema }`: full text and JSON schema                                                                                                     |
+| `mcp_call`     | `server`, `tool`, `arguments`                                                       | `{ isError, content, structuredContent? }`, or a connect request                                                                                                    |
 
 Servers are named `<backend>:<server>` (`bifrost:GitHub_Remote`,
-`composio:gmail`), and each has one category (Communication, Developer Tools,
-Productivity, ...).
+`composio:gmail`). Discovery is task-first; there are no category filters.
 
 Detail on each reply, the errors and the limits is in
 [references/discovery.md](./references/discovery.md).
@@ -41,7 +39,7 @@ Detail on each reply, the errors and the limits is in
   editor in the app under _Project settings → MCP servers_. You cannot see or
   change either from the project files. Ask the user which servers are enabled
   before naming one in a skill, or write the skill so it discovers them
-  (`mcp_search` with a `category`, `mcp_servers`) instead of assuming. Name a
+  (`mcp_search` with a plain-words action, `mcp_servers(query="...")`) instead of assuming. Name a
   server in full, backend included: the same app can be enabled from two
   backends (`bifrost:GitHub_Remote`, `composio:github`) with different tools.
 - **Each call acts as the signed-in user.** Most servers use per-user OAuth.
@@ -134,21 +132,21 @@ since the two say the same thing twice.
 
 ## 5. When it goes wrong
 
-| Symptom                                                   | Cause and fix                                                                                            |
-| --------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
-| `unknown tool "mcp:*"` at load                            | Not a Zenera environment - §2. Not a project error                                                       |
-| Every call: _"MCP is not available in this run"_          | A terminal, batch or job run. Use the chat or Test tab                                                   |
-| `<server> is not enabled for this project (enabled: ...)` | Enable it in Project settings → MCP servers, or change the skill to a listed server                      |
-| `<server>'s tool <tool> is not enabled for this project`  | The editor restricted that server's tools. Enable the tool or route around it                            |
-| `mcp.uninstructed` / `mcp-memory.uninstructed`            | A house rules file is missing or empty. `zen check --fix`                                                |
-| Agent guesses arguments, call fails validation            | It skipped `mcp_describe`. Check `agents/mcp-instructions.md` is in its prompt (`zen check` lists it)    |
-| Result ends with `truncated: true` and a `note`           | Over 60,000 characters. Ask for less: filters, fields, smaller pages - discovery.md §5                   |
-| Run sits waiting after a call                             | The user has not connected the service. The card is in the chat; nothing to fix in the project           |
-| Agent pastes a link and stops                             | Older host without pause support: `auth_required` + `connect_url`. Correct behaviour                     |
-| Agent polls a service in a loop to notice something new   | Use its events: `wait` with `events` (needs `wait:*`) - §3.8, zen-wait §7                                |
-| Agent re-lists every server's tools every turn            | It skips `mcp_search`, or no workflow skill for the job, or with memory, routes are not committed        |
-| Search finds another service's near matches               | Narrow it: `server`, or a `category` from `mcp_categories`; `unavailable` names servers it could not use |
-| Agent acts on a recalled route that no longer exists      | Memory was trusted over the server. The house rules say to re-describe on any refusal - memory-cache.md  |
+| Symptom                                                   | Cause and fix                                                                                             |
+| --------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| `unknown tool "mcp:*"` at load                            | Not a Zenera environment - §2. Not a project error                                                        |
+| Every call: _"MCP is not available in this run"_          | A terminal, batch or job run. Use the chat or Test tab                                                    |
+| `<server> is not enabled for this project (enabled: ...)` | Enable it in Project settings → MCP servers, or change the skill to a listed server                       |
+| `<server>'s tool <tool> is not enabled for this project`  | The editor restricted that server's tools. Enable the tool or route around it                             |
+| `mcp.uninstructed` / `mcp-memory.uninstructed`            | A house rules file is missing or empty. `zen check --fix`                                                 |
+| Agent guesses arguments, call fails validation            | It skipped `mcp_describe`. Check `agents/mcp-instructions.md` is in its prompt (`zen check` lists it)     |
+| Result ends with `truncated: true` and a `note`           | Over 60,000 characters. Ask for less: filters, fields, smaller pages - discovery.md §5                    |
+| Run sits waiting after a call                             | The user has not connected the service. The card is in the chat; nothing to fix in the project            |
+| Agent pastes a link and stops                             | Older host without pause support: `auth_required` + `connect_url`. Correct behaviour                      |
+| Agent polls a service in a loop to notice something new   | Use its events: `wait` with `events` (needs `wait:*`) - §3.8, zen-wait §7                                 |
+| Agent re-lists every server's tools every turn            | It skips `mcp_search`, or no workflow skill for the job, or with memory, routes are not committed         |
+| Search finds another service's near matches               | Search within a chosen `server`, continue with `nextOffset` as `offset`, or rephrase; check `unavailable` |
+| Agent acts on a recalled route that no longer exists      | Memory was trusted over the server. The house rules say to re-describe on any refusal - memory-cache.md   |
 
 ## References
 

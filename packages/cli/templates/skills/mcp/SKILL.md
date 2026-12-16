@@ -2,7 +2,7 @@
 name: mcp
 description: Using the external services connected to this project (GitHub, Linear, Notion, Jira, Slack and others) through the mcp_* tools - finding the right tool, calling it, paging, and acting safely as the signed-in user. Load before the first call to an external service in a run.
 tags: [mcp, integrations]
-version: 1.1.0
+version: 2.0.0
 ---
 
 # External services (MCP)
@@ -14,12 +14,14 @@ there is changed for real.
 ## The loop
 
 1. **Find the tool.** `mcp_search` with one plain-words query per action, all
-   in one call. Narrow it with `server` when the user named the service, or
-   `category` when they named a kind of service ("my email": Communication,
-   "my calendar": Productivity, "our CRM": Sales).
-2. **Not found?** `mcp_categories` shows what kinds of services are enabled and
-   which servers are in each; `mcp_servers` gives each server's title,
-   category and summary. Search again inside the one that fits. `mcp_tools`
+   in one call. Start without filters; use `server` only when the user named
+   the service or you deliberately chose it. Do not guess categories.
+2. **Explore grouped results.** Each query returns `servers`, each with representative
+   `tools`, `totalAllowedTools` (catalog size, not match count), and `hasMoreCandidates`.
+   Search inside a promising server, or repeat one query and its filters with
+   `nextOffset` as `offset`. More candidates are not guaranteed relevant.
+   `mcp_servers(query="the action")` discovers providers by task; unfiltered
+   `mcp_servers` lists enabled providers. `mcp_tools`
    lists a whole server: only for small ones - some have hundreds of tools.
    Choose by verb and object: `search_*`, `list_*` and `get_*` read;
    `create_*`, `update_*` and `delete_*` write. Prefer a search with a query
