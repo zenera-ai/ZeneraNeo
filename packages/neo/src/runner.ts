@@ -20,7 +20,7 @@ import type { AgentFiles } from './tools/workspace.ts';
 import type { MemoryIndex } from './memory/index.ts';
 import { renderRecollection } from './memory/render.ts';
 import type { Model, ModelRequest, ModelResponse } from './model.ts';
-import { PayloadResolver, type PayloadStore } from './payload.ts';
+import { PayloadResolver, type Payload, type PayloadStore } from './payload.ts';
 import { Services } from './services.ts';
 import { activeSkillNames, type SkillProvider } from './skills.ts';
 import { lastText, turns, type AgentState, type RunResult } from './state.ts';
@@ -232,6 +232,8 @@ export interface ToolCallContext {
     state: AgentState;
     /** set inside a fork branch, where a suspend becomes a deny */
     branch?: BranchRef;
+    /** the text of a payload in `state` (a node's prompt, content, result or summary) */
+    text(p: Payload): Promise<string>;
 }
 
 /** Nothing: run it. */
@@ -490,7 +492,13 @@ export class AgentRunner<TCtx = unknown> {
                 name: call.name,
                 args: await this.services.payloads.get(call.args),
             };
-            verdict = await hook({ call: info, answerCalls: infos, state, branch });
+            verdict = await hook({
+                call: info,
+                answerCalls: infos,
+                state,
+                branch,
+                text: (p) => this.services.payloads.get(p),
+            });
         } catch (e) {
             return {
                 deny: `${GUARD_FAILED_MESSAGE} (${e instanceof Error ? e.message : String(e)})`,

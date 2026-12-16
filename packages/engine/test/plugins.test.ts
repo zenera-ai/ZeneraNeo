@@ -122,7 +122,7 @@ describe('loadPlugins', () => {
         const loaded = await loadPlugins([quiet, guard], ctx(), builtins);
         const at = (name: string) => {
             const call = { callId: 'c1', name, args: '{}' };
-            return { call, answerCalls: [call], state: {} as never };
+            return { call, answerCalls: [call], state: {} as never, text: async () => '' };
         };
         expect(await loaded.onToolCall!(at('send'))).toEqual({ deny: 'blocked' });
         expect(await loaded.onToolCall!(at('read'))).toBeUndefined();

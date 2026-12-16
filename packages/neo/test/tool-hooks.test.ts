@@ -93,6 +93,10 @@ describe('onToolCall', () => {
         expect(res.stopReason).toBe('final');
         expect(sent).toEqual(['a@x.com', 'b@x.com']);
         expect(seen.map((c) => c.call.args)).toEqual(['{"to":"a@x.com"}', '{"to":"b@x.com"}']);
+        // The hook can read the run's texts, e.g. the user's message.
+        const input = seen[0].state.trajectory.find((n) => n.type === 'user_input');
+        const part = input?.type === 'user_input' ? input.content[0] : undefined;
+        expect(part?.type === 'text' ? await seen[0].text(part.text) : '').toBe('email both');
         // The first is told both calls; the second only what is left to run.
         expect(seen[0].answerCalls.map((c) => c.args)).toEqual([
             '{"to":"a@x.com"}',
