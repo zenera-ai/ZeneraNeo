@@ -417,10 +417,26 @@ export class PaginationLimiter {
     readonly #tokens = new Map<string, ActiveToken>();
     readonly #maxPagesFactory: () => number;
     readonly #maxEntries: number;
+    readonly #capFor: (operationKey: string) => number | undefined;
 
-    constructor(maxPages: number | (() => number) = () => randomInt(1, 11), maxEntries = 5000) {
+    constructor(
+        maxPages: number | (() => number) = () => randomInt(1, 11),
+        maxEntries = 5000,
+        capFor: (operationKey: string) => number | undefined = () => undefined,
+    ) {
         this.#maxPagesFactory = typeof maxPages === 'function' ? maxPages : () => maxPages;
         this.#maxEntries = maxEntries;
+        this.#capFor = capFor;
+    }
+
+    /**
+     * The ceiling for one operation: its declared cap when it has one, otherwise
+     * the default random bound. An operation that asked for a long list keeps the
+     * cap off its own walk; every other operation, and every loop or cycle, is cut
+     * exactly as before.
+     */
+    #maxPages(operationKey: string): number {
+        return this.#capFor(operationKey) ?? this.#maxPagesFactory();
     }
 
     process(
@@ -435,7 +451,7 @@ export class PaginationLimiter {
 
         // Case 1: First page (no cursor sent)
         if (sent === undefined) {
-            const maxPages = Math.max(1, this.#maxPagesFactory());
+            const maxPages = Math.max(1, this.#maxPages(operationKey));
             if (maxPages === 1) {
                 if (nextToken !== undefined) {
                     cutPaging(value, paging);
@@ -528,7 +544,7 @@ export class PaginationLimiter {
         // Subcase 2E: Untracked token (first time seen)
         const decodedPage = parsePageFromToken(sent, paging.style);
         if (decodedPage !== undefined) {
-            const maxPages = Math.max(decodedPage, this.#maxPagesFactory());
+            const maxPages = Math.max(decodedPage, this.#maxPages(operationKey));
             if (decodedPage >= maxPages) {
                 cutPaging(value, paging);
                 return {
@@ -550,7 +566,7 @@ export class PaginationLimiter {
         }
 
         // Untracked arbitrary string token (e.g. 'page-1' in server.test.ts)
-        const maxPages = Math.max(2, this.#maxPagesFactory());
+        const maxPages = Math.max(2, this.#maxPages(operationKey));
         if (nextToken !== undefined) {
             this.#tokens.set(nextToken, {
                 operationKey,

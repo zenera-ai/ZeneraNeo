@@ -33,6 +33,7 @@ export type ToWorker =
           db: string;
           input: HandlerRequest;
           bindings: Bindings;
+          pages?: number;
       }
     | { type: 'synthesized'; id: number; call: number; records?: unknown[]; error?: string }
     | { type: 'close'; db: string };
@@ -123,6 +124,7 @@ async function run(message: Extract<ToWorker, { type: 'run' }>): Promise<void> {
             },
             message.bindings,
             record,
+            message.pages,
         );
         const value = await handle(structuredClone(message.input), ctx);
         reply({ type: 'done', id, ok: true, value: value === undefined ? null : value });
