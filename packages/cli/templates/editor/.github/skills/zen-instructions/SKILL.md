@@ -27,7 +27,8 @@ every call by every agent, and a line added here invalidates that prefix for all
 of them. Change them rarely and deliberately.
 
 `agents/<topic>-guardrails.md` files sit beside them but are **not** house rules:
-they never reach a prompt, only the guardrail judge (see `zen-guardrails`).
+they never reach a prompt, only the guardrail judge of the platform that runs the
+project (on ZeneraLite, see its `zm-guardrails` skill when installed).
 
 ## The set is a glob, not a list
 

@@ -1,8 +1,8 @@
 // packages/cli/src/editor.ts
 //
 // The editor brief a project carries: the `.github/` tree (instructions and skills) and the `.vscode/` settings.
-// Main: `editorFiles(dir, { dryRun })`, which rewrites them from `templates/editor` and retires prompt files `zen`
-// used to ship (or, dry, lists what it would change).
+// Main: `editorFiles(dir, { dryRun })`, which rewrites them from `templates/editor` and retires prompt files and
+// skills `zen` used to ship (or, dry, lists what it would change).
 // Used by: `scaffold.ts` (`zen init`), `commands/open.ts` (`zen open`), `upgrade.ts` (`zen upgrade`), and
 // through `lib.ts` by `@zenera/meta`, which refreshes them before `zen meta run` and before a fine-tuning loop.
 
@@ -52,7 +52,25 @@ export function editorFiles(dir: string, opts: { dryRun?: boolean } = {}): strin
     return [
         ...copyTree(join(TEMPLATES, 'editor'), dir, '', { dryRun: opts.dryRun }),
         ...retirePrompts(dir, opts.dryRun),
+        ...retireSkills(dir, opts.dryRun),
     ];
+}
+
+// Skills `zen` shipped and no longer does. `zen-guardrails` was about
+// ZeneraLite's guardrails and moved there (its `zm-guardrails`); left behind,
+// the old copy would describe settings this `zen` knows nothing about.
+const RETIRED_SKILLS = ['zen-guardrails'];
+
+function retireSkills(dir: string, dryRun = false): string[] {
+    const removed: string[] = [];
+    for (const name of RETIRED_SKILLS) {
+        const folder = join(dir, '.github', 'skills', name);
+        if (existsSync(folder)) {
+            if (!dryRun) rmSync(folder, { recursive: true, force: true });
+            removed.push(join('.github', 'skills', name));
+        }
+    }
+    return removed;
 }
 
 // Every `.github/prompts/*.prompt.md` `zen` has ever shipped. Copilot dropped

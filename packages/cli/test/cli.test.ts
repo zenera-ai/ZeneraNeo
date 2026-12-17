@@ -2148,6 +2148,20 @@ describe('the scaffold', () => {
         expect(existsSync(prompts)).toBe(false);
     });
 
+    /** A skill that moved out of `zen` (to ZeneraLite) must not stay behind as a stale copy. */
+    it('retires the skills it used to ship', () => {
+        const dir = join(root, 'retired-skills');
+        const old = join(dir, '.github', 'skills', 'zen-guardrails');
+        mkdirSync(old, { recursive: true });
+        writeFileSync(join(old, 'SKILL.md'), 'old\n');
+
+        expect(editorFiles(dir)).toContain(join('.github', 'skills', 'zen-guardrails'));
+        expect(existsSync(old)).toBe(false);
+        expect(existsSync(join(dir, '.github', 'skills', 'zen-instructions', 'SKILL.md'))).toBe(
+            true,
+        );
+    });
+
     /** It is the project's file once written, and editing it is the point. */
     it('leaves an edited Dockerfile alone', () => {
         const dir = join(root, 'edited');
