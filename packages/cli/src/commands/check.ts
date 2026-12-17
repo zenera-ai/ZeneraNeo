@@ -389,6 +389,9 @@ function agentBlock(agent: AgentReport): string[] {
         '    instructions',
         agent.instructions.length ? agent.instructions.join(' + ') : yellow('none'),
     ]);
+    if (agent.guardrails.length) {
+        rows.push(['    guardrails', agent.guardrails.join(' + ')]);
+    }
     rows.push([
         '    tools',
         agent.toolSelectors.length

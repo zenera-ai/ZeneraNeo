@@ -134,6 +134,8 @@ export interface AgentReport {
     modelSource: 'agent' | 'project' | 'none';
     /** prompt files, in the order they are concatenated */
     instructions: string[];
+    /** `agents/*-guardrails.md` files whose `requires:` this agent meets: for the host's judge */
+    guardrails: string[];
     /** `tools:` as written */
     toolSelectors: string[];
     /** what those selectors resolve to */
@@ -159,6 +161,19 @@ export interface SkillReport {
     /** other files in the skill folder, which the agent can reach under /skills */
     files?: string[];
     /** agents whose binding can see it */
+    usedBy: string[];
+}
+
+/** An editor's guardrails file (`agents/<topic>-guardrails.md`), as its frontmatter scopes it. */
+export interface GuardrailReport {
+    path: string;
+    /** capabilities an agent needs for the file to hold for it; empty: every agent */
+    requires: string[];
+    /** `<backend>:<server>:<tool>` patterns the file is about; empty: every call */
+    tools: string[];
+    /** security levels it holds at; empty: all of them */
+    levels: string[];
+    /** agents it holds for */
     usedBy: string[];
 }
 
@@ -199,6 +214,7 @@ export interface Report {
     };
     files: FileCheck[];
     agents: AgentReport[];
+    guardrails: GuardrailReport[];
     skills: {
         /** the directories the catalog is built from */
         dirs: string[];
@@ -469,7 +485,7 @@ function houseRules(root: string): RuleFile[] {
 /** `agents/<topic>-guardrails.md` by filename, with their frontmatter (mirrors the loader). */
 function guardrailFiles(
     root: string,
-): { rel: string; requires: string[]; levels: string[]; body: string }[] {
+): { rel: string; requires: string[]; tools: string[]; levels: string[]; body: string }[] {
     const dir = join(root, AGENTS_DIR);
     if (!existsSync(dir) || !statSync(dir).isDirectory()) {
         return [];
@@ -481,7 +497,13 @@ function guardrailFiles(
         .map((name) => {
             const rel = `${AGENTS_DIR}/${name}`;
             const { data, body } = frontmatter(readFileSync(join(root, rel), 'utf8'));
-            return { rel, requires: toList(data.requires), levels: toList(data.levels), body };
+            return {
+                rel,
+                requires: toList(data.requires),
+                tools: toList(data.tools),
+                levels: toList(data.levels),
+                body,
+            };
         });
 }
 
@@ -500,6 +522,7 @@ export async function validateProject(opts: ValidateOptions): Promise<Report> {
     const findings: Finding[] = [];
     const files: FileCheck[] = [];
     const agents: AgentReport[] = [];
+    const guardrails: GuardrailReport[] = [];
     const skills: SkillReport[] = [];
     const models: ModelReport[] = [];
     let skillDirs: string[] = [];
@@ -545,6 +568,7 @@ export async function validateProject(opts: ValidateOptions): Promise<Report> {
             entry,
             files,
             agents,
+            guardrails,
             skills,
             skillDirs,
             providers,
@@ -682,7 +706,8 @@ export async function validateProject(opts: ValidateOptions): Promise<Report> {
         }
     }
     // Guardrails files: for a host's guardrail judge, never a prompt (mirrors readGuardrails).
-    for (const { rel, requires, levels, body } of guardrailFiles(root)) {
+    const guardFiles = guardrailFiles(root);
+    for (const { rel, requires, levels, body } of guardFiles) {
         record(rel, 'guardrails — rules for the guardrail judge, never in a prompt', 'file', false);
         if (!body.trim()) {
             add({
@@ -948,6 +973,15 @@ export async function validateProject(opts: ValidateOptions): Promise<Report> {
 
     for (const spec of config.agents) {
         agents.push(checkAgent(root, config, spec, entry, available, rules, record, add));
+    }
+    for (const { rel, requires, tools, levels } of guardFiles) {
+        const usedBy = config.agents
+            .filter((a) => requires.every((cap) => capability(cap)?.(a) ?? true))
+            .map((a) => a.name);
+        guardrails.push({ path: rel, requires, tools, levels, usedBy });
+        for (const agent of agents) {
+            if (usedBy.includes(agent.name)) agent.guardrails.push(rel);
+        }
     }
 
     checkReturnPaths(config, add);
@@ -1404,6 +1438,7 @@ function checkAgent(
         ...(model ? { model } : {}),
         modelSource: spec.model ? 'agent' : config.model ? 'project' : 'none',
         instructions,
+        guardrails: [],
         toolSelectors: [...selectors],
         tools,
         handoffs: [...(spec.handoffs ?? [])],
@@ -2668,6 +2703,7 @@ interface Assembly {
     entry: string | null;
     files: FileCheck[];
     agents: AgentReport[];
+    guardrails: GuardrailReport[];
     skills: SkillReport[];
     skillDirs: string[];
     providers: string[];
@@ -2702,6 +2738,7 @@ function finish(
         },
         files: parts.files,
         agents: parts.agents,
+        guardrails: parts.guardrails,
         skills: { dirs: parts.skillDirs, entries: parts.skills },
         providers: parts.providers,
         models: parts.models,
