@@ -1,0 +1,16 @@
+export default async function handle(req, ctx) {
+  const owner = await ctx.owner();
+  let calId = req.pathParams.calendarId;
+  if (['primary', 'me', 'self', 'default'].includes(calId)) calId = owner.email;
+  const id = req.pathParams.eventId;
+  const col = ctx.db.collection('Event');
+  const rec: any = await ctx.lookup('Event', id, { where: { calendarId: calId } });
+  if (!rec) return ctx.fail(404, { error: 'not found' });
+  const { calendarId, ...out } = rec;
+  if (!/^[a-v0-9]{5,1024}$/.test(String(out.id))) {
+    const nid = ctx.newId('[a-v0-9]{26}');
+    out.id = nid;
+    col.put(nid, { ...rec, id: nid });
+  }
+  return out;
+}

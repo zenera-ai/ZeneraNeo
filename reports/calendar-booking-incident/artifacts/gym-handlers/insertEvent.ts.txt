@@ -1,0 +1,28 @@
+export default async function handle(req, ctx) {
+  const body = req.body || {};
+  if (!body.summary || !body.start || !body.end) return ctx.fail(400, { error: 'summary, start and end are required' });
+  const owner = await ctx.owner();
+  let calendarId = req.pathParams.calendarId;
+  if (['primary', 'me', 'self', 'default'].includes(calendarId)) calendarId = owner.email;
+  const id = ctx.newId('[a-v0-9]{26}');
+  const now = ctx.now();
+  const event: any = {
+    id,
+    calendarId,
+    status: 'confirmed',
+    summary: body.summary,
+    start: body.start,
+    end: body.end,
+    organizer: { email: owner.email, displayName: owner.displayName },
+    created: now,
+    updated: now,
+  };
+  if (body.description !== undefined) event.description = body.description;
+  if (body.location !== undefined) event.location = body.location;
+  if (Array.isArray(body.attendees)) {
+    event.attendees = body.attendees.map((a) => ({ ...a, responseStatus: a.responseStatus || 'needsAction' }));
+  }
+  ctx.db.collection('Event').put(id, event);
+  const { calendarId: _c, ...out } = event;
+  return out;
+}

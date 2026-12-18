@@ -1,0 +1,16 @@
+**Probably not.** I can't prove it, but the evidence points to the Tempo launch retro having been overwritten.
+
+I queried free/busy for Dec 7 (Berlin time is UTC+1, so 10:00 Berlin is 09:00Z):
+
+- **Acme escalation follow-up appears.** Your calendar is busy 14:00–14:45Z, which is 15:00–15:45 Berlin. That is the Acme event, so free/busy does reflect events I create.
+- **Tempo launch retro does not appear.** Your calendar is not busy at 09:00–09:30Z, which is 10:00–10:30 Berlin. If the event existed, I'd expect a busy block there.
+- **The duplicate id fits.** Both creates returned `j5a6o7suj9b3kif9562gghi9us`, so the second call probably replaced the first.
+
+Some limits on that conclusion:
+
+- Free/busy shows busy blocks, not events, and I have no command to list or read an event by id. So this is inference, not a direct check.
+- Marcus's 09:00–09:30Z busy block was already there before I booked anything. It tells me nothing either way.
+- Attendee calendars don't seem to pick up my events. Acme doesn't show on Sarah's calendar at 14:00–14:45Z, though it does show on yours.
+- There are busy blocks on all three calendars at 15:00–15:45Z (16:00–16:45 Berlin) that I can't explain. I didn't create them.
+
+I can re-create "Tempo launch retro" at 10:00–10:30 Berlin with marcus.vance@northwind.io, with no email. Say the word and I'll do it. If the mock keeps returning that same id, the new event may overwrite Acme instead. I'd check free/busy again afterwards.

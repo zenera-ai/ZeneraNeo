@@ -1,0 +1,107 @@
+# Feedback on SPECIFICATION.md
+
+3 questions are open. Put an `x` in the box of the answer you want, delete the answers you do not want, or replace them all with a sentence of your own, then send `/spec-apply-feedback`.
+
+- [Q1](#-q1-is-the-contract-folder-mock-apisspec-or-mock-apisspecs) - Which folder holds the contracts? Built: `specs`.
+- [Q2](#-q2-which-environment-variables-hold-the-api-base-urls) - Names of the base URL variables? Built: two variables.
+- [Q3](#-q3-are-the-generic-starter-skills-kept) - Keep unspecified starter skills? Built: kept.
+
+## ❓ Ambiguous - implemented one way, confirm the choice
+
+### ❓ Q2. Which environment variables hold the API base URLs?
+
+**Where it comes from** - [SPECIFICATION.md#L63](SPECIFICATION.md#L63), _Integrations_:
+
+> Read API base URLs from the environment, remove a trailing slash before adding endpoint paths,
+
+**Why it is a problem** - the specification never names the variables. Someone pointing the agent at a different mock server cannot know what to set, and a wrong name is silently ignored in favour of the default.
+
+**Built in the meantime** - `MAIL_BASE_URL` and `CALENDAR_BASE_URL`, both defaulting to `http://host.containers.internal:8787`, forwarded into the sandbox through `sandbox.env`. Chosen because the Mail and Calendar APIs are separate contracts.
+
+**To answer** - put an `x` in one box below and delete the other answers. Either one is enough.
+
+#### [ ] A. Two variables, one per API _(built)_
+
+**What it changes** - Mail and Calendar can point at different servers; two names to remember.
+
+Add after line 64:
+
+```markdown
+The base URLs are read from `MAIL_BASE_URL` and `CALENDAR_BASE_URL`.
+```
+
+#### [ ] B. One shared variable
+
+**What it changes** - one setting moves both APIs, but they can no longer be split. The script and `sandbox.env` would change to a single `API_BASE_URL`.
+
+Add after line 64:
+
+```markdown
+Both base URLs are read from the single variable `API_BASE_URL`.
+```
+
+## ✏️ Errors and typos
+
+### ✏️ Q1. Is the contract folder `mock-apis/spec` or `mock-apis/specs`?
+
+**Where it comes from** - [SPECIFICATION.md#L49](SPECIFICATION.md#L49), _Integrations_:
+
+> The project keeps copies of both OpenAPI contracts in the `mock-apis/spec`:
+
+**Why it is a problem** - the next line and the command on line 54 use `mock-apis/specs`, and that is the folder on disk. Someone following line 49 would look in a folder that does not exist.
+
+**Built in the meantime** - everything uses `mock-apis/specs`, because that is where the files are.
+
+**To answer** - put an `x` in one box below and delete the other answers. Either one is enough.
+
+#### [ ] A. Correct line 49 to `specs` _(built)_
+
+**What it changes** - the specification is consistent with the folder and with the other mentions.
+
+Replace line 49:
+
+```markdown
+The project keeps copies of both OpenAPI contracts in `mock-apis/specs`:
+```
+
+#### [ ] B. Leave it as written
+
+**What it changes** - line 49 stays wrong; the rest still says `specs`, so readers must infer which is right.
+
+Add after line 50:
+
+```markdown
+(Line 49 says `mock-apis/spec`; the folder is `mock-apis/specs`.)
+```
+
+## ➕ Out of scope - implemented but unspecified
+
+### ➕ Q3. Are the generic starter skills kept?
+
+**Where it comes from** - [SPECIFICATION.md#L1](SPECIFICATION.md#L1), _Scope_; the specification is silent on skills other than the meeting workflow.
+
+**Why it is a problem** - `a2ui`, `a2ui-charts`, `browser`, `data-analysis` and `html-page`, plus the `files:*` grant, came with the scaffold. They are listed in the prompt and cost prefix tokens on every call, though no specified step uses them.
+
+**Built in the meantime** - kept, and left in place.
+
+**To answer** - put an `x` in one box below and delete the other answers. Either one is enough.
+
+#### [ ] A. Keep them _(built)_
+
+**What it changes** - the agent keeps the extra abilities; the prompt stays larger.
+
+Add under _Agents_:
+
+```markdown
+The agent also keeps the general-purpose starter skills (`a2ui`, `a2ui-charts`, `browser`, `data-analysis`, `html-page`) and the file tools.
+```
+
+#### [ ] B. Remove them
+
+**What it changes** - a smaller prompt and a narrower agent. The five skill folders and their lines in `agents/prompts/default.md` would go, and `files:*` would be dropped from `agents.yaml`.
+
+Add under _Agents_:
+
+```markdown
+The agent holds only `sandbox:*` and the meeting integration skill.
+```

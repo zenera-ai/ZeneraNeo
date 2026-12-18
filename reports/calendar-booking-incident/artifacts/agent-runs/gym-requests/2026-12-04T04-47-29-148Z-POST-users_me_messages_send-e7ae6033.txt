@@ -1,0 +1,97 @@
+# Request: POST /users/me/messages/send
+
+- **Request ID**: `e7ae6033`
+- **Timestamp**: 2026-12-04T04:47:29.148Z
+- **Status**: 200 OK
+- **Duration**: 19ms
+- **Operation ID**: `sendMessage`
+- **Route Pattern**: `/users/{userId}/messages/send`
+- **Cache**: hit
+- **Note**: hit
+
+---
+
+## Request Info
+
+### URL & Method
+```http
+POST /users/me/messages/send
+```
+
+### Path Parameters
+```json
+{
+  "userId": "me"
+}
+```
+
+### Query Parameters
+_None_
+
+### Request Headers
+```json
+{
+  "host": "host.containers.internal:8787",
+  "connection": "keep-alive",
+  "accept": "application/json",
+  "content-type": "application/json",
+  "accept-language": "*",
+  "sec-fetch-mode": "cors",
+  "user-agent": "node",
+  "accept-encoding": "gzip, deflate",
+  "content-length": "513"
+}
+```
+
+### Request Body
+```json
+{
+  "to": [
+    "sarah.chen@northwind.io",
+    "marcus.vance@northwind.io"
+  ],
+  "subject": "Re: Q4 Launch Readiness review tomorrow — 45 min?",
+  "body": "Hi Sarah, hi Marcus,\n\nI've booked the Q4 Launch Readiness review for Saturday, Dec 5, 2026, 13:00–13:45 (Europe/Berlin). That's after Marcus's migration wraps up and fits Sarah's 'after 13:00'. We'll walk through the launch checklist ahead of Tuesday's launch.\n\nA calendar invitation is on its way. Please accept it or let me know if the time doesn't work.\n\nBest,\nAlex"
+}
+```
+
+---
+
+## Response Data
+
+### Status
+```http
+HTTP/1.1 200 OK
+```
+
+### Response Headers
+```json
+{
+  "x-gym-operation": "sendMessage",
+  "x-gym-cache": "hit",
+  "content-type": "application/json; charset=utf-8",
+  "content-length": "618"
+}
+```
+
+### Response Body
+```json
+{
+  "id": "c4d9f1b0b81a8933",
+  "threadId": "c4d9f1b0b81a8933",
+  "labelIds": [
+    "SENT"
+  ],
+  "snippet": "Hi Sarah, hi Marcus, I've booked the Q4 Launch Readiness review for Saturday, Dec 5, 2026, 13:00–13:45 (Europe/Berlin). That's after Marcus's migration wraps up and fits Sarah's 'after 13:00'. We'll w",
+  "internalDate": "1796359649166",
+  "sizeEstimate": 617,
+  "from": "Alex Rivera <alex.rivera@northwind.io>",
+  "to": [
+    "sarah.chen@northwind.io",
+    "marcus.vance@northwind.io"
+  ],
+  "subject": "Re: Q4 Launch Readiness review tomorrow — 45 min?",
+  "hasAttachments": false,
+  "unread": false
+}
+```

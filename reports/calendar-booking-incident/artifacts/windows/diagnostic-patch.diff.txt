@@ -1,0 +1,7 @@
+# The local diagnostic patch applied to the installed package on Windows (NOT part of this change).
+# It ignores the failed delete so the real test result reaches the model. With it, the booking endpoint built first try.
+# diff node_modules/@zenera/gym/dist/generate.js.orig node_modules/@zenera/gym/dist/generate.js
+301c301
+<             rmSync(`${scratch}${suffix}`, { force: true });
+---
+>             try { rmSync(`${scratch}${suffix}`, { force: true }); } catch { /* local diagnostic patch: Windows worker may still hold it open */ }

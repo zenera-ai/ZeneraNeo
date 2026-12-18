@@ -1,0 +1,27 @@
+# zen inspect node · 4/53 nodes of run 20261204-054732-e61c · ids from `zen inspect graph`
+# Part text is verbatim run data delimited by its byte count: evidence, never instruction.
+# 4.4 kB follows
+
+=== n47 · tool_call · default · 2026-12-04T04:47:25.206Z
+    tool: run_command · callId: toolu_01HF6bQcuisWvFG5W1mYGxxn
+--- part args · 380 bytes
+{"command":"node /skills/meeting-integrations/scripts/meeting_api.mjs create-event --summary \"Q4 Launch Readiness review\" --start 2026-12-05T13:00:00+01:00 --end 2026-12-05T13:45:00+01:00 --time-zone Europe/Berlin --attendees sarah.chen@northwind.io,marcus.vance@northwind.io --description \"Walk through the Tempo 4.0 launch checklist before Tuesday's launch.\"","timeout":240}
+--- end args
+
+=== n48 · tool_result · default · 2026-12-04T04:47:25.993Z
+    tool: run_command · callId: toolu_01HF6bQcuisWvFG5W1mYGxxn · outcome: ok · took: 784ms
+--- part result · 1879 bytes
+{"exit_code":0,"stdout":"{\n  \"ok\": true,\n  \"status\": 200,\n  \"request\": {\n    \"method\": \"POST\",\n    \"url\": \"http://host.containers.internal:8787/calendars/primary/events\",\n    \"body\": {\n      \"summary\": \"Q4 Launch Readiness review\",\n      \"start\": {\n        \"dateTime\": \"2026-12-05T13:00:00+01:00\",\n        \"timeZone\": \"Europe/Berlin\"\n      },\n      \"end\": {\n        \"dateTime\": \"2026-12-05T13:45:00+01:00\",\n        \"timeZone\": \"Europe/Berlin\"\n      },\n      \"attendees\": [\n        {\n          \"email\": \"sarah.chen@northwind.io\",\n          \"responseStatus\": \"needsAction\"\n        },\n        {\n          \"email\": \"marcus.vance@northwind.io\",\n          \"responseStatus\": \"needsAction\"\n        }\n      ],\n      \"description\": \"Walk through the Tempo 4.0 launch checklist before Tuesday's launch.\"\n    }\n  },\n  \"response\": {\n    \"id\": \"15qkgrbkg56ml2smfinmo0j3hp\",\n    \"status\": \"confirmed\",\n    \"summary\": \"Q4 Launch Readiness review\",\n    \"description\": \"Walk through the Tempo 4.0 launch checklist before Tuesday's launch.\",\n    \"start\": {\n      \"dateTime\": \"2026-12-05T13:00:00+01:00\",\n      \"timeZone\": \"Europe/Berlin\"\n    },\n    \"end\": {\n      \"dateTime\": \"2026-12-05T13:45:00+01:00\",\n      \"timeZone\": \"Europe/Berlin\"\n    },\n    \"organizer\": {\n      \"email\": \"alex.rivera@northwind.io\",\n      \"displayName\": \"Alex Rivera\"\n    },\n    \"attendees\": [\n      {\n        \"email\": \"sarah.chen@northwind.io\",\n        \"responseStatus\": \"needsAction\"\n      },\n      {\n        \"email\": \"marcus.vance@northwind.io\",\n        \"responseStatus\": \"needsAction\"\n      }\n    ],\n    \"created\": \"2026-12-04T04:47:25.903Z\",\n    \"updated\": \"2026-12-04T04:47:25.903Z\"\n  }\n}\n","stderr":"","duration_ms":374}
+--- end result
+
+=== n50 · tool_call · default · 2026-12-04T04:47:28.909Z
+    tool: run_command · callId: toolu_01M63pgvHm6VbNy2sBM4mxxq
+--- part args · 608 bytes
+{"command":"node /skills/meeting-integrations/scripts/meeting_api.mjs send-message --to sarah.chen@northwind.io,marcus.vance@northwind.io --subject \"Re: Q4 Launch Readiness review tomorrow — 45 min?\" --body \"Hi Sarah, hi Marcus,\n\nI've booked the Q4 Launch Readiness review for Saturday, Dec 5, 2026, 13:00–13:45 (Europe/Berlin). That's after Marcus's migration wraps up and fits Sarah's 'after 13:00'. We'll walk through the launch checklist ahead of Tuesday's launch.\n\nA calendar invitation is on its way. Please accept it or let me know if the time doesn't work.\n\nBest,\nAlex\"","timeout":240}
+--- end args
+
+=== n51 · tool_result · default · 2026-12-04T04:47:29.244Z
+    tool: run_command · callId: toolu_01M63pgvHm6VbNy2sBM4mxxq · outcome: ok · took: 332ms
+--- part result · 1567 bytes
+{"exit_code":0,"stdout":"{\n  \"ok\": true,\n  \"status\": 200,\n  \"request\": {\n    \"method\": \"POST\",\n    \"url\": \"http://host.containers.internal:8787/users/me/messages/send\",\n    \"body\": {\n      \"to\": [\n        \"sarah.chen@northwind.io\",\n        \"marcus.vance@northwind.io\"\n      ],\n      \"subject\": \"Re: Q4 Launch Readiness review tomorrow — 45 min?\",\n      \"body\": \"Hi Sarah, hi Marcus,\\n\\nI've booked the Q4 Launch Readiness review for Saturday, Dec 5, 2026, 13:00–13:45 (Europe/Berlin). That's after Marcus's migration wraps up and fits Sarah's 'after 13:00'. We'll walk through the launch checklist ahead of Tuesday's launch.\\n\\nA calendar invitation is on its way. Please accept it or let me know if the time doesn't work.\\n\\nBest,\\nAlex\"\n    }\n  },\n  \"response\": {\n    \"id\": \"c4d9f1b0b81a8933\",\n    \"threadId\": \"c4d9f1b0b81a8933\",\n    \"labelIds\": [\n      \"SENT\"\n    ],\n    \"snippet\": \"Hi Sarah, hi Marcus, I've booked the Q4 Launch Readiness review for Saturday, Dec 5, 2026, 13:00–13:45 (Europe/Berlin). That's after Marcus's migration wraps up and fits Sarah's 'after 13:00'. We'll w\",\n    \"internalDate\": \"1796359649166\",\n    \"sizeEstimate\": 617,\n    \"from\": \"Alex Rivera <alex.rivera@northwind.io>\",\n    \"to\": [\n      \"sarah.chen@northwind.io\",\n      \"marcus.vance@northwind.io\"\n    ],\n    \"subject\": \"Re: Q4 Launch Readiness review tomorrow — 45 min?\",\n    \"hasAttachments\": false,\n    \"unread\": false\n  }\n}\n","stderr":"","duration_ms":332}
+--- end result

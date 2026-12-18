@@ -1,0 +1,123 @@
+# Request: POST /calendars/primary/events
+
+- **Request ID**: `5c49737d`
+- **Timestamp**: 2026-12-04T04:47:25.883Z
+- **Status**: 200 OK
+- **Duration**: 23ms
+- **Operation ID**: `insertEvent`
+- **Route Pattern**: `/calendars/{calendarId}/events`
+- **Cache**: hit
+- **Note**: hit
+
+---
+
+## Request Info
+
+### URL & Method
+```http
+POST /calendars/primary/events
+```
+
+### Path Parameters
+```json
+{
+  "calendarId": "primary"
+}
+```
+
+### Query Parameters
+_None_
+
+### Request Headers
+```json
+{
+  "host": "host.containers.internal:8787",
+  "connection": "keep-alive",
+  "accept": "application/json",
+  "content-type": "application/json",
+  "accept-language": "*",
+  "sec-fetch-mode": "cors",
+  "user-agent": "node",
+  "accept-encoding": "gzip, deflate",
+  "content-length": "425"
+}
+```
+
+### Request Body
+```json
+{
+  "summary": "Q4 Launch Readiness review",
+  "start": {
+    "dateTime": "2026-12-05T13:00:00+01:00",
+    "timeZone": "Europe/Berlin"
+  },
+  "end": {
+    "dateTime": "2026-12-05T13:45:00+01:00",
+    "timeZone": "Europe/Berlin"
+  },
+  "attendees": [
+    {
+      "email": "sarah.chen@northwind.io",
+      "responseStatus": "needsAction"
+    },
+    {
+      "email": "marcus.vance@northwind.io",
+      "responseStatus": "needsAction"
+    }
+  ],
+  "description": "Walk through the Tempo 4.0 launch checklist before Tuesday's launch."
+}
+```
+
+---
+
+## Response Data
+
+### Status
+```http
+HTTP/1.1 200 OK
+```
+
+### Response Headers
+```json
+{
+  "x-gym-operation": "insertEvent",
+  "x-gym-cache": "hit",
+  "content-type": "application/json; charset=utf-8",
+  "content-length": "773"
+}
+```
+
+### Response Body
+```json
+{
+  "id": "15qkgrbkg56ml2smfinmo0j3hp",
+  "status": "confirmed",
+  "summary": "Q4 Launch Readiness review",
+  "description": "Walk through the Tempo 4.0 launch checklist before Tuesday's launch.",
+  "start": {
+    "dateTime": "2026-12-05T13:00:00+01:00",
+    "timeZone": "Europe/Berlin"
+  },
+  "end": {
+    "dateTime": "2026-12-05T13:45:00+01:00",
+    "timeZone": "Europe/Berlin"
+  },
+  "organizer": {
+    "email": "alex.rivera@northwind.io",
+    "displayName": "Alex Rivera"
+  },
+  "attendees": [
+    {
+      "email": "sarah.chen@northwind.io",
+      "responseStatus": "needsAction"
+    },
+    {
+      "email": "marcus.vance@northwind.io",
+      "responseStatus": "needsAction"
+    }
+  ],
+  "created": "2026-12-04T04:47:25.903Z",
+  "updated": "2026-12-04T04:47:25.903Z"
+}
+```

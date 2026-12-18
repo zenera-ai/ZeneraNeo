@@ -1,0 +1,49 @@
+**Is it booked?** The mock calendar API says so, but nothing is booked in a real calendar. The backend is a mock, and I haven't read the event back to verify it. The skill has no command for that.
+
+## Calendar API: `POST /calendars/primary/events`
+
+HTTP 200, `ok: true`. Response body:
+
+```json
+{
+  "id": "15qkgrbkg56ml2smfinmo0j3hp",
+  "status": "confirmed",
+  "summary": "Q4 Launch Readiness review",
+  "description": "Walk through the Tempo 4.0 launch checklist before Tuesday's launch.",
+  "start": { "dateTime": "2026-12-05T13:00:00+01:00", "timeZone": "Europe/Berlin" },
+  "end":   { "dateTime": "2026-12-05T13:45:00+01:00", "timeZone": "Europe/Berlin" },
+  "organizer": { "email": "alex.rivera@northwind.io", "displayName": "Alex Rivera" },
+  "attendees": [
+    { "email": "sarah.chen@northwind.io",  "responseStatus": "needsAction" },
+    { "email": "marcus.vance@northwind.io", "responseStatus": "needsAction" }
+  ],
+  "created": "2026-12-04T04:47:25.903Z",
+  "updated": "2026-12-04T04:47:25.903Z"
+}
+```
+
+## Mail API: `POST /users/me/messages/send`
+
+HTTP 200, `ok: true`. Response body:
+
+```json
+{
+  "id": "c4d9f1b0b81a8933",
+  "threadId": "c4d9f1b0b81a8933",
+  "labelIds": ["SENT"],
+  "snippet": "Hi Sarah, hi Marcus, I've booked the Q4 Launch Readiness review for Saturday, Dec 5, 2026, 13:00–13:45 (Europe/Berlin). That's after Marcus's migration wraps up and fits Sarah's 'after 13:00'. We'll w",
+  "internalDate": "1796359649166",
+  "from": "Alex Rivera <alex.rivera@northwind.io>",
+  "to": ["sarah.chen@northwind.io", "marcus.vance@northwind.io"],
+  "subject": "Re: Q4 Launch Readiness review tomorrow — 45 min?",
+  "hasAttachments": false,
+  "unread": false
+}
+```
+
+## What this does and doesn't show
+
+- The mock accepted both writes and returned the interval, attendees and recipients you confirmed.
+- Neither response shows that Sarah or Marcus received anything. Both attendees are still `needsAction`, meaning no one has responded.
+- The email says "A calendar invitation is on its way". The responses don't show that any invitation was sent, so that line is unconfirmed.
+- Dec 5 is a Saturday, and the date inconsistency I flagged earlier in the mock data still applies.

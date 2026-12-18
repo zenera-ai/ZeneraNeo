@@ -1,0 +1,21 @@
+This was a **full** pass, because there was no baseline. I wrote the history entry `.spec-sync/history/2026-12-04T040303Z.md` and moved the baseline.
+
+**Changes**
+- **`agents/skills/meeting-integrations/`** (new): a `SKILL.md` and `scripts/meeting_api.mjs`. They cover mail search, free/busy, event creation and message sending, and nothing is written until the user approves.
+- **`agents/prompts/default.md`**: it now describes the meeting workflow and the approval gate. I removed "make a sensible assumption", which contradicted "do not guess", and the memory claim, which contradicted the no-memory rule.
+- **`agents.yaml`**: I removed `memory:` and the agent's `memory: true`. I added `sandbox.env` for the two base URLs and rewrote the agent description.
+
+**Checks**
+- The final `zen check` (full, with `--fix`) reported 0 findings.
+- Setup has no steps, and `--check` exits 0.
+- The path sweep listed 6 candidates. All are API endpoints, a prose phrase or a date format, not file paths.
+- The `snapshot.sh commit` output showed `recorded: 39 files`.
+
+**Not fully verified:** my smoke test of the script got a 500 from the mock server. That server's own model call timed out, so I could not confirm a successful live call.
+
+**Open questions** in `SPECIFICATION-FEEDBACK.md`:
+- **Q1:** line 49 says `mock-apis/spec`, but the folder is `specs`.
+- **Q2:** the spec doesn't name the base-URL variables, so I used `MAIL_BASE_URL` and `CALENDAR_BASE_URL`.
+- **Q3 (extra):** the starter skills `a2ui`, `a2ui-charts`, `browser`, `data-analysis` and `html-page`, and the `files:*` grant, are unspecified. I left them in place.
+
+The memory-instructions house rule is still in place. `zen check` raised no finding about it.

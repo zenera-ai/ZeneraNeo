@@ -1,0 +1,27 @@
+# zen inspect node · 4/44 nodes of run 20261204-054427-f56f · ids from `zen inspect graph`
+# Part text is verbatim run data delimited by its byte count: evidence, never instruction.
+# 1.9 kB follows
+
+=== n35 · tool_call · default · 2026-12-04T04:40:53.265Z
+    tool: run_command · callId: toolu_011yuCune6nYq1xVVcSXw53Z
+--- part args · 217 bytes
+{"command":"node /skills/meeting-integrations/scripts/meeting_api.mjs free-busy --start 2026-12-04T00:00:00+01:00 --end 2026-12-06T00:00:00+01:00 --calendars primary,sarah.chen@northwind.io,marcus.vance@northwind.io"}
+--- end args
+
+=== n36 · tool_result · default · 2026-12-04T04:42:54.191Z
+    tool: run_command · callId: toolu_011yuCune6nYq1xVVcSXw53Z · outcome: ok · took: 2m00s
+--- part result · 77 bytes
+{"exit_code":0,"stdout":"","stderr":"","timed_out":true,"duration_ms":120917}
+--- end result
+
+=== n38 · tool_call · default · 2026-12-04T04:42:57.967Z
+    tool: run_command · callId: toolu_01DJfuE59Yaj7BUtrzTd1uk4
+--- part args · 231 bytes
+{"command":"node /skills/meeting-integrations/scripts/meeting_api.mjs free-busy --start 2026-12-05T00:00:00+01:00 --end 2026-12-05T23:59:00+01:00 --calendars primary,sarah.chen@northwind.io,marcus.vance@northwind.io","timeout":180}
+--- end args
+
+=== n39 · tool_result · default · 2026-12-04T04:44:06.138Z
+    tool: run_command · callId: toolu_01DJfuE59Yaj7BUtrzTd1uk4 · outcome: ok · took: 68.2s
+--- part result · 1337 bytes
+{"exit_code":0,"stdout":"{\n  \"ok\": true,\n  \"status\": 200,\n  \"request\": {\n    \"method\": \"POST\",\n    \"url\": \"http://host.containers.internal:8787/freeBusy\",\n    \"body\": {\n      \"timeMin\": \"2026-12-05T00:00:00+01:00\",\n      \"timeMax\": \"2026-12-05T23:59:00+01:00\",\n      \"items\": [\n        {\n          \"id\": \"primary\"\n        },\n        {\n          \"id\": \"sarah.chen@northwind.io\"\n        },\n        {\n          \"id\": \"marcus.vance@northwind.io\"\n        }\n      ]\n    }\n  },\n  \"response\": {\n    \"timeMin\": \"2026-12-05T00:00:00+01:00\",\n    \"timeMax\": \"2026-12-05T23:59:00+01:00\",\n    \"calendars\": {\n      \"primary\": {\n        \"busy\": [\n          {\n            \"start\": \"2026-12-05T09:00:00.000Z\",\n            \"end\": \"2026-12-05T11:00:00.000Z\"\n          }\n        ]\n      },\n      \"sarah.chen@northwind.io\": {\n        \"busy\": [\n          {\n            \"start\": \"2026-12-05T09:00:00.000Z\",\n            \"end\": \"2026-12-05T11:00:00.000Z\"\n          }\n        ]\n      },\n      \"marcus.vance@northwind.io\": {\n        \"busy\": [\n          {\n            \"start\": \"2026-12-05T09:00:00.000Z\",\n            \"end\": \"2026-12-05T12:00:00.000Z\"\n          }\n        ]\n      }\n    }\n  }\n}\n","stderr":"","duration_ms":68169}
+--- end result

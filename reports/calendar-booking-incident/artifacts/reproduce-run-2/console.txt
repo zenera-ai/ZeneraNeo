@@ -1,0 +1,28 @@
+# Console output of reproduce.sh with strict listing and overwrite checks (listing errors return ERROR, not NOT_BOOKED;
+# B must be BOOKED under A's id; GET A must return 200 with B's title).
+# Fresh ZENERA_HOME holding only a model key (no cached endpoint code), so Gym wrote all three
+# endpoints again: the third independent build of the booking endpoint to reproduce the overwrite.
+# WSL2 Ubuntu 24.04.2, zen/@zenera/gym 1.4.2, Node 24.23.0, GYM_MODEL=anthropic/claude-sonnet-5-5.
+# Command: ZENERA_HOME=<fresh dir> GYM_MODEL=anthropic/claude-sonnet-5-5 OUT=<dir> reports/calendar-booking-incident/reproduce.sh
+
+Gym is up on port 8787, world calendar-incident-1796566969, seed 42
+1. Book A and read it back from the listing
+      POST /calendars/primary/events "Tempo launch retro" -> HTTP 200, id j5a6o7suj9b3kif9562gghi9us
+PASS  A is in the calendar after a 200: Gym keeps state
+2. Book B (different title, time and attendee) on the same calendar
+      POST /calendars/primary/events "Acme escalation follow-up" -> HTTP 200, id j5a6o7suj9b3kif9562gghi9us
+      A's receipt: HTTP 200, id j5a6o7suj9b3kif9562gghi9us
+      GET A by id: HTTP 200, title "Acme escalation follow-up"
+      A by listing: NOT_BOOKED
+      B by listing: BOOKED
+PASS  B got A's id and replaced A: a confirmed booking is gone
+PASS  fetching A by id still returns 200 (another meeting): that check cannot see the loss
+3. Check an event id nobody created
+      GET abcde12345: HTTP 200, title "Alex / Sarah 1:1"
+      abcde12345 by listing: NOT_BOOKED
+PASS  the listing check rejects an id that was never booked
+PASS  Gym answers 200 for an id nobody created (it invents the record), so GET-by-id cannot verify a booking
+
+All checks passed.
+evidence: ~/zen-scratch/repro-run2
+exit: 0

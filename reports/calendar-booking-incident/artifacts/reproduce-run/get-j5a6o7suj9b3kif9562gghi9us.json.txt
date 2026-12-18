@@ -1,0 +1,25 @@
+{
+  "id": "j5a6o7suj9b3kif9562gghi9us",
+  "status": "confirmed",
+  "summary": "Acme escalation follow-up",
+  "start": {
+    "dateTime": "2026-12-07T15:00:00+01:00",
+    "timeZone": "Europe/Berlin"
+  },
+  "end": {
+    "dateTime": "2026-12-07T15:45:00+01:00",
+    "timeZone": "Europe/Berlin"
+  },
+  "organizer": {
+    "email": "alex.rivera@northwind.io",
+    "displayName": "Alex Rivera"
+  },
+  "created": "2026-12-04T05:10:11.295Z",
+  "updated": "2026-12-04T05:10:11.295Z",
+  "attendees": [
+    {
+      "email": "sarah.chen@northwind.io",
+      "responseStatus": "needsAction"
+    }
+  ]
+}

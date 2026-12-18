@@ -1,0 +1,5 @@
+# World 'seedagent' (Gym --seed 42) after the agent's two bookings; read-only query.
+# Matches: events titled 'retro' or 'Acme'. No 'Tempo launch retro' remains.
+events in world: 25 | IDs breaking ^[a-v0-9]{5,1024}$: 0
+  match acmetriage006                | 2026-12-07T11:30:00+01:00 | Acme DST sync bug triage
+  match j5a6o7suj9b3kif9562gghi9us   | 2026-12-07T15:00:00+01:00 | Acme escalation follow-up

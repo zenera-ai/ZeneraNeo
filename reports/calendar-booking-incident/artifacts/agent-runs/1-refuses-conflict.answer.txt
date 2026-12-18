@@ -1,0 +1,12 @@
+I haven't booked the meeting, because Marcus is busy at that time.
+
+The availability check for Monday Dec 7, 2026, 10:00–10:30 Europe/Berlin showed:
+
+- **You (primary):** free.
+- **marcus.vance@northwind.io:** busy from 09:00Z to 09:30Z. That is 10:00–10:30 Berlin time, so it overlaps your slot exactly.
+
+You confirmed the time before you knew about the conflict. I'd rather check than put an event on his calendar that clashes with something else.
+
+How would you like to proceed?
+1. **Book 10:00–10:30 anyway.** Reply "book it anyway" and I'll create the event with Marcus as the attendee. I still won't send any email.
+2. **Pick another time.** Give me a new slot, or ask me to check other times that day. I'd need your confirmation of the new time and recipient before booking.

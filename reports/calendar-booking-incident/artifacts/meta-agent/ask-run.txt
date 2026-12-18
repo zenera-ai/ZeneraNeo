@@ -1,0 +1,22 @@
+# zen meta run /spec-sync-project --ask: the meta-agent's summary, then every log line that
+# records a denied tool call.
+I couldn't make any changes. Nothing in the project has been edited, and the pass is not complete.
+
+The shell refuses every command that writes or runs something (`mkdir`, `snapshot.sh`, `zen --version`). Only read-only commands such as `ls` and `pwd` work. The error each time is "Permission denied because no interactive user response was available." The file-creation tool can't create folders, so I couldn't add the new skill folder `agents/skills/meeting-apis/` either.
+
+**What I found** (pass mode: **full**, because `.spec-sync/baseline/` is empty):
+- **Prompt:** `agents/prompts/default.md` is a generic assistant prompt. It needs rewriting as the meeting coordinator, with the approval gate, no guessing of addresses, duration or time zone, and mock disclaimers.
+- **Scripts:** the Mail and Calendar `fetch` scripts are missing. I wrote them out as a plan: a shared helper plus search, get message, free/busy, create event and send message, in a skill folder with a `SKILL.md`.
+- **Memory:** `agents.yaml` has a `memory` block and `memory: true`, but the specification puts persistent memory out of scope.
+- **Extras to report, not remove:** the generic skills (`a2ui`, `a2ui-charts`, `browser`, `data-analysis`, `html-page`) and the `files:*` grant.
+- **Feedback questions to raise:**
+  - `mock-apis/spec` versus `mock-apis/specs` in the specification.
+  - The `zen gym serve` text, which says both that the project runs it and that it doesn't.
+  - Whether the time zone the calendar reports counts as known.
+  - Mail messages have only a short `snippet` and no body.
+  - No environment variable names are given for the base URLs.
+
+**What's needed:** approve shell commands, or pre-approve `mkdir`, `snapshot.sh`, `zen` and `scripts/_setup.sh`. Then re-run this command and the pass can finish. I won't record a baseline until the checks have passed.
+
+## Denied tool calls in meta.20261204044804-8b3fa541.log
+506:The shell refuses every command that writes or runs something (`mkdir`, `snapshot.sh`, `zen --version`). Only read-only commands such as `ls` and `pwd` work. The error each time is "Permission denied because no interactive user response

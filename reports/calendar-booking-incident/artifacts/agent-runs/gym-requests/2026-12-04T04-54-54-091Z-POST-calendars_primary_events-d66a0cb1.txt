@@ -1,0 +1,125 @@
+# Request: POST /calendars/primary/events
+
+- **Request ID**: `d66a0cb1`
+- **Timestamp**: 2026-12-04T04:54:54.091Z
+- **Status**: 400 Bad Request
+- **Duration**: 20ms
+- **Operation ID**: `insertEvent`
+- **Route Pattern**: `/calendars/{calendarId}/events`
+- **Cache**: n/a
+- **Error Kind**: `CLIENT_ERROR: VALIDATION_FAILED`
+- **Note**: body/start/dateTime must match format "date-time"; body/end/dateTime must match format "date-time"
+
+---
+
+## Request Info
+
+### URL & Method
+```http
+POST /calendars/primary/events
+```
+
+### Path Parameters
+```json
+{
+  "calendarId": "primary"
+}
+```
+
+### Query Parameters
+_None_
+
+### Request Headers
+```json
+{
+  "host": "host.containers.internal:8787",
+  "connection": "keep-alive",
+  "accept": "application/json",
+  "content-type": "application/json",
+  "accept-language": "*",
+  "sec-fetch-mode": "cors",
+  "user-agent": "node",
+  "accept-encoding": "gzip, deflate",
+  "content-length": "253"
+}
+```
+
+### Request Body
+```json
+{
+  "summary": "Tempo launch retro",
+  "start": {
+    "dateTime": "2026-12-07T10:00:00",
+    "timeZone": "Europe/Berlin"
+  },
+  "end": {
+    "dateTime": "2026-12-07T10:30:00",
+    "timeZone": "Europe/Berlin"
+  },
+  "attendees": [
+    {
+      "email": "marcus.vance@northwind.io",
+      "responseStatus": "needsAction"
+    }
+  ]
+}
+```
+
+---
+
+## Response Data
+
+### Status
+```http
+HTTP/1.1 400 Bad Request
+```
+
+### Response Headers
+```json
+{
+  "x-gym-operation": "insertEvent",
+  "content-type": "application/json; charset=utf-8",
+  "content-length": "340"
+}
+```
+
+### Response Body
+```json
+{
+  "error": "body/start/dateTime must match format \"date-time\"; body/end/dateTime must match format \"date-time\"",
+  "issues": [
+    {
+      "where": "body/start/dateTime",
+      "message": "must match format \"date-time\""
+    },
+    {
+      "where": "body/end/dateTime",
+      "message": "must match format \"date-time\""
+    }
+  ]
+}
+```
+
+---
+
+## Error & Diagnostics
+
+### Classification
+`CLIENT_ERROR: VALIDATION_FAILED`
+
+### Error Message
+`body/start/dateTime must match format "date-time"; body/end/dateTime must match format "date-time"`
+
+### Validation Issues
+```json
+[
+  {
+    "where": "body/start/dateTime",
+    "message": "must match format \"date-time\""
+  },
+  {
+    "where": "body/end/dateTime",
+    "message": "must match format \"date-time\""
+  }
+]
+```

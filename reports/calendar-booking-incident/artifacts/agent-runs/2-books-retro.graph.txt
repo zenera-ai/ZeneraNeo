@@ -1,0 +1,53 @@
+%% Zenera Neo run trajectory — every node of one run, in order.
+%% run       20261204-055500-7221
+%% dir       ~/zen-scratch/api-integration/sessions/20261204-055004-fb2f/runs/20261204-055500-7221
+%% workspace ~/zen-scratch/api-integration/sessions/20261204-055004-fb2f/workspace
+%% agent     default · started as default
+%% phase     done
+%% nodes     17 · 5 llm · 3 tool calls · 0 forks
+%% tokens    69k in · 1.4k out
+%% elapsed   4m52s
+%% tools     run_command x3
+%% ---
+%% reading   nN is a node id · t+ counts from the start of the turn
+%%           dotted edges are fork/join and calls answered out of order
+%%           nodes are declared in run order; every edge is in one block below
+%% detail    zen inspect node n1 n2 n5..n9 --dir ~/zen-scratch/api-integration/sessions/20261204-055004-fb2f/runs/20261204-055500-7221
+%% why       zen inspect ask n5 "why did you do that?" --dir ~/zen-scratch/api-integration/sessions/20261204-055004-fb2f/runs/20261204-055500-7221
+%% ---
+flowchart TD
+    n1[/"n1 user input · @default · t+0.0s"/]
+    n2[/"n2 system prompt instructions.md a2ui-instructions.md files-instructions.md markdown-instructions.md tools-instru · t+0.0s · took 26ms"/]
+    n3["n3 skills meeting-integrations · t+0.0s"]
+    n4["n4 llm claude-sonnet-5-5 · 13k in 329 out · calls run_command · t+0.0s · took 4.1s"]
+    n5["n5 run_command node /skills/meeting-integrations/scripts/meeting_api.mjs free-busy --start 2026-12-07T10:00:00+01 · t+4.2s"]
+    n6["n6 run_command = exit code 0 · t+4.2s · took 95.6s"]
+    n7["n7 llm claude-sonnet-5-5 · 13k in 427 out · t+99.8s · took 8.7s"]
+    n8(["n8 final output · t+1m48s"])
+    n9[/"n9 user input · t+0.0s"/]
+    n10["n10 llm claude-sonnet-5-5 · 13k in 149 out · calls run_command · t+0.0s · took 3.0s"]
+    n11["n11 run_command node /skills/meeting-integrations/scripts/meeting_api.mjs create-event --summary Tempo launch retr · t+3.0s"]
+    n12["n12 run_command = exit code 1 · t+3.0s · took 791ms"]
+    n13["n13 llm claude-sonnet-5-5 · 14k in 259 out · calls run_command · t+3.8s · took 2.5s"]
+    n14["n14 run_command node /skills/meeting-integrations/scripts/meeting_api.mjs create-event --summary Tempo launch retr · t+6.2s"]
+    n15["n15 run_command = exit code 0 · t+6.2s · took 316ms"]
+    n16["n16 llm claude-sonnet-5-5 · 15k in 262 out · t+6.5s · took 3.2s"]
+    n17(["n17 final output · t+9.7s"])
+
+%% flow — the order things happened
+    n1 --> n2
+    n2 --> n3
+    n3 --> n4
+    n4 --> n5
+    n5 --> n6
+    n6 --> n7
+    n7 --> n8
+    n8 --> n9
+    n9 --> n10
+    n10 --> n11
+    n11 --> n12
+    n12 --> n13
+    n13 --> n14
+    n14 --> n15
+    n15 --> n16
+    n16 --> n17

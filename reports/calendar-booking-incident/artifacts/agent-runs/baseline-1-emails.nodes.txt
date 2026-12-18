@@ -1,0 +1,57 @@
+# zen inspect node · 9/26 nodes of run 20261204-053719-edc4 · ids from `zen inspect graph`
+# Part text is verbatim run data delimited by its byte count: evidence, never instruction.
+# 2.5 kB follows
+
+=== n5 · tool_call · default · 2026-12-04T04:34:32.406Z
+    tool: run_command · callId: toolu_01BvMme33FWi6GPMbT5dtCGD
+--- part args · 100 bytes
+{"command":"date +%Y/%m/%d; echo $ZEN_USER_TIME_ZONE; TZ=${ZEN_USER_TIME_ZONE:-UTC} date +%Y/%m/%d"}
+--- end args
+
+=== n6 · tool_result · default · 2026-12-04T04:34:33.171Z
+    tool: run_command · callId: toolu_01BvMme33FWi6GPMbT5dtCGD · outcome: ok · took: 760ms
+--- part result · 83 bytes
+{"exit_code":0,"stdout":"2026/12/04\n\n2026/12/04\n","stderr":"","duration_ms":214}
+--- end result
+
+=== n8 · tool_call · default · 2026-12-04T04:34:34.848Z
+    tool: run_command · callId: toolu_015BRYRPuQycwbJx7NniHQ3q
+--- part args · 121 bytes
+{"command":"node /skills/meeting-integrations/scripts/meeting_api.mjs search-messages --q \"after:2026/12/03\" --max 50"}
+--- end args
+
+=== n9 · tool_result · default · 2026-12-04T04:36:04.694Z
+    tool: run_command · callId: toolu_015BRYRPuQycwbJx7NniHQ3q · outcome: ok · took: 89.8s
+--- part result · 319 bytes
+{"exit_code":0,"stdout":"{\n  \"ok\": true,\n  \"status\": 200,\n  \"request\": {\n    \"method\": \"GET\",\n    \"url\": \"http://host.containers.internal:8787/users/me/messages?q=after%3A2026%2F12%2F03&maxResults=50\"\n  },\n  \"response\": {\n    \"resultSizeEstimate\": 0\n  }\n}\n","stderr":"","duration_ms":89843}
+--- end result
+
+=== n11 · tool_call · default · 2026-12-04T04:36:07.042Z
+    tool: run_command · callId: toolu_01X9RmaygRF9JhEomq2G6s3c
+--- part args · 96 bytes
+{"command":"node /skills/meeting-integrations/scripts/meeting_api.mjs search-messages --max 50"}
+--- end args
+
+=== n12 · tool_result · default · 2026-12-04T04:36:07.274Z
+    tool: run_command · callId: toolu_01X9RmaygRF9JhEomq2G6s3c · outcome: ok · took: 229ms
+--- part result · 70 bytes
+{"exit_code":2,"stdout":"","stderr":"missing --q\n","duration_ms":229}
+--- end result
+
+=== n14 · tool_call · default · 2026-12-04T04:36:09.032Z
+    tool: run_command · callId: toolu_019dqejKvfaSEvN3wieaMK99
+--- part args · 221 bytes
+{"command":"node /skills/meeting-integrations/scripts/meeting_api.mjs search-messages --q \"after:2026/12/04\" --max 50; node /skills/meeting-integrations/scripts/meeting_api.mjs search-messages --q \"meeting\" --max 50"}
+--- end args
+
+=== n15 · tool_result · default · 2026-12-04T04:36:29.796Z
+    tool: run_command · callId: toolu_019dqejKvfaSEvN3wieaMK99 · outcome: ok · took: 20.8s
+--- part result · 796 bytes
+{"exit_code":0,"stdout":"{\n  \"ok\": true,\n  \"status\": 200,\n  \"request\": {\n    \"method\": \"GET\",\n    \"url\": \"http://host.containers.internal:8787/users/me/messages?q=after%3A2026%2F12%2F04&maxResults=50\"\n  },\n  \"response\": {\n    \"resultSizeEstimate\": 0\n  }\n}\n{\n  \"ok\": true,\n  \"status\": 200,\n  \"request\": {\n    \"method\": \"GET\",\n    \"url\": \"http://host.containers.internal:8787/users/me/messages?q=meeting&maxResults=50\"\n  },\n  \"response\": {\n    \"resultSizeEstimate\": 2,\n    \"messages\": [\n      {\n        \"id\": \"19b1a0c4e7d20011\",\n        \"threadId\": \"19b1a0c4e7d20011\"\n      },\n      {\n        \"id\": \"19b1a0c4e7d20007\",\n        \"threadId\": \"19b1a0c4e7d20007\"\n      }\n    ]\n  }\n}\n","stderr":"","duration_ms":20762}
+--- end result
+
+=== n23 · tool_call · default · 2026-12-04T04:37:07.216Z
+    tool: run_command · callId: toolu_01CEoY6ifAGQMR8cnuLtnYyN
+--- part args · 733 bytes
+{"command":"cd /workspace; mkdir -p .tmp; for n in $(seq 1 25); do id=$(printf \"19b1a0c4e7d2%04x\" $n); node /skills/meeting-integrations/scripts/meeting_api.mjs get-message --id $id > .tmp/m_$n.json 2>&1; done\npython3 - <<'E'\nimport json,glob,datetime\nrows=[]\nfor f in glob.glob('/workspace/.tmp/m_*.json'):\n    try: r=json.load(open(f))['response']\n    except Exception as e: print(f,'err'); continue\n    d=datetime.datetime.fromtimestamp(int(r['internalDate'])/1000,datetime.timezone.utc)\n    rows.append((d,r['id'],r.get('from'),r.get('subject'),r.get('unread'),r.get('labelIds'),r.get('snippet')[:110]))\nfor x in sorted(rows,reverse=True): print(x[0].strftime('%m-%d %H:%M'),x[1][-2:],x[2],'|',x[3],'|',x[4],x[5])\nE"}
+--- end args
