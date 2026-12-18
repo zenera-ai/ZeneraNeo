@@ -10,3 +10,6 @@ Worked examples you can generate and run with the `zen` CLI. Each one has a
   finds a meeting request in a mock mailbox, checks a mock calendar for
   availability and, once you confirm, creates an event and sends a
   confirmation.
+- [03 - Support Mailbox Triage](projects/03-support-mailbox-triage/README.md):
+  a specification written from a one-line brief, with the questions for the
+  customer and what it assumes until they answer. Not built yet.
