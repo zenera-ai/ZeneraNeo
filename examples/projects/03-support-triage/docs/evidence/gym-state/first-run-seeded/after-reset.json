@@ -1,0 +1,60 @@
+{
+    "findings": {
+        "after-reset_event_listed": false,
+        "after-reset_getEvent_status": 501,
+        "after-reset_getEvent_is_ours": false,
+        "after-reset_sent_message_is_ours": false
+    },
+    "log": [
+        {
+            "step": "after-reset: listEvents(q=marker)",
+            "request": {
+                "method": "GET",
+                "path": "/calendars/primary/events?q=exp-mxlqohb0"
+            },
+            "status": 200,
+            "response": {
+                "items": [],
+                "timeZone": "Europe/London"
+            },
+            "ms": 208
+        },
+        {
+            "step": "after-reset: getEvent(created id)",
+            "request": {
+                "method": "GET",
+                "path": "/calendars/primary/events/d65pt47jp22dliefr7at"
+            },
+            "status": 501,
+            "response": {
+                "error": "no handler for getEvent",
+                "detail": "could not write a handler for GET /calendars/{calendarId}/events/{eventId}: - request {\"pathParams\":{\"calendarId\":\"ada\",\"eventId\":\"ada\"},\"query\":{}}: the answer does not match the response schema — /id must match pattern \"^[a-v0-9]{5,1024}$\". It answered: {\"id\":\"ada\",\"status\":\"confirmed\",\"summary\":\"hotel alpha\",\"description\":\"delta hotel\",\"start\":{\"dateTime\":\"2026-01-05T05:01:47Z\"},\"end\":{\"dateTime\":\"2026-05-28T18:49:03Z\",\"timeZone\":\"delta echo\"},\"organizer\":{\"email\":\"hotel@example.com\"},\"recurrence\":[\"foxtrot alpha\",\"echo delta\"],\"created\":\"2026-01-03T23:55:53Z\",\"updated\":\"2026-07-02T00:41:31Z\"}",
+                "diagnostics": [
+                    "- request {\"pathParams\":{\"calendarId\":\"ada\",\"eventId\":\"ada\"},\"query\":{}}: the answer does not match the response schema — /id must match pattern \"^[a-v0-9]{5,1024}$\". It answered: {\"id\":\"ada\",\"status\":\"confirmed\",\"summary\":\"hotel alpha\",\"description\":\"delta hotel\",\"start\":{\"dateTime\":\"2026-01-05T05:01:47Z\"},\"end\":{\"dateTime\":\"2026-05-28T18:49:03Z\",\"timeZone\":\"delta echo\"},\"organizer\":{\"email\":\"hotel@example.com\"},\"recurrence\":[\"foxtrot alpha\",\"echo delta\"],\"created\":\"2026-01-03T23:55:53Z\",\"updated\":\"2026-07-02T00:41:31Z\"}"
+                ],
+                "report": "/workspace/zeneraneo/examples/projects/03-support-triage/.tmp/gym-cache-scripted/builds/2026-12-13T11-07-19-511Z-build-GET-calendars__calendarId__events__eventId.md",
+                "agentRun": "/workspace/zeneraneo/examples/projects/03-support-triage/.tmp/gym-cache-scripted/reports/2026-12-13T11-07-19-547Z-builder-getEvent.html"
+            },
+            "ms": 70
+        },
+        {
+            "step": "after-reset: getMessage(sent id)",
+            "request": {
+                "method": "GET",
+                "path": "/users/me/messages/504b0c98ef6d55e4"
+            },
+            "status": 200,
+            "response": {
+                "id": "504b0c98ef6d55e4",
+                "threadId": "504b0c98ef6d55e4",
+                "labelIds": ["INBOX"],
+                "snippet": "Hello, just checking in.",
+                "internalDate": "1797156439565",
+                "from": "someone@example.com",
+                "to": ["support@helio.example.com"],
+                "subject": "Hello"
+            },
+            "ms": 19
+        }
+    ]
+}

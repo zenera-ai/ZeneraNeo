@@ -1,0 +1,26 @@
+docs/DEMO.md, run against real `zen gym serve --seed 7` (scripted model) + scripts/gateway.ts,
+commands from docs/DEMO.md, 2026-12-13. Output abridged to the fields the guide points at.
+
+sync                       listing {listed: 15, pages: 1, complete: true, warnings: []}
+                           pending 14, duplicates [{id: 7eac5efd02c11e49, duplicateOf: b788ef21486ed8e4}]
+triage-rules               op_5484f3e32248c1e8 service_outage critical  [critical_priority]
+                           op_5b8cf8d6ab84300f unknown medium           [possible_prompt_injection, unclassifiable]
+                           op_9263ddbaf9bf739c unknown medium           [unclassifiable, low_confidence]
+                           needScheduling [op_69d641abf541becd, op_c14ddc65e457d6f8, op_dae18aefd9ff8d08]
+schedule (Omar)            needs_clarification  "Which time zone should the meeting time be read in (for example Europe/London)?"
+schedule (Grace)           choose_alternative   conflicts [2026-12-16T10:00+00:00 - 11:00]
+                           alternatives 11:00, 11:30, 12:00
+schedule (Dana)            awaiting_approval    2026-12-15T14:00:00+00:00 (Europe/London), hash 0122cd6b0cd0...
+execute before approval    {outcome: refused, reason: "operation is awaiting_approval, not approved"}
+Gym POST /calendars/...    0 requests
+approve --hash 000000000000   refusing: --hash must be at least the first 12 characters of the current proposal hash.
+approve --hash 0122cd6b0cd0   approved op_dae18aefd9ff8d08 as alice
+execute                    {outcome: verified, eventId: d65pt47jp22dliefr7at,
+                            evidence: ["getEvent unavailable (ApiError: calendar.getEvent: HTTP 501)",
+                                       "listEvents shows a matching event"]}
+execute again              {outcome: already_done, state: verified}
+confirm                    {outcome: sent, messageId: 504b0c98ef6d55e4}
+report byState             {classified: 8, requires_clarification: 2, escalated: 3, verified: 1}, duplicates 1
+Gym request log            15 getMessage, 1 listMessages, 3 freeBusy, 1 insertEvent, 1 getEvent (501),
+                           1 listEvents, 1 sendMessage
+gateway log                method, path, status, ms per upstream call; no email text

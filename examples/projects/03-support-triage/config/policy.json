@@ -1,0 +1,14 @@
+{
+    "$comment": "Interim assumptions, not customer-confirmed. Each value is listed in SPECIFICATION.md under Assumptions with the discovery question that would settle it.",
+    "timeZone": "Europe/London",
+    "businessHours": { "start": "09:00", "end": "17:30", "days": [1, 2, 3, 4, 5] },
+    "durationMinutes": { "min": 15, "max": 120, "step": 15 },
+    "internalDomains": ["helio.example.com"],
+    "maxAttendees": 8,
+    "horizonDays": 30,
+    "slotStepMinutes": 30,
+    "alternatives": 3,
+    "proposalTtlMinutes": 60,
+    "minConfidence": 0.6,
+    "confirmationSender": "support@helio.example.com"
+}
