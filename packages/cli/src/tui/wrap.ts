@@ -13,6 +13,32 @@
 // them.
 // ---------------------------------------------------------------------------
 
+import stringWidth from 'string-width';
+
+// Rows are measured in the columns a terminal draws, which `String.length` is
+// not: 你 takes two columns in one code unit, 😀 two columns in two, and a
+// combining accent no column at all. Text is also only ever cut between
+// graphemes, so a break never lands inside an emoji or between a letter and
+// its accent.
+const graphemes = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
+
+/**
+ * The longest head of `text` that fits in `width` columns, and the rest. The
+ * head is empty when even the first character is wider than `width`.
+ */
+function fit(text: string, width: number): [string, string] {
+    let used = 0;
+    let end = 0;
+    for (const { segment, index } of graphemes.segment(text)) {
+        used += stringWidth(segment);
+        if (used > width) {
+            break;
+        }
+        end = index + segment.length;
+    }
+    return [text.slice(0, end), text.slice(end)];
+}
+
 /**
  * The last `rows` rows of `text` once wrapped to `width`, each one short enough
  * that the terminal will not wrap it again.
@@ -41,34 +67,54 @@ export function windowOf(text: string, width: number, rows: number): string[] {
 export function clip(text: string, width: number): string {
     const flat = text.replace(/\s+/g, ' ').trim();
     const w = Math.max(1, width);
-    return flat.length <= w ? flat : `${flat.slice(0, w - 1)}…`;
+    return stringWidth(flat) <= w ? flat : `${fit(flat, w - 1)[0]}…`;
 }
 
-/** Word wrap. Every returned row is at most `width` columns wide. */
+/**
+ * Word wrap. Every returned row is at most `width` columns wide, except a row
+ * holding a single character that is wider than `width` on its own.
+ */
 export function wrap(text: string, width: number): string[] {
     const w = Math.max(1, width);
     const out: string[] = [];
     for (const paragraph of text.split('\n')) {
         let line = '';
+        let used = 0;
         for (const word of paragraph.split(' ')) {
             // A word wider than the terminal has to be broken somewhere, and
-            // anywhere is as good as anywhere else.
+            // anywhere between two characters is as good as anywhere else.
             let rest = word;
-            while (rest.length > w) {
+            let size = stringWidth(rest);
+            while (size > w) {
                 if (line) {
                     out.push(line);
                     line = '';
+                    used = 0;
                 }
-                out.push(rest.slice(0, w));
-                rest = rest.slice(w);
+                let [head, tail] = fit(rest, w);
+                if (!head) {
+                    // One character wider than the row (你 at width 1): it
+                    // overflows by a column, which beats never moving on.
+                    const first = graphemes.segment(rest)[Symbol.iterator]().next().value!.segment;
+                    if (first === rest) {
+                        break;
+                    }
+                    [head, tail] = [first, rest.slice(first.length)];
+                }
+                out.push(head);
+                rest = tail;
+                size = stringWidth(rest);
             }
             if (!line) {
                 line = rest;
-            } else if (line.length + 1 + rest.length <= w) {
+                used = size;
+            } else if (used + 1 + size <= w) {
                 line += ` ${rest}`;
+                used += 1 + size;
             } else {
                 out.push(line);
                 line = rest;
+                used = size;
             }
         }
         out.push(line);

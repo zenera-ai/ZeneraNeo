@@ -794,6 +794,45 @@ describe('the streaming window', () => {
     });
 });
 
+describe('measuring in columns, not code units', () => {
+    // A terminal draws 你 two columns wide, 😀 is two UTF-16 code units, and a
+    // combining accent takes no column at all, so `String.length` is the wrong
+    // ruler for every one of them. A row measured with it comes out wider than
+    // the terminal, and the terminal wraps it again: the overflow above.
+
+    it('wraps wide characters to the columns they take', () => {
+        // Five CJK characters are ten columns: a full row at width 10.
+        expect(wrap('你好世界你好世界', 10)).toEqual(['你好世界你', '好世界']);
+    });
+
+    it('fits a word after wide text by columns', () => {
+        // Four code units, but eight columns: the row is already full.
+        expect(wrap('東京東京 ab', 8)).toEqual(['東京東京', 'ab']);
+    });
+
+    it('never breaks a row inside an emoji', () => {
+        expect(wrap('😀😀😀😀😀', 5)).toEqual(['😀😀', '😀😀', '😀']);
+    });
+
+    it('still moves on when one character is wider than the row', () => {
+        // Overflowing by a column is the only option; looping forever is not.
+        expect(wrap('你好', 1)).toEqual(['你', '好']);
+    });
+
+    it('clips without leaving half an emoji behind', () => {
+        expect(clip('ab😀cd', 4)).toBe('ab…');
+    });
+
+    it('clips wide characters to the columns they take', () => {
+        expect(clip('東京タワー', 5)).toBe('東京…');
+    });
+
+    it('does not clip text that fits once accents are counted as columns', () => {
+        // "café" with the accent as its own combining character: five code units, four columns.
+        expect(clip('café', 4)).toBe('café');
+    });
+});
+
 describe('dividing the frame', () => {
     // Same bug, one level up: three blocks now share the rows below the
     // scrollback, and their total is the thing that must not exceed the
