@@ -1,0 +1,178 @@
+{
+    "tag": "v1.3.1",
+    "commit": "67bcadcb2f190e4733a393360d8be2dbacac43ec",
+    "repository": "https://github.com/zenera-ai/ZeneraNeo",
+    "packages": [
+        {
+            "name": "@zenera/sandbox",
+            "packument": {
+                "dist-tags": {
+                    "latest": "1.4.3"
+                },
+                "versions": {
+                    "1.3.1": {}
+                }
+            },
+            "provenance": {
+                "repository": "https://github.com/zenera-ai/ZeneraNeo",
+                "ref": "refs/tags/v1.3.1",
+                "commit": "67bcadcb2f190e4733a393360d8be2dbacac43ec",
+                "workflow": ".github/workflows/release.yml",
+                "run": "43297702397",
+                "attempt": "1"
+            }
+        },
+        {
+            "name": "@zenera/neo",
+            "packument": {
+                "dist-tags": {
+                    "latest": "1.4.3"
+                },
+                "versions": {
+                    "1.3.1": {}
+                }
+            },
+            "provenance": {
+                "repository": "https://github.com/zenera-ai/ZeneraNeo",
+                "ref": "refs/tags/v1.3.1",
+                "commit": "67bcadcb2f190e4733a393360d8be2dbacac43ec",
+                "workflow": ".github/workflows/release.yml",
+                "run": "43297702397",
+                "attempt": "1"
+            }
+        },
+        {
+            "name": "@zenera/engine",
+            "packument": {
+                "dist-tags": {
+                    "latest": "1.4.3"
+                },
+                "versions": {
+                    "1.3.1": {}
+                }
+            },
+            "provenance": {
+                "repository": "https://github.com/zenera-ai/ZeneraNeo",
+                "ref": "refs/tags/v1.3.1",
+                "commit": "67bcadcb2f190e4733a393360d8be2dbacac43ec",
+                "workflow": ".github/workflows/release.yml",
+                "run": "43297702397",
+                "attempt": "1"
+            }
+        },
+        {
+            "name": "@zenera/server",
+            "packument": {
+                "dist-tags": {
+                    "latest": "1.4.3"
+                },
+                "versions": {
+                    "1.3.1": {}
+                }
+            },
+            "provenance": {
+                "repository": "https://github.com/zenera-ai/ZeneraNeo",
+                "ref": "refs/tags/v1.3.1",
+                "commit": "67bcadcb2f190e4733a393360d8be2dbacac43ec",
+                "workflow": ".github/workflows/release.yml",
+                "run": "43297702397",
+                "attempt": "1"
+            }
+        },
+        {
+            "name": "@zenera/view",
+            "packument": {
+                "dist-tags": {
+                    "latest": "1.4.3"
+                },
+                "versions": {
+                    "1.3.1": {}
+                }
+            },
+            "provenance": {
+                "repository": "https://github.com/zenera-ai/ZeneraNeo",
+                "ref": "refs/tags/v1.3.1",
+                "commit": "67bcadcb2f190e4733a393360d8be2dbacac43ec",
+                "workflow": ".github/workflows/release.yml",
+                "run": "43297702397",
+                "attempt": "1"
+            }
+        },
+        {
+            "name": "@zenera/cli",
+            "packument": {
+                "dist-tags": {
+                    "latest": "1.4.3"
+                },
+                "versions": {
+                    "1.3.1": {}
+                }
+            },
+            "provenance": {
+                "repository": "https://github.com/zenera-ai/ZeneraNeo",
+                "ref": "refs/tags/v1.3.1",
+                "commit": "67bcadcb2f190e4733a393360d8be2dbacac43ec",
+                "workflow": ".github/workflows/release.yml",
+                "run": "43297702397",
+                "attempt": "1"
+            }
+        },
+        {
+            "name": "@zenera/rag",
+            "packument": {
+                "dist-tags": {
+                    "latest": "1.4.3"
+                },
+                "versions": {
+                    "1.3.1": {}
+                }
+            },
+            "provenance": {
+                "repository": "https://github.com/zenera-ai/ZeneraNeo",
+                "ref": "refs/tags/v1.3.1",
+                "commit": "67bcadcb2f190e4733a393360d8be2dbacac43ec",
+                "workflow": ".github/workflows/release.yml",
+                "run": "43297702397",
+                "attempt": "1"
+            }
+        },
+        {
+            "name": "@zenera/gym",
+            "packument": {
+                "dist-tags": {
+                    "latest": "1.4.3"
+                },
+                "versions": {
+                    "1.3.1": {}
+                }
+            },
+            "provenance": {
+                "repository": "https://github.com/zenera-ai/ZeneraNeo",
+                "ref": "refs/tags/v1.3.1",
+                "commit": "67bcadcb2f190e4733a393360d8be2dbacac43ec",
+                "workflow": ".github/workflows/release.yml",
+                "run": "43297702397",
+                "attempt": "1"
+            }
+        },
+        {
+            "name": "@zenera/meta",
+            "packument": {
+                "dist-tags": {
+                    "latest": "1.4.3"
+                },
+                "versions": {
+                    "1.3.1": {}
+                }
+            },
+            "provenance": {
+                "repository": "https://github.com/zenera-ai/ZeneraNeo",
+                "ref": "refs/tags/v1.3.1",
+                "commit": "67bcadcb2f190e4733a393360d8be2dbacac43ec",
+                "workflow": ".github/workflows/release.yml",
+                "run": "43297702397",
+                "attempt": "2"
+            }
+        }
+    ]
+}
