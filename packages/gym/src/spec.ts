@@ -2,6 +2,7 @@ import SwaggerParser from '@apidevtools/swagger-parser';
 import { CliError, EXIT } from '@zenera/cli/lib';
 import { createHash } from 'node:crypto';
 import { pagingOf, type Paging } from './paging.ts';
+import { MAX_PAGE_SIZE } from './runtime.ts';
 import { normalize, type Dialect, type Schema } from './schema.ts';
 
 /**
@@ -210,6 +211,28 @@ function build(b: Built): Operation {
             ? b.op.operationId
             : synthesizeId(b.method, b.path, b.fixed);
 
+    const paging = pagingOf(b.params, success.schema, b.body?.schema);
+    const pages = b.op['x-gym-pages'];
+    if (pages !== undefined) {
+        const label = `${b.source}: ${operationId}: x-gym-pages`;
+        if (
+            typeof pages !== 'number' ||
+            !Number.isSafeInteger(pages) ||
+            pages < 1 ||
+            pages > Math.floor(Number.MAX_SAFE_INTEGER / MAX_PAGE_SIZE)
+        ) {
+            throw new SpecError(
+                `${label} must be a positive whole number within the safe offset range`,
+            );
+        }
+        if (!paging?.next || (paging.nextRequired && !paging.nextNullable)) {
+            throw new SpecError(
+                `${label} needs a declared paging parameter and a next token that can be omitted or null`,
+            );
+        }
+        paging.pageCount = pages;
+    }
+
     const operation: Operation = {
         key: '',
         source: b.source,
@@ -222,7 +245,7 @@ function build(b: Built): Operation {
         fixed: b.fixed,
         requestBody: b.body,
         success,
-        paging: pagingOf(b.params, success.schema, b.body?.schema),
+        paging,
     };
     return { ...operation, key: keyOf(operation) };
 }

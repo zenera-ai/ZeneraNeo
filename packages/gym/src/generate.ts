@@ -405,9 +405,14 @@ async function judge(
 ): Promise<string[]> {
     const response = opts.checks.for(operation).response;
     const out: string[] = [];
+    const counts = judgedPageCounts(operation.paging?.pageCount);
 
     for (const probe of fitted(operation, probesFor(operation))) {
-        const outcome = await opts.box.run(operation.key, probe, { db, probe: true });
+        const outcome = await opts.box.run(operation.key, probe, {
+            db,
+            probe: true,
+            pageCount: counts[0],
+        });
         used.push(...(outcome.used ?? []));
         const what = `request ${JSON.stringify({ pathParams: probe.pathParams, query: probe.query, ...(probe.body !== undefined ? { body: probe.body } : {}) }).slice(0, 600)}`;
         if (!outcome.ok) {
@@ -435,8 +440,11 @@ async function judge(
             out.push(`- ${what}: ${describeIssues(echo)}.`);
         }
     }
-    if (out.length === 0 && operation.paging?.next) {
-        out.push(...(await walk(operation, operation.paging, opts, db, used)));
+    if (operation.paging?.next) {
+        for (const count of counts) {
+            if (out.length > 0) break;
+            out.push(...(await walk(operation, operation.paging, opts, db, used, count)));
+        }
     }
     return out;
 }
@@ -545,12 +553,21 @@ function placement(
 /** How many pages a judged handler may offer before it is not terminating. */
 const MAX_PAGES = 8;
 
+// Two short walks check that a configured handler adapts to the runtime
+// limit. A handler with a hard-coded end could pass a single fixed-length walk.
+function judgedPageCounts(count: number | undefined): (number | undefined)[] {
+    if (count === undefined) return [undefined];
+    const upper = Math.min(count, 3);
+    return upper === 1 ? [1] : [upper - 1, upper];
+}
+
 async function walk(
     operation: Operation,
     paging: Paging,
     opts: BuildOptions,
     db: string,
     used: Use[],
+    pageCount?: number,
 ): Promise<string[]> {
     let input = walkStart(operation, paging);
     const seen = new Set<string>();
@@ -560,8 +577,9 @@ async function walk(
         input = setSize(input, paging, 2);
     }
 
-    for (let page = 1; page <= MAX_PAGES; page++) {
-        const outcome = await opts.box.run(operation.key, input, { db, probe: true });
+    const limit = pageCount ?? MAX_PAGES;
+    for (let page = 1; page <= limit; page++) {
+        const outcome = await opts.box.run(operation.key, input, { db, probe: true, pageCount });
         used.push(...(outcome.used ?? []));
         const what = `page ${page} of ${operation.method.toUpperCase()} ${called(operation)}`;
         if (!outcome.ok) {
@@ -575,6 +593,11 @@ async function walk(
         }
         const token = tokenOf(outcome.value, paging);
         if (token === undefined) {
+            if (pageCount !== undefined && page < pageCount) {
+                return [
+                    `- ${what}: the list ended before ${pageCount} pages. Use ctx.page for the configured list.`,
+                ];
+            }
             return [];
         }
         if (token === sent) {
@@ -592,7 +615,7 @@ async function walk(
         input = nextPage(input, paging, token);
     }
     return [
-        `- ${operation.method.toUpperCase()} ${operation.path}: the pages never run out — after ${MAX_PAGES} of them \`${paging.next}\` is still set. Page with ctx.page so the list ends.`,
+        `- ${operation.method.toUpperCase()} ${operation.path}: the pages never run out — after ${limit} of them \`${paging.next}\` is still set. Page with ctx.page so the list ends.`,
     ];
 }
 

@@ -1,0 +1,36 @@
+openapi: 3.0.3
+info:
+    title: Long lists
+    version: 1.0.0
+paths:
+    /machines:
+        get:
+            operationId: listMachines
+            x-gym-pages: 200
+            parameters: &params
+                - name: cursor
+                  in: query
+                  schema: { type: string }
+                - name: page_size
+                  in: query
+                  schema: { type: integer }
+            responses: &response
+                '200':
+                    description: One page
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                required: [results, cursor, has_more]
+                                properties:
+                                    results:
+                                        type: array
+                                        uniqueItems: true
+                                        items: { type: string }
+                                    cursor: { type: string, nullable: true }
+                                    has_more: { type: boolean }
+    /ordinary:
+        get:
+            operationId: listOrdinary
+            parameters: *params
+            responses: *response
