@@ -42,6 +42,49 @@ Two rules the tooling exists to enforce:
   workspace and leaves every dependent pointing at the old version. That is the whole
   reason [scripts/release.mjs](scripts/release.mjs) exists.
 
+## The path from `npm run release` to npm
+
+```mermaid
+flowchart TD
+    A["npm run release -- patch<br/>(scripts/release.mjs)"] --> B{"clean tree, lockstep,<br/>tag not taken?"}
+    B -- no --> B1["release: ... (exit 1)<br/>nothing written"]
+    B -- yes --> C["write version + internal ^ranges<br/>into every package.json"]
+    C --> D["npm install --package-lock-only"]
+    D --> E["commit 'release: vX.Y.Z'<br/>annotated tag vX.Y.Z"]
+    E --> F["git push --follow-tags<br/>(make patch: push HEAD + the one tag)"]
+    F --> G["Release workflow on tag v*.*.*<br/>(or workflow_dispatch with a tag)"]
+
+    subgraph publish["job: publish (concurrency group: release)"]
+        G --> H["checkout the tag, npm ci"]
+        H --> I{"release.mjs verify tag"}
+        I -- mismatch --> I1["fail: nothing published"]
+        I -- ok --> J["format:check, typecheck,<br/>vitest --exclude live-*"]
+        J -- fails --> J1["fail: nothing published, tag stays,<br/>no GitHub release. Flaky: re-run.<br/>Real bug: the fix ships as the next patch"]
+        J -- ok --> K["npm pack --dry-run, every package"]
+        K -- fails --> J1
+        K -- ok --> L["for each package in dependency order:<br/>npm view name@version"]
+        L -->|"exit 0: already on npm"| L1["skip"]
+        L -->|"exit non-zero: E404,<br/>or a registry timeout / 5xx"| L2["npm publish -w dir<br/>(trusted publishing, OIDC)"]
+        L2 -- version was already there --> L3["fail: E403 cannot publish over<br/>the previously published version.<br/>Re-run; the lookup will skip it"]
+        L1 -- next package --> L
+        L2 -- published, next package --> L
+        L -- all done --> M["gh release create tag"]
+        M -- release already exists --> M1["fail: publish job fails, so images<br/>(needs: publish) is skipped"]
+    end
+
+    subgraph images["job: images (needs: publish, one per image)"]
+        M --> N["wait until npm serves each tarball"]
+        N --> O{"image:version already on ghcr?"}
+        O -- yes --> O1["skip"]
+        O -- no --> P["docker buildx amd64 + arm64,<br/>push to ghcr.io"]
+    end
+```
+
+Two retries look alike and are not. To retry only a failed `images` job, open the original
+run and use **Re-run failed jobs**: `publish` keeps its success and `images` runs again.
+A new `workflow_dispatch` with the same tag runs `publish` from the start: every package is
+skipped, then `gh release create` fails because the release exists, and `images` never runs.
+
 ## Cutting a release
 
 ```bash
@@ -90,6 +133,9 @@ Pushing the tag is what publishes. Until then nothing has left the machine.
 4. one `npm publish -w <dir> --access public` per package, in dependency order,
    **skipping any `name@version` the registry already has** - so re-running a partially
    failed release finishes it instead of dying on the first already-published package.
+   The skip is `npm view name@version` exiting 0. Any non-zero exit (E404, but also a registry
+   timeout or 5xx) falls through to `npm publish`, which then fails with E403 if that version
+   was already there; re-running the release recovers.
 5. `gh release create <tag> --generate-notes`.
 6. Job `images` (one per image): once npm serves the version, builds for linux/amd64 and
    linux/arm64 and pushes (skipped when already pushed):
@@ -105,8 +151,9 @@ Pushing the tag is what publishes. Until then nothing has left the machine.
   nothing for it. **Changing the base means bumping `SANDBOX_BASE_VERSION`** (a test pins the
   Dockerfile's hash to it), or the new content never ships.
 
-If this job fails, nothing breaks: zen builds either image itself, just slower. Re-run the
-workflow with the tag.
+If this job fails, nothing breaks: zen builds either image itself, just slower. Use
+**Re-run failed jobs** on the original run; dispatching the tag again stops at
+`gh release create` (the release already exists) and skips `images`.
 
 > **Both images must be public.** Each first push creates a private package on ghcr:
 > _github.com/orgs/zenera-ai/packages → zenera-agent-runtime / zenera-sandbox → Package
