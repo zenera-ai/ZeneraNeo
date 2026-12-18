@@ -430,6 +430,223 @@ describe('smoke', () => {
         },
     );
 
+    it('runs the first of two fork calls in one turn, answers the second, and keeps the signature', async () => {
+        const branchRequests: ModelRequest[] = [];
+        const parentRequests: ModelRequest[] = [];
+        let forkTurns = 0;
+        const model = new RuleModel(
+            (req) => {
+                const mine = /^You are branch "(\w+)"/.exec(lastToolResult(req, 'fork'));
+                if (!mine) {
+                    return undefined;
+                }
+                branchRequests.push(req);
+                return say(`done ${mine[1]}`);
+            },
+            (req) => {
+                if (!req.messages.some((m) => m.role === 'tool' && m.name === 'fork')) {
+                    return undefined;
+                }
+                parentRequests.push(req);
+                return say('merged');
+            },
+            // Two separate fork calls in one response. Gemini signs only the
+            // first call of a parallel turn.
+            () => {
+                forkTurns++;
+                return {
+                    text: '',
+                    toolCalls: [
+                        {
+                            id: 'f1',
+                            name: 'fork',
+                            args: JSON.stringify({
+                                branches: [
+                                    { name: 'a', instructions: 'go a' },
+                                    { name: 'b', instructions: 'go b' },
+                                ],
+                            }),
+                            signature: 'S',
+                        },
+                        {
+                            id: 'f2',
+                            name: 'fork',
+                            args: JSON.stringify({
+                                branches: [{ name: 'c', instructions: 'go c' }],
+                            }),
+                        },
+                    ],
+                    stopReason: 'tool_calls',
+                };
+            },
+        );
+        const runner = new AgentRunner({ model });
+        runner.agent({ name: 'lead', instructions: 'LEAD', fork: { maxBranches: 3 } });
+
+        const res = await runner.run('lead', 'split it two ways');
+        expect(res.output).toBe('merged');
+        expect(forkTurns).toBe(1);
+
+        // The first call runs: its branches, nobody else's.
+        const join = findNode(res.state, 'join');
+        expect(join.callId).toBe('f1');
+        expect(join.branches.map((b) => b.name)).toEqual(['a', 'b']);
+        expect(res.state.trajectory.filter((n) => n.type === 'join')).toHaveLength(1);
+        expect(
+            branchRequests
+                .map((r) => /^You are branch "(\w+)"/.exec(lastToolResult(r, 'fork'))?.[1])
+                .sort(),
+        ).toEqual(['a', 'b']);
+
+        // The second is answered, not dropped: it says why it did not run.
+        const rejected = res.state.trajectory.find(
+            (n) => n.type === 'tool_result' && n.callId === 'f2',
+        );
+        expect(rejected?.type === 'tool_result' && rejected.isError).toBe(true);
+        const why =
+            rejected?.type === 'tool_result'
+                ? await runner.services.payloads.get(rejected.result)
+                : '';
+        expect(why).toContain('one fork call');
+
+        // The parent's next request keeps both calls, the signed one included,
+        // each with its own answer — the request Gemini rejected with 400.
+        expect(parentRequests).toHaveLength(1);
+        const turn = parentRequests[0].messages.find(
+            (m) => m.role === 'assistant' && m.toolCalls?.length,
+        );
+        expect(
+            turn?.role === 'assistant' && turn.toolCalls?.map((c) => [c.id, c.signature]),
+        ).toEqual([
+            ['f1', 'S'],
+            ['f2', undefined],
+        ]);
+        const answered = parentRequests[0].messages.flatMap((m) =>
+            m.role === 'tool' ? [m.callId] : [],
+        );
+        expect(answered.sort()).toEqual(['f1', 'f2']);
+
+        // Each branch inherits the same turn, with the same answer to the call
+        // that did not run.
+        for (const req of branchRequests) {
+            const inherited = req.messages.find(
+                (m) => m.role === 'assistant' && m.toolCalls?.length,
+            );
+            expect(
+                inherited?.role === 'assistant' &&
+                    inherited.toolCalls?.map((c) => [c.id, c.signature]),
+            ).toEqual([
+                ['f1', 'S'],
+                ['f2', undefined],
+            ]);
+            const f2 = req.messages.find((m) => m.role === 'tool' && m.callId === 'f2');
+            expect(f2?.role === 'tool' && f2.content).toContain('one fork call');
+        }
+    });
+
+    it('runs the first valid fork call of a turn; an invalid one is answered with its own error', async () => {
+        const parentRequests: ModelRequest[] = [];
+        const fork = (id: string, branches: unknown) => ({
+            id,
+            name: 'fork',
+            args: JSON.stringify({ branches }),
+        });
+        const model = new RuleModel(
+            (req) => {
+                const mine = /^You are branch "(\w+)"/.exec(lastToolResult(req, 'fork'));
+                return mine ? say(`done ${mine[1]}`) : undefined;
+            },
+            (req) => {
+                if (!req.messages.some((m) => m.role === 'tool' && m.name === 'fork')) {
+                    return undefined;
+                }
+                parentRequests.push(req);
+                return say('merged');
+            },
+            () => ({
+                text: '',
+                toolCalls: [
+                    // too many branches for this agent: refused on its own merits
+                    {
+                        ...fork(
+                            'f1',
+                            [1, 2, 3].map((n) => ({ name: `x${n}`, instructions: 'x' })),
+                        ),
+                        signature: 'S',
+                    },
+                    fork('f2', [{ name: 'ok', instructions: 'go' }]),
+                    fork('f3', [{ name: 'late', instructions: 'go' }]),
+                ],
+                stopReason: 'tool_calls',
+            }),
+        );
+        const runner = new AgentRunner({ model });
+        runner.agent({ name: 'lead', instructions: 'LEAD', fork: { maxBranches: 2 } });
+
+        const res = await runner.run('lead', 'split it');
+        expect(res.output).toBe('merged');
+        const join = findNode(res.state, 'join');
+        expect(join.callId).toBe('f2');
+        expect(join.branches.map((b) => b.name)).toEqual(['ok']);
+
+        const errors = new Map<string, string>();
+        for (const n of res.state.trajectory) {
+            if (n.type === 'tool_result' && n.isError) {
+                errors.set(n.callId, await runner.services.payloads.get(n.result));
+            }
+        }
+        expect(errors.get('f1')).toContain('at most 2 branches');
+        expect(errors.get('f3')).toContain('call f2 is running');
+        expect(errors.has('f2')).toBe(false);
+
+        // Nothing unanswered: every call of the turn reaches the next request.
+        const turn = parentRequests[0].messages.find(
+            (m) => m.role === 'assistant' && m.toolCalls?.length,
+        );
+        expect(
+            turn?.role === 'assistant' && turn.toolCalls?.map((c) => [c.id, c.signature]),
+        ).toEqual([
+            ['f1', 'S'],
+            ['f2', undefined],
+            ['f3', undefined],
+        ]);
+    });
+
+    it('answers every fork call of a turn when none of them is valid', async () => {
+        let turnsSeen = 0;
+        const model = new RuleModel(
+            (req) => (hasToolResult(req, 'fork') ? say('gave up on forking') : undefined),
+            () => {
+                turnsSeen++;
+                return {
+                    text: '',
+                    toolCalls: [
+                        { id: 'f1', name: 'fork', args: '{}', signature: 'S' },
+                        {
+                            id: 'f2',
+                            name: 'fork',
+                            args: JSON.stringify({
+                                branches: [{ name: 'a', instructions: 'go', agent: 'ghost' }],
+                            }),
+                        },
+                    ],
+                    stopReason: 'tool_calls',
+                };
+            },
+        );
+        const runner = new AgentRunner({ model });
+        runner.agent({ name: 'lead', instructions: 'LEAD', fork: { maxBranches: 2 } });
+
+        const res = await runner.run('lead', 'split it');
+        expect(res.output).toBe('gave up on forking');
+        expect(turnsSeen).toBe(1);
+        expect(res.state.trajectory.some((n) => n.type === 'fork')).toBe(false);
+        const answered = res.state.trajectory.flatMap((n) =>
+            n.type === 'tool_result' && n.isError ? [n.callId] : [],
+        );
+        expect(answered).toEqual(['f1', 'f2']);
+    });
+
     it('delegates a single branch and keeps its steps out of the caller', async () => {
         const peek = tool({
             name: 'peek',
