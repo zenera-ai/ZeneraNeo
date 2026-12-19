@@ -395,7 +395,7 @@ export function formatLogLine(data: RequestDumpData, dumpPath: string): string {
     const note = data.note ? ` ${dim(`· ${data.note}`)}` : '';
     const errDetail = data.errorMessage ? ` ${dim(`(${data.errorMessage})`)}` : '';
 
-    const firstLine = `${ts} ${method} ${target} ${status} ${duration}${tag}${note}${errDetail}`;
+    const firstLine = `${ts} ${dim(data.id)} ${method} ${target} ${status} ${duration}${tag}${note}${errDetail}`;
 
     const lines = [firstLine];
 

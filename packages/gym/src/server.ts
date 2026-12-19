@@ -90,9 +90,10 @@ export function build(opts: ServerOptions): Server {
     return createServer((req, res) => {
         handle(req, res, enriched).catch((err: unknown) => {
             const message = reason(err);
+            const id = res.getHeader('x-gym-request-id');
             send(res, 500, { error: message });
             opts.onRequest?.(
-                `${req.method ?? 'GET'} ${req.url ?? '/'} 500 [SERVER_INTERNAL_ERROR] ${message}`,
+                `${id ? `${id} ` : ''}${req.method ?? 'GET'} ${req.url ?? '/'} 500 [SERVER_INTERNAL_ERROR] ${message}`,
             );
         });
     });
@@ -130,6 +131,7 @@ async function handle(
     const started = Date.now();
     const timestamp = new Date(started);
     const id = randomUUID().slice(0, 8);
+    res.setHeader('x-gym-request-id', id);
     const url = new URL(req.url ?? '/', 'http://localhost');
     const method = (req.method ?? 'GET').toLowerCase();
 
