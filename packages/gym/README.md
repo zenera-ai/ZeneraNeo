@@ -208,6 +208,16 @@ advances and is absent on the last page; it is walked before it is kept; and at
 request time a repeated or cycling token is cut, and streams are capped to a
 random 1-10 pages. `GET /__gym/routes` reports the shape recognised.
 
+To see how a client copes with a long list, `--pages <operationId>=<count>`
+makes one operation serve exactly that many pages (`zen gym serve --pages
+listMachines=200`; repeatable, serve only, at most 10,000). `ctx.page` repeats
+the handler's items to fill `count` pages of the requested size, so ids repeat
+across pages and an empty list stays empty; keep the page size the same while
+walking. The token still advances and is absent on the last page, that
+operation's cap becomes the count, a repeated or cycling token is still cut, and
+every other operation keeps the 1-10 default. It is a serving setting: no
+handler is rewritten and no cache key changes.
+
 A path key with a query string on it — `/x/{id}?action=retry` — is read for what
 it means: the path is the part before the `?`, and each pair after it becomes a
 required query value that tells those operations apart.

@@ -364,4 +364,23 @@ describe('PaginationLimiter', () => {
         });
         expect(replay.results).toEqual([]);
     });
+
+    it('honours a page budget of 1 on an untracked token, and keeps the default lenient', () => {
+        // A budget is the operation's chosen count: with 1, no next page.
+        const budgeted = { results: ['a'], cursor: 'n1', has_more: true };
+        expect(
+            new PaginationLimiter(10).process('op1', 'c1', 'weird', budgeted, paging, 1),
+        ).toEqual({
+            cut: true,
+            reason: 'cut pagination at max pages (1)',
+        });
+        expect(budgeted).toMatchObject({ results: ['a'], cursor: null, has_more: false });
+
+        // Without a budget, even a random cap of 1 leaves an unknown token one more page.
+        const lenient = { results: ['a'], cursor: 'n1', has_more: true };
+        expect(
+            new PaginationLimiter(1).process('op1', 'c1', 'weird', lenient, paging),
+        ).toBeUndefined();
+        expect(lenient.cursor).toBe('n1');
+    });
 });

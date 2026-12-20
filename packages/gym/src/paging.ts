@@ -581,8 +581,11 @@ export class PaginationLimiter {
             return undefined;
         }
 
-        // Untracked arbitrary string token (e.g. 'page-1' in server.test.ts)
-        const maxPages = Math.max(2, cap ?? this.#maxPagesFactory());
+        // Untracked arbitrary string token (e.g. 'page-1' in server.test.ts).
+        // Its position is unknown, so it starts a new stream at page 1. The
+        // random default allows it at least one more page; a configured budget
+        // is the operation's chosen count and is honoured as given.
+        const maxPages = cap ?? Math.max(2, this.#maxPagesFactory());
         if (naturalEnd) {
             this.#tokens.set(streamTokenKey(operationKey, streamKey, sent), {
                 operationKey,
@@ -594,6 +597,10 @@ export class PaginationLimiter {
                 createdAt: Date.now(),
             });
             return undefined;
+        }
+        if (maxPages === 1 && nextToken !== undefined) {
+            cutPaging(value, paging);
+            return { cut: true, reason: 'cut pagination at max pages (1)' };
         }
         if (nextToken !== undefined) {
             this.#tokens.set(streamTokenKey(operationKey, streamKey, nextToken), {
