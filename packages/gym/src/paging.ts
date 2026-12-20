@@ -429,13 +429,22 @@ export class PaginationLimiter {
         sent: string | undefined,
         value: unknown,
         paging: Paging,
+        pageBudget?: number,
     ): PaginationCutResult | undefined {
         this.#prune();
         const nextToken = tokenOf(value, paging);
+        // No next token and no has-more flag claiming one: the list ended.
+        const naturalEnd = nextToken === undefined && !claimsMore(value, paging);
+        // A configured serve-time budget replaces the default 1-10 cap for
+        // this stream only.
+        const cap =
+            pageBudget !== undefined && Number.isSafeInteger(pageBudget) && pageBudget >= 1
+                ? pageBudget
+                : undefined;
 
         // Case 1: First page (no cursor sent)
         if (sent === undefined) {
-            const maxPages = Math.max(1, this.#maxPagesFactory());
+            const maxPages = Math.max(1, cap ?? this.#maxPagesFactory());
             if (maxPages === 1) {
                 if (nextToken !== undefined) {
                     cutPaging(value, paging);
@@ -488,8 +497,15 @@ export class PaginationLimiter {
             return { cut: true, reason: 'cut a cycling page token' };
         }
 
-        // Subcase 2D: Tracked stream reached maxPages
+        // Subcase 2D: Tracked stream
         if (state) {
+            // The handler's page ended the list on its own. That is an end,
+            // not a cut, even when it lands on the stream's last allowed page.
+            // Remember the stream is done so asking again with this token stops.
+            if (naturalEnd) {
+                state.terminated = true;
+                return undefined;
+            }
             if (state.page >= state.maxPages) {
                 cutPaging(value, paging);
                 state.terminated = true;
@@ -528,7 +544,19 @@ export class PaginationLimiter {
         // Subcase 2E: Untracked token (first time seen)
         const decodedPage = parsePageFromToken(sent, paging.style);
         if (decodedPage !== undefined) {
-            const maxPages = Math.max(decodedPage, this.#maxPagesFactory());
+            const maxPages = Math.max(decodedPage, cap ?? this.#maxPagesFactory());
+            if (naturalEnd) {
+                this.#tokens.set(sent, {
+                    operationKey,
+                    page: decodedPage,
+                    maxPages,
+                    seenTokens: new Set([sent]),
+                    streamKey,
+                    terminated: true,
+                    createdAt: Date.now(),
+                });
+                return undefined;
+            }
             if (decodedPage >= maxPages) {
                 cutPaging(value, paging);
                 return {
@@ -550,7 +578,19 @@ export class PaginationLimiter {
         }
 
         // Untracked arbitrary string token (e.g. 'page-1' in server.test.ts)
-        const maxPages = Math.max(2, this.#maxPagesFactory());
+        const maxPages = Math.max(2, cap ?? this.#maxPagesFactory());
+        if (naturalEnd) {
+            this.#tokens.set(sent, {
+                operationKey,
+                page: 1,
+                maxPages,
+                seenTokens: new Set([sent]),
+                streamKey,
+                terminated: true,
+                createdAt: Date.now(),
+            });
+            return undefined;
+        }
         if (nextToken !== undefined) {
             this.#tokens.set(nextToken, {
                 operationKey,
@@ -623,6 +663,14 @@ const numeric = (schema: Schema): boolean =>
     types(schema).some((t) => t === 'integer' || t === 'number');
 
 const boolish = (schema: Schema): boolean => types(schema).includes('boolean');
+
+/** Whether a response's has-more flag still claims another page exists. */
+function claimsMore(value: unknown, paging: Paging): boolean {
+    if (!paging.more) {
+        return false;
+    }
+    return Boolean(holderOf(value, paging.more)?.[paging.more]);
+}
 
 const listish = (schema: Schema): boolean =>
     types(schema).includes('array') || schema.items !== undefined;

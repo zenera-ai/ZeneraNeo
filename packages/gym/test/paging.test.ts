@@ -240,4 +240,77 @@ describe('PaginationLimiter', () => {
         expect(cut).toEqual({ cut: true, reason: 'cut pagination at max pages (5)' });
         expect(body.cursor).toBeNull();
     });
+
+    it('treats a natural end at maxPages as an end, and still stops a repeat', () => {
+        const limiter = new PaginationLimiter(3);
+        const p1 = { results: ['a'], cursor: 't1', has_more: true };
+        expect(limiter.process('op1', 'c1', undefined, p1, paging)).toBeUndefined();
+
+        const p2 = { results: ['b'], cursor: 't2', has_more: true };
+        expect(limiter.process('op1', 'c1', 't1', p2, paging)).toBeUndefined();
+
+        // The third page ends on its own, exactly on the cap.
+        const p3 = { results: ['c'], cursor: null, has_more: false };
+        expect(limiter.process('op1', 'c1', 't2', p3, paging)).toBeUndefined();
+        expect(p3).toEqual({ results: ['c'], cursor: null, has_more: false });
+
+        // Asking again with the token that fetched the last page is stopped.
+        const again = { results: ['d'], cursor: 't9', has_more: true };
+        expect(limiter.process('op1', 'c1', 't2', again, paging)).toEqual({
+            cut: true,
+            reason: 'cut pagination at max pages (3)',
+        });
+        expect(again).toMatchObject({ results: [], cursor: null, has_more: false });
+    });
+
+    it('still cuts at maxPages when the has-more flag claims another page', () => {
+        const limiter = new PaginationLimiter(2);
+        const p1 = { results: ['a'], cursor: 'u1', has_more: true };
+        expect(limiter.process('op1', 'c1', undefined, p1, paging)).toBeUndefined();
+        const p2 = { results: ['b'], cursor: null, has_more: true };
+        expect(limiter.process('op1', 'c1', 'u1', p2, paging)).toEqual({
+            cut: true,
+            reason: 'cut pagination at max pages (2)',
+        });
+        expect(p2).toMatchObject({ cursor: null, has_more: false });
+    });
+
+    it('uses a per-call page budget as the cap for that stream', () => {
+        const limiter = new PaginationLimiter(10);
+        // Budget 20 outlives the limiter's default cap of 10.
+        let sent: string | undefined;
+        for (let page = 1; page <= 20; page++) {
+            const last = page === 20;
+            const body = {
+                results: [String(page)],
+                cursor: last ? null : `p${page}`,
+                has_more: !last,
+            };
+            expect(limiter.process('op1', 'long', sent, body, paging, 20)).toBeUndefined();
+            if (last) {
+                expect(body).toMatchObject({ cursor: null, has_more: false });
+            } else {
+                sent = body.cursor!;
+            }
+        }
+        // A smaller budget on another stream cuts at its own cap.
+        const q1 = { results: ['a'], cursor: 'q1', has_more: true };
+        expect(limiter.process('op1', 'short', undefined, q1, paging, 2)).toBeUndefined();
+        const q2 = { results: ['b'], cursor: 'q2', has_more: true };
+        expect(limiter.process('op1', 'short', 'q1', q2, paging, 2)).toEqual({
+            cut: true,
+            reason: 'cut pagination at max pages (2)',
+        });
+    });
+
+    it('stops a re-request of an untracked natural last page', () => {
+        const limiter = new PaginationLimiter(10);
+        const first = { results: ['a'], cursor: null, has_more: false };
+        expect(limiter.process('op1', 'c1', 'nothing-special', first, paging)).toBeUndefined();
+        expect(limiter.process('op1', 'c1', 'nothing-special', first, paging)).toEqual({
+            cut: true,
+            reason: 'cut pagination at max pages (10)',
+        });
+        expect(first.results).toEqual([]);
+    });
 });

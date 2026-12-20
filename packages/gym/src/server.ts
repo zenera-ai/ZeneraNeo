@@ -66,6 +66,8 @@ export interface ServerOptions {
     limiter?: RegenerationLimiter;
     maxPages?: number | (() => number);
     paginationLimiter?: PaginationLimiter;
+    /** serve-time page counts per operationId (`--pages operationId=count`) */
+    pageBudgets?: Readonly<Record<string, number>>;
 }
 
 export interface Listening {
@@ -391,8 +393,12 @@ async function handle(
     };
 
     let outcome: Outcome;
+    // The configured page budget is host configuration: it reaches the worker
+    // beside the request, never through the handler's `req` shape.
+    const pageBudget = opts.pageBudgets?.[operation.operationId];
+    const runOptions = pageBudget === undefined ? undefined : { pageBudget };
     try {
-        outcome = await opts.box.run(operation.key, input);
+        outcome = await opts.box.run(operation.key, input, runOptions);
     } catch (err) {
         if (err instanceof WorkerUnavailable) {
             await workerDown(err, { requestBody: body, cacheStatus });
@@ -540,7 +546,7 @@ async function handle(
             );
 
             // Re-run the request with the newly regenerated handler
-            outcome = await opts.box.run(operation.key, input);
+            outcome = await opts.box.run(operation.key, input, runOptions);
             if (
                 outcome.ok &&
                 outcome.status === undefined &&
@@ -618,6 +624,7 @@ async function handle(
         body,
         opts.paginationLimiter,
         streamKey,
+        pageBudget,
     );
     opts.history!.recordSuccess(operation.key, input, outcome.value);
     if (!operation.success.schema) {
@@ -663,6 +670,7 @@ function cut(
     body?: unknown,
     limiter?: PaginationLimiter,
     streamKey = 'default',
+    pageBudget?: number,
 ): PaginationCutResult | undefined {
     const paging =
         operation.paging ?? pagingSeen(operation.params, operation.success.schema, query, body);
@@ -671,7 +679,7 @@ function cut(
     }
     const sent = getSentToken(query, body, paging);
     if (limiter) {
-        return limiter.process(operation.key, streamKey, sent, value, paging);
+        return limiter.process(operation.key, streamKey, sent, value, paging, pageBudget);
     }
     if (sent !== undefined && cutLoop(value, paging, sent)) {
         return { cut: true, reason: 'cut a looping page token' };

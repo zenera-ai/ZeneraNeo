@@ -163,6 +163,24 @@ export default async function handle(req: any, ctx: any) {
             attempts: 1,
         });
     });
+
+    it('rejects a paged handler that never runs out within the walk bound', async () => {
+        const long = `
+export default function handle(req: any, ctx: any) {
+    const all = Array.from({ length: 18 }, (_, i) => ({ id: 'm' + i, name: 'n' + i }));
+    const p = ctx.page(all, { token: req.query.cursor, size: req.query.page_size });
+    return { results: p.items, cursor: p.nextToken, has_more: p.hasMore };
+}`;
+        const model = scripted({ builder: writes(long) });
+        r = await rig('paged.yaml', model);
+        const failed = await build(op(r, 'listMachines'), options(r, model, 1)).catch(
+            (e: unknown) => e,
+        );
+        expect(failed).toBeInstanceOf(BuildFailed);
+        expect((failed as BuildFailed).diagnostics.join('\n')).toMatch(
+            /the pages never run out — after 8 of them/,
+        );
+    });
 });
 
 describe('what the handler agent is told', () => {
