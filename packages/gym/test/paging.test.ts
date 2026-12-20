@@ -2,6 +2,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { cutLoop, PaginationLimiter, pagingSeen, tokenOf, type Paging } from '../src/paging.ts';
+import { page } from '../src/runtime.ts';
 import { loadSpec, type Operation } from '../src/spec.ts';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -312,5 +313,55 @@ describe('PaginationLimiter', () => {
             reason: 'cut pagination at max pages (10)',
         });
         expect(first.results).toEqual([]);
+    });
+
+    it('does not let one list ending stop another list that shares its token', () => {
+        // Regression: `ctx.page` tokens are offsets, so page 2 of any list at
+        // size 10 has the same token. Messages ending must not empty events.
+        const limiter = new PaginationLimiter(10);
+        const messages = Array.from({ length: 15 }, (_, i) => `msg${i}`);
+        const events = Array.from({ length: 25 }, (_, i) => `evt${i}`);
+        const body = (p: ReturnType<typeof page<string>>) => ({
+            results: [...p.items],
+            cursor: p.nextToken,
+            has_more: p.hasMore,
+        });
+
+        // An agent lists messages and events side by side.
+        const m1 = body(page(messages, { size: 10 }));
+        expect(
+            limiter.process('listMessages', 'listMessages:local', undefined, m1, paging),
+        ).toBeUndefined();
+        const e1 = body(page(events, { size: 10 }));
+        expect(
+            limiter.process('listEvents', 'listEvents:local', undefined, e1, paging),
+        ).toBeUndefined();
+        expect(e1.cursor).toBe(m1.cursor);
+
+        // Messages ends naturally on page 2.
+        const m2 = body(page(messages, { size: 10, token: m1.cursor }));
+        expect(
+            limiter.process('listMessages', 'listMessages:local', m1.cursor!, m2, paging),
+        ).toBeUndefined();
+        expect(m2).toMatchObject({ cursor: null, has_more: false });
+        expect(m2.results).toHaveLength(5);
+
+        // Events page 2, sent with the same token string, still serves its items.
+        const e2 = body(page(events, { size: 10, token: e1.cursor }));
+        expect(
+            limiter.process('listEvents', 'listEvents:local', e1.cursor!, e2, paging),
+        ).toBeUndefined();
+        expect(e2.results).toEqual(events.slice(10, 20));
+        expect(e2.cursor).not.toBeNull();
+
+        // Replaying messages' last token in its own stream is still stopped.
+        const replay = body(page(messages, { size: 10, token: m1.cursor }));
+        expect(
+            limiter.process('listMessages', 'listMessages:local', m1.cursor!, replay, paging),
+        ).toEqual({
+            cut: true,
+            reason: 'cut pagination at max pages (10)',
+        });
+        expect(replay.results).toEqual([]);
     });
 });

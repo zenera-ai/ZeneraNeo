@@ -411,7 +411,8 @@ interface ActiveToken {
  * Tracks active pagination streams to bound iterations and prevent infinite loops.
  *
  * Randomly bounds pagination to 1-10 pages by default, intercepts cycle loops and
- * echoed tokens, and empties responses when clients loop past the end.
+ * echoed tokens, and empties responses when clients loop past the end. State is
+ * kept per operation and stream, never per token string alone.
  */
 export class PaginationLimiter {
     readonly #tokens = new Map<string, ActiveToken>();
@@ -453,7 +454,7 @@ export class PaginationLimiter {
                 return undefined;
             }
             if (nextToken !== undefined) {
-                this.#tokens.set(nextToken, {
+                this.#tokens.set(streamTokenKey(operationKey, streamKey, nextToken), {
                     operationKey,
                     page: 2,
                     maxPages,
@@ -466,7 +467,10 @@ export class PaginationLimiter {
         }
 
         // Case 2: Cursor was sent
-        const state = this.#tokens.get(sent);
+        // Tokens are looked up per operation and stream. `ctx.page` tokens are
+        // just offsets, so the same string turns up in unrelated lists, and one
+        // list ending must not stop another.
+        const state = this.#tokens.get(streamTokenKey(operationKey, streamKey, sent));
 
         // Subcase 2A: Re-requesting an already-terminated token
         if (state?.terminated) {
@@ -510,7 +514,7 @@ export class PaginationLimiter {
                 cutPaging(value, paging);
                 state.terminated = true;
                 if (nextToken !== undefined) {
-                    this.#tokens.set(nextToken, {
+                    this.#tokens.set(streamTokenKey(operationKey, streamKey, nextToken), {
                         operationKey,
                         page: state.page + 1,
                         maxPages: state.maxPages,
@@ -529,7 +533,7 @@ export class PaginationLimiter {
             // Not yet at maxPages: advance to next page
             if (nextToken !== undefined) {
                 state.seenTokens.add(nextToken);
-                this.#tokens.set(nextToken, {
+                this.#tokens.set(streamTokenKey(operationKey, streamKey, nextToken), {
                     operationKey,
                     page: state.page + 1,
                     maxPages: state.maxPages,
@@ -546,7 +550,7 @@ export class PaginationLimiter {
         if (decodedPage !== undefined) {
             const maxPages = Math.max(decodedPage, cap ?? this.#maxPagesFactory());
             if (naturalEnd) {
-                this.#tokens.set(sent, {
+                this.#tokens.set(streamTokenKey(operationKey, streamKey, sent), {
                     operationKey,
                     page: decodedPage,
                     maxPages,
@@ -565,7 +569,7 @@ export class PaginationLimiter {
                 };
             }
             if (nextToken !== undefined) {
-                this.#tokens.set(nextToken, {
+                this.#tokens.set(streamTokenKey(operationKey, streamKey, nextToken), {
                     operationKey,
                     page: decodedPage + 1,
                     maxPages,
@@ -580,7 +584,7 @@ export class PaginationLimiter {
         // Untracked arbitrary string token (e.g. 'page-1' in server.test.ts)
         const maxPages = Math.max(2, cap ?? this.#maxPagesFactory());
         if (naturalEnd) {
-            this.#tokens.set(sent, {
+            this.#tokens.set(streamTokenKey(operationKey, streamKey, sent), {
                 operationKey,
                 page: 1,
                 maxPages,
@@ -592,7 +596,7 @@ export class PaginationLimiter {
             return undefined;
         }
         if (nextToken !== undefined) {
-            this.#tokens.set(nextToken, {
+            this.#tokens.set(streamTokenKey(operationKey, streamKey, nextToken), {
                 operationKey,
                 page: 2,
                 maxPages,
@@ -620,6 +624,11 @@ export class PaginationLimiter {
             }
         }
     }
+}
+
+/** The limiter's map key: a token as seen by one operation's stream. */
+function streamTokenKey(operationKey: string, streamKey: string, token: string): string {
+    return `${operationKey}\u0000${streamKey}\u0000${token}`;
 }
 
 /** The nearest object carrying `name`; a real body nests its envelope. */
