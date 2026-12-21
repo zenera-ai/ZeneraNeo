@@ -5,6 +5,8 @@
  * File credentials reach commands only when the project's keys policy allows them.
  * withholdGateway keeps the gateway's url and key out of commands when runs carry their own key.
  * zenRuntimeImage names this zen's runtime image, which a podman sandbox mounts for its `zen`.
+ * platformSandboxEnv reads ZEN_SANDBOX_ENV: values a hosting platform sets in every sandbox, with
+ * `{host}` naming the address at which a command reaches this machine.
  */
 import {
     DEFAULT_SANDBOX_IMAGE,
@@ -39,7 +41,7 @@ import {
 import { createRequire } from 'node:module';
 import { basename, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { stderrLogger, type Logger } from './errors.ts';
+import { EngineError, EXIT, stderrLogger, type Logger } from './errors.ts';
 import { home as zenHome } from './home.ts';
 import { resolveBuild, type ResolvedBuild } from './image.ts';
 import { credentials, MODEL_CONTEXT_ENV } from './keys.ts';
@@ -227,6 +229,12 @@ export function buildSandbox(opts: SandboxInputs): SandboxSetup {
         ? { ...base, env: base.env?.filter((n) => !isGatewayEnv(n)) }
         : base;
     const spec = toSpec(sandboxConfig, extra, secretsOf(keys?.secrets, names));
+    // After the config's names: the platform's value is the one that works from inside.
+    const platform = platformSandboxEnv(spec, !opts.newSandbox);
+    if (Object.keys(platform).length) {
+        Object.assign((spec.env ??= {}), platform);
+        spec.secrets = spec.secrets?.filter((name) => !(name in platform));
+    }
     if (build) {
         spec.build = { dockerfile: build.dockerfile, context: build.context };
     }
@@ -261,6 +269,68 @@ export function buildSandbox(opts: SandboxInputs): SandboxSetup {
 
 /** How the default sandbox is described. */
 export const PODMAN_PROVIDER = 'podman (this machine)';
+
+// ---------------------------------------------------------------------------
+// Variables the host platform sets
+//
+// A platform that runs zen (a pod with a local proxy, say) has values every
+// command needs and no project should have to name: `HTTPS_PROXY` pointing at
+// that proxy. ZEN_SANDBOX_ENV carries them as JSON. They are not secrets - they
+// go on the container as `NAME=value` - and `keys: false` does not withhold
+// them, since they are how the platform reaches out rather than credentials.
+//
+// "This machine" is a different address depending on where a command runs:
+// loopback with host networking or a sandbox that shares the host's (bwrap,
+// a plugin), but the podman gateway name from a bridge container, whose own
+// loopback is its own. `{host}` in a value is replaced with the right one; a
+// sandbox without a network gets none of them.
+// ---------------------------------------------------------------------------
+
+export const SANDBOX_ENV = 'ZEN_SANDBOX_ENV';
+
+/** How a podman bridge container reaches the machine it runs on. */
+export const PODMAN_HOST = 'host.containers.internal';
+
+/**
+ * ZEN_SANDBOX_ENV for this sandbox, with `{host}` resolved. `podman`: the default podman
+ * factory, where `bridge` is a network of its own; other factories share the host's.
+ */
+export function platformSandboxEnv(
+    spec: Pick<SandboxSpec, 'network' | 'hardening'>,
+    podman: boolean,
+    env: NodeJS.ProcessEnv = process.env,
+): Record<string, string> {
+    const raw = env[SANDBOX_ENV]?.trim();
+    if (!raw) return {};
+    let parsed: unknown;
+    try {
+        parsed = JSON.parse(raw);
+    } catch (err) {
+        throw new EngineError(
+            `${SANDBOX_ENV} is not JSON: ${(err as Error).message}`,
+            EXIT.usage,
+            `set it to an object of names and string values, e.g. {"HTTPS_PROXY":"http://{host}:3128"}`,
+        );
+    }
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        throw new EngineError(`${SANDBOX_ENV} must be a JSON object`, EXIT.usage);
+    }
+    const network = spec.network ?? (spec.hardening === 'strict' ? 'none' : 'bridge');
+    if (network === 'none') return {};
+    const host = podman && network === 'bridge' ? PODMAN_HOST : '127.0.0.1';
+    const out: Record<string, string> = {};
+    for (const [name, value] of Object.entries(parsed)) {
+        if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name) || typeof value !== 'string') {
+            throw new EngineError(
+                `${SANDBOX_ENV}: ${name} must be a variable name with a string value`,
+                EXIT.usage,
+            );
+        }
+        if (isHostOnlyEnv(name)) continue;
+        out[name] = value.replaceAll('{host}', host);
+    }
+    return out;
+}
 
 // ---------------------------------------------------------------------------
 // zen, inside the sandbox

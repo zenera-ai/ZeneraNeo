@@ -1171,6 +1171,22 @@ a key does not abandon a `persist: true` container's filesystem.
 only the host sets them. They are set on each command, never on the container,
 so `env:` cannot name one. See [identity.md](identity.md).
 
+### Variables the host platform sets
+
+A platform that runs zen can give every sandbox values no project should have
+to name - a local proxy, say - in `ZEN_SANDBOX_ENV`, a JSON object:
+
+```sh
+ZEN_SANDBOX_ENV='{"HTTPS_PROXY":"http://{host}:3128","NO_PROXY":"localhost"}'
+```
+
+`{host}` becomes the address at which a command reaches the machine zen runs
+on: `host.containers.internal` from a podman `bridge` container (its own
+loopback is its own), `127.0.0.1` with `network: host` or a sandbox that shares
+the host's network. A sandbox with `network: none` (or strict hardening) gets
+none of them. They are set as `NAME=value`, not secrets; `keys: false` does not
+withhold them, and they win over the same name in `env:`.
+
 ### One sandbox per session
 
 Every agent in a session shares one container. They already share the
