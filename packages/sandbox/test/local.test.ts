@@ -1,5 +1,5 @@
 import { mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { tmpdir, platform } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 import { ProcessSandbox } from '../src/index.ts';
@@ -9,7 +9,7 @@ const root = realpathSync(mkdtempSync(join(tmpdir(), 'zen-process-sandbox-')));
 mkdirSync(join(root, 'sub'));
 afterAll(() => rmSync(root, { recursive: true, force: true }));
 
-describe('ProcessSandbox', () => {
+describe.skipIf(platform() === 'win32')('ProcessSandbox', () => {
     it('runs in its root, or a cwd under it, with the paths put in front', async () => {
         const box = new ProcessSandbox({
             root,

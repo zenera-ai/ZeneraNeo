@@ -1,6 +1,6 @@
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, normalize } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
     buildIdentity,
@@ -49,7 +49,7 @@ describe('build identity', () => {
         const a = context({ 'app/main.py': 'print(1)' });
         const before = buildIdentity(a);
         expect(before.hash).toMatch(/^[0-9a-f]{12}$/);
-        expect(before.files).toEqual(['Dockerfile', 'app/main.py']);
+        expect(before.files.map(normalize)).toEqual(['Dockerfile', 'app/main.py'].map(normalize));
         expect(buildIdentity(a)).toEqual(before);
 
         writeFileSync(join(a.context, 'app/main.py'), 'print(2)');

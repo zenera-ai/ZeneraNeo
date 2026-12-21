@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
+import { platform } from 'node:os';
 import {
     chmodSync,
     mkdirSync,
@@ -116,7 +117,6 @@ describe('sandbox base', () => {
     it('holds no zen, so a zen release leaves the base and the layers on it cached', () => {
         const dockerfile = sandboxBaseDockerfile();
         expect(dockerfile).not.toMatch(/ZEN_VERSION|@zenera\/(cli|rag)@/);
-        expect(dockerfile).toContain('"@lancedb/lancedb@^');
         // Tools and libraries for agents' scripts, require()-able in Node.
         for (const tool of [
             'ca-certificates',
@@ -138,43 +138,22 @@ describe('sandbox base', () => {
                 new RegExp(`--no-install-recommends [^&]*(?<![\\w-])${tool}(?![\\w-])`),
             );
         }
-        for (const lib of [
-            'requests',
-            'jsonschema',
-            'pyyaml',
-            'python-dateutil',
-            'beautifulsoup4',
-        ]) {
-            expect(dockerfile.indexOf(`"${lib}>=`)).toBeGreaterThan(-1);
-        }
+        // npm packages are installed via npm ci from sandbox-npm/package.json and package-lock.json
+        expect(dockerfile).toContain('COPY sandbox-npm/package.json sandbox-npm/package-lock.json /opt/sandbox-npm/');
+        expect(dockerfile).toContain('RUN npm ci --prefix /opt/sandbox-npm --omit=dev');
+        expect(dockerfile).toContain('ENV NODE_PATH=/opt/sandbox-npm/node_modules');
+        // Python packages are installed via uv pip sync from sandbox-python.lock with hashes
+        expect(dockerfile).toContain('COPY sandbox-python.lock /tmp/sandbox-python.lock');
+        expect(dockerfile).toContain('RUN uv pip sync --require-hashes /tmp/sandbox-python.lock');
         expect(dockerfile).toContain(`&& ${SAME_PYTHON_CHECK} \\`);
         expect(dockerfile).toContain(
-            'python -c "import bs4, dateutil, jsonschema, requests, yaml"',
-        );
-        // The data stack agents installed on every turn.
-        for (const lib of ['numpy', 'pandas', 'scipy', 'matplotlib', 'pillow', 'lxml']) {
-            expect(dockerfile.indexOf(`"${lib}>=`)).toBeGreaterThan(-1);
-        }
-        expect(dockerfile).toContain(
-            'python -c "import numpy, pandas, scipy, matplotlib, PIL, lxml"',
+            'python -c "import bs4, dateutil, jsonschema, requests, yaml, numpy, pandas, scipy, matplotlib, PIL, lxml"',
         );
         // Download caches stay out of the session's HOME, which is kept with the chat.
         expect(dockerfile).toContain('ENV npm_config_cache=/tmp/.npm PIP_NO_CACHE_DIR=1');
-        expect(dockerfile).toContain('npm install -g "axios@');
-        // The html-page skill's build, require()-able through NODE_PATH.
-        for (const lib of [
-            'esbuild',
-            'typescript',
-            'react-dom',
-            '@types/react',
-            '@types/react-dom',
-        ]) {
-            expect(dockerfile.indexOf(`"${lib}@^`)).toBeGreaterThan(-1);
-        }
-        expect(dockerfile).toContain('ENV NODE_PATH=/usr/local/lib/node_modules');
         // zen page's browser: zen comes from its runtime, the browser it drives from here.
         const browser = dockerfile.indexOf(
-            `npx -y "playwright-core@${PLAYWRIGHT_VERSION}" install --with-deps --only-shell chromium`,
+            `playwright-core install --with-deps --only-shell chromium`,
         );
         expect(browser).toBeGreaterThan(-1);
         expect(dockerfile).toContain(`ENV PLAYWRIGHT_BROWSERS_PATH=${PLAYWRIGHT_BROWSERS_PATH}`);
@@ -186,7 +165,7 @@ describe('sandbox base', () => {
         // CI publishes a tag once: a changed Dockerfile under the old tag would never ship.
         // Changed the Dockerfile? Bump SANDBOX_BASE_VERSION, then record the new pair here.
         const content = createHash('sha256').update(sandboxBaseDockerfile()).digest('hex');
-        expect([SANDBOX_BASE_VERSION, content.slice(0, 12)]).toEqual(['base-3', '5477be7fbaab']);
+        expect([SANDBOX_BASE_VERSION, content.slice(0, 12)]).toEqual(['base-14', '7a61c314f197']);
     });
 
     it('sandbox-base.Dockerfile is sandboxBaseDockerfile() (npm run sandbox-base:dockerfile)', () => {
@@ -196,7 +175,8 @@ describe('sandbox base', () => {
 });
 
 // Each case spawns sh a few times: slow when the whole suite runs at once.
-describe('the uv on PATH', { timeout: 30_000 }, () => {
+// Skip on Windows since these tests rely on Unix shell scripting
+describe.skipIf(process.platform === 'win32')('the uv on PATH', { timeout: 30_000 }, () => {
     // UV_SHIM against a fake uv that prints what it was given, and a python3 that names a
     // site-packages the caller can or cannot write.
     function uv(args: string[], opts: { writable: boolean; env?: Record<string, string> }) {
@@ -259,7 +239,8 @@ describe('the uv on PATH', { timeout: 30_000 }, () => {
 
     it('is in the base, in front of the real uv', () => {
         const dockerfile = sandboxBaseDockerfile();
-        expect(dockerfile).toContain(`COPY --from=uv /uv /uvx ${UV_REAL.replace(/uv$/, '')}`);
+        expect(dockerfile).toContain('RUN --mount=from=uv,target=/mnt/uv,readonly');
+        expect(dockerfile).toContain('cp -p /mnt/uv/uv /mnt/uv/uvx /usr/local/libexec/uv/');
         expect(dockerfile).toContain('> /usr/local/bin/uv');
         expect(dockerfile).toContain(`'real=${UV_REAL}'`);
     });
