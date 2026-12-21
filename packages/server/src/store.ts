@@ -253,6 +253,8 @@ export interface RunAccess {
     mcpScriptToken?: string | null;
     /** the browser its commands may use (ZEN_BROWSER_URL, `zen page`) */
     browserUrl?: string | null;
+    /** the run's label in its commands' proxy URLs (x-zenera-proxy-tag; EngineOptions.proxyUser) */
+    proxyTag?: string | null;
 }
 
 export async function openEngineFor(
@@ -283,6 +285,7 @@ export async function openEngineFor(
         memoryDir,
         user,
         ...(Object.keys(commandEnv).length ? { commandEnv } : {}),
+        ...(access.proxyTag ? { proxyUser: access.proxyTag } : {}),
         quiet: true,
         yes: true,
         // A report per turn holds the chat's whole history again; the run debug route builds one.

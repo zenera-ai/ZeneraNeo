@@ -2,7 +2,8 @@
 // against the built-ins, closing them, and the ones the machine names in ZEN_PLUGINS. A plugin
 // may also say where sandboxes run (SandboxProvider) - a sandbox service instead of podman -
 // whether a failed model call should suspend the run instead of failing it (modelError), and
-// guard each tool call before it runs (toolCall: run / deny / suspend) and see each result (toolResult).
+// guard each tool call before it runs (toolCall: run / deny / suspend), see each result (toolResult)
+// and add text to every agent's system prompt (instructions).
 // Used by: engine.ts (openEngine asks every plugin for its tools); the CLI's `zen check`
 // (machinePluginTools, cli/src/validate.ts); hosts such as ZeneraLite's project pod (EngineOptions.plugins).
 import {
@@ -64,6 +65,13 @@ export interface ZenPlugin {
     name: string;
     /** Called once when the engine opens. May return nothing, which adds nothing. */
     tools?(ctx: PluginContext): AnyTool[] | Promise<AnyTool[]>;
+    /**
+     * Text added to every agent's system prompt for this engine (`RunnerOptions.hostInstructions`),
+     * e.g. what the host lets the run reach. Asked once when the engine opens, after `tools`;
+     * nothing adds nothing. A plugin that throws is logged and adds nothing: a missing hint
+     * must not stop a run.
+     */
+    instructions?(ctx: PluginContext): string | undefined | Promise<string | undefined>;
     /**
      * Where this run's sandbox lives, when not in podman on this machine.
      * Asked once when the engine opens, before anything else; nothing means
@@ -213,6 +221,8 @@ export async function resolveSandboxProvider(
 
 export interface LoadedPlugins {
     tools: AnyTool[];
+    /** What the plugins' `instructions` hooks returned, in plugin order. */
+    instructions: string[];
     /** Asks the plugins' `modelError` hooks in order; absent when no plugin has one. */
     onModelError?: ModelErrorHandler;
     /** Asks the plugins' `toolCall` hooks in order; absent when no plugin has one. */
@@ -291,8 +301,22 @@ export async function loadPlugins(
         await close();
         throw err;
     }
+    const instructions: string[] = [];
+    for (const plugin of asked) {
+        try {
+            const text = (await plugin.instructions?.(ctx))?.trim();
+            if (text) {
+                instructions.push(text);
+            }
+        } catch (err) {
+            ctx.logger.warn(
+                `plugin ${plugin.name}: instructions failed; adding none: ${message(err)}`,
+            );
+        }
+    }
     return {
         tools,
+        instructions,
         onModelError: modelErrorHandler(asked, ctx),
         onToolCall: toolCallHandler(asked, ctx),
         onToolResult: toolResultHandler(asked, ctx),

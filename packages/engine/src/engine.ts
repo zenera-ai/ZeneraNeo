@@ -177,6 +177,12 @@ export interface EngineOptions {
      */
     commandEnv?: Record<string, string>;
     /**
+     * A label for this run's calls through the platform's proxy (`ZEN_SANDBOX_ENV`'s
+     * `HTTP(S)_PROXY`): set as the proxy URLs' `user:password` on every command, so the proxy
+     * can count calls per run. Not a credential: the proxy decides access the same without it.
+     */
+    proxyUser?: string;
+    /**
      * Tools the host brings — see `ZenPlugin`. Each plugin is asked once, here,
      * so its tools can hold what this run needs (who it is for, a credential
      * the host minted for it). Config selects them like any other tool, and a
@@ -318,6 +324,7 @@ export async function openEngine(opts: EngineOptions): Promise<Engine> {
             mounts,
             identity: user,
             ...(opts.commandEnv ? { commandEnv: opts.commandEnv } : {}),
+            ...(opts.proxyUser ? { proxyUser: opts.proxyUser } : {}),
             newSandbox: opts.newSandbox ?? chosen?.provider.newSandbox,
             provider: opts.newSandbox ? 'the host' : chosen?.provider.describe,
             ...(opts.disposable ? { persist: false } : {}),
@@ -406,6 +413,7 @@ export async function openEngine(opts: EngineOptions): Promise<Engine> {
                       })
                 : undefined,
             onToolResult: loaded.onToolResult,
+            ...(loaded.instructions.length ? { hostInstructions: loaded.instructions } : {}),
             ...(opts.modelRetry ? { modelRetry: opts.modelRetry } : {}),
         });
 
@@ -458,6 +466,8 @@ function closingOnce(plugin: ZenPlugin): ZenPlugin {
         ...(plugin.toolResult
             ? { toolResult: (result, ctx) => plugin.toolResult!(result, ctx) }
             : {}),
+        // Dropped here, the host's prompt text would never reach the agents.
+        ...(plugin.instructions ? { instructions: (ctx) => plugin.instructions!(ctx) } : {}),
         close: () => (closing ??= Promise.resolve(plugin.close?.())),
     };
 }

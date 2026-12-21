@@ -17,7 +17,9 @@
 //                           URL its commands get as ZEN_BROWSER_URL; and MCP tokens:
 //                           x-zenera-mcp-token for the agent's mcp_* tools, and
 //                           x-zenera-mcp-script-token its commands get as ZEN_MCP_SCRIPT_TOKEN
-//                           for `zenera.mcp`, @zenera/engine mcpScript.ts)
+//                           for `zenera.mcp`, @zenera/engine mcpScript.ts; and a proxy tag:
+//                           x-zenera-proxy-tag, put in its commands' proxy URLs as their
+//                           user:password so the platform's proxy can count calls per chat)
 //   runDebugRouter(store) - GET /:tid/runs, /:tid/runs/:runId, /:tid/runs/:runId/report: the
 //                           recorded runs, for the Test tab's Debug panel; a run's report is
 //                           built from its state when asked (runs write no report.html)
@@ -659,6 +661,9 @@ export function runsRouter(store: ChatStore): Router {
             mcpToken: req.get('x-zenera-mcp-token') || null,
             mcpScriptToken: req.get(MCP_SCRIPT_TOKEN_HEADER) || null,
             browserUrl: browserUrlOf(req),
+            // zenera-app's label for this chat in its commands' proxy URLs: the pod's proxy counts
+            // their calls per chat. Not access: the proxy allows the same without it.
+            proxyTag: req.get('x-zenera-proxy-tag') || null,
         };
         run.done = execute(store, t, run, turn, memory, runUser(req), access);
         follow(res, run.log);

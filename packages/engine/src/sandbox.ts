@@ -6,7 +6,8 @@
  * withholdGateway keeps the gateway's url and key out of commands when runs carry their own key.
  * zenRuntimeImage names this zen's runtime image, which a podman sandbox mounts for its `zen`.
  * platformSandboxEnv reads ZEN_SANDBOX_ENV: values a hosting platform sets in every sandbox, with
- * `{host}` naming the address at which a command reaches this machine.
+ * `{host}` naming the address at which a command reaches this machine; proxyUserEnv puts a run's
+ * label in its proxy URLs, so the platform's proxy can count calls per run.
  */
 import {
     DEFAULT_SANDBOX_IMAGE,
@@ -188,6 +189,8 @@ export interface SandboxInputs {
     identity?: RunIdentity;
     /** the host's per-run variables for every command (`EngineOptions.commandEnv`) */
     commandEnv?: Record<string, string>;
+    /** the run's label in the platform's proxy URLs (`EngineOptions.proxyUser`) */
+    proxyUser?: string;
     /** opens the sandbox; podman on this machine when unset */
     newSandbox?: SandboxFactory;
     /** what to call whatever `newSandbox` opens */
@@ -249,7 +252,11 @@ export function buildSandbox(opts: SandboxInputs): SandboxSetup {
         readOnly: opts.readOnly,
         mounts,
         imageMounts,
-        execEnv: { ...opts.commandEnv, ...identityEnv(opts.identity) },
+        execEnv: {
+            ...opts.commandEnv,
+            ...proxyUserEnv(platform, opts.proxyUser),
+            ...identityEnv(opts.identity),
+        },
         execPaths: zen
             ? { ...RUNTIME_PATHS, PATH: [`${ZEN_RUNTIME_MOUNT}${ZEN_PATH_DIR}`] }
             : RUNTIME_PATHS,
@@ -328,6 +335,29 @@ export function platformSandboxEnv(
         }
         if (isHostOnlyEnv(name)) continue;
         out[name] = value.replaceAll('{host}', host);
+    }
+    return out;
+}
+
+const PROXY_NAMES = ['http_proxy', 'https_proxy', 'HTTP_PROXY', 'HTTPS_PROXY'];
+const PROXY_USER = /^[A-Za-z0-9._~-]{1,128}:[A-Za-z0-9_-]{1,64}$/;
+
+/**
+ * The platform's proxy URLs with the run's `user:password` in them, for its commands: a run's
+ * own value over the container's. Nothing for a malformed user or a URL that isn't plain
+ * `http://host:port` (one with a user already is left as it is).
+ */
+export function proxyUserEnv(
+    platform: Record<string, string>,
+    user: string | undefined,
+): Record<string, string> {
+    if (!user || !PROXY_USER.test(user)) return {};
+    const out: Record<string, string> = {};
+    for (const name of PROXY_NAMES) {
+        const value = platform[name];
+        if (value && /^http:\/\/[^@/]+\/?$/.test(value)) {
+            out[name] = `http://${user}@${value.slice('http://'.length)}`;
+        }
     }
     return out;
 }

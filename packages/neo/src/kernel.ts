@@ -77,6 +77,8 @@ export interface KernelEnv {
     /** Zod schema of a typed run; must match `state.spec.outputSchemaHash`. */
     output?: z.ZodType;
     clock?: IdClock;
+    /** text the host adds to every agent's system prompt (`RunnerOptions.hostInstructions`) */
+    hostInstructions?: readonly string[];
 }
 
 const FINAL_OUTPUT_INSTRUCTIONS =
@@ -455,6 +457,7 @@ async function derivedPrompt<TCtx>(
             out.push(rendered);
         }
     }
+    out.push(...(env.hostInstructions ?? []));
     if (state.spec.outputSchema) {
         out.push(FINAL_OUTPUT_INSTRUCTIONS);
     }

@@ -3,7 +3,8 @@
  *
  * Covers: podman bridge gets the gateway name, host networking and shared-network factories get
  * loopback, `network: none` and strict sandboxes get nothing, the platform value wins over a
- * name the config forwards, and a malformed value is refused.
+ * name the config forwards, and a malformed value is refused; a run's proxy user goes into the
+ * proxy URLs its commands get.
  */
 import { parseConfig, type PodmanSandbox, type SandboxOptions } from '@zenera/neo';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -30,7 +31,11 @@ const PLATFORM = JSON.stringify({
     NO_PROXY: 'localhost,127.0.0.1',
 });
 
-function setup(sandbox: string, newSandbox?: (options: SandboxOptions) => never) {
+function setup(
+    sandbox: string,
+    newSandbox?: (options: SandboxOptions) => never,
+    proxyUser?: string,
+) {
     const root = mkdtempSync(join(tmpdir(), 'zen-sandbox-env-'));
     dirs.push(root);
     return buildSandbox({
@@ -41,10 +46,24 @@ function setup(sandbox: string, newSandbox?: (options: SandboxOptions) => never)
         env: [],
         zenRuntime: null,
         newSandbox,
+        ...(proxyUser ? { proxyUser } : {}),
     });
 }
 
 describe('ZEN_SANDBOX_ENV', () => {
+    it("puts a run's proxy user in its commands' proxy URLs, over the container's", () => {
+        vi.stubEnv(SANDBOX_ENV, PLATFORM);
+        const spec = (setup('persist: false', undefined, 'chat-1:sig_1').sandbox as PodmanSandbox)
+            .spec;
+        expect(spec.env.HTTPS_PROXY).toBe(`http://${PODMAN_HOST}:3128`);
+        expect(spec.execEnv.HTTPS_PROXY).toBe(`http://chat-1:sig_1@${PODMAN_HOST}:3128`);
+        expect(spec.execEnv.PGHOST).toBeUndefined();
+        expect(spec.execEnv.NO_PROXY).toBeUndefined();
+        const plain = (setup('persist: false', undefined, 'bad user@x').sandbox as PodmanSandbox)
+            .spec;
+        expect(plain.execEnv.HTTPS_PROXY).toBeUndefined();
+    });
+
     it('reaches this machine through the podman gateway from a bridge container', () => {
         vi.stubEnv(SANDBOX_ENV, PLATFORM);
         const env = (setup('persist: false').sandbox as PodmanSandbox).spec.env;

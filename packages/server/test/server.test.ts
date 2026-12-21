@@ -34,7 +34,7 @@ import { createServer as createHttpServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterAll, afterEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 import {
     createServer,
     LAYOUT_VERSION,
@@ -388,6 +388,27 @@ describe('a turn', () => {
         await send('file:///etc/passwd');
         expect(seen[0]).toMatchObject({ ZEN_BROWSER_URL: 'ws://browser.pool:3000/?token=t1' });
         expect(seen[1]).not.toHaveProperty('ZEN_BROWSER_URL');
+    });
+
+    it("puts the caller's proxy tag in the run's commands' proxy URLs", async () => {
+        vi.stubEnv('ZEN_SANDBOX_ENV', JSON.stringify({ HTTPS_PROXY: 'http://{host}:3128' }));
+        const seen: (Record<string, string> | undefined)[] = [];
+        const sandbox: SandboxFactory = (opts) => {
+            seen.push(opts.execEnv);
+            return fakeSandbox(opts);
+        };
+        const { url } = await start({ sandbox });
+        const res = await call(`${url}/api/sessions/${randomUUID()}/runs`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json', 'x-zenera-proxy-tag': 'chat-1:sig_1' },
+            body: JSON.stringify({ messages: [{ id: 'm1', role: 'user', content: 'hi' }] }),
+        });
+        await events(res);
+        for (let i = 0; i < 50 && (await activity(url)); i++) {
+            await new Promise((r) => setTimeout(r, 20));
+        }
+        vi.unstubAllEnvs();
+        expect(seen[0]).toMatchObject({ HTTPS_PROXY: 'http://chat-1:sig_1@127.0.0.1:3128' });
     });
 
     it("gives the run's commands the caller's MCP script token, with the pod's broker", async () => {

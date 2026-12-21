@@ -181,6 +181,27 @@ describe('loadPlugins', () => {
         expect((await loadPlugins([plugin('empty', [])], ctx(), builtins)).tools).toEqual([]);
     });
 
+    it('collects instructions in order; a failing hook is a warning and adds none', async () => {
+        warnings.length = 0;
+        const loaded = await loadPlugins(
+            [
+                { name: 'a', instructions: () => '  Network: api.example.com  ' },
+                {
+                    name: 'b',
+                    instructions: () => {
+                        throw new Error('down');
+                    },
+                },
+                { name: 'c', instructions: async () => undefined },
+                { name: 'd', instructions: async () => 'Second' },
+            ],
+            ctx(),
+            builtins,
+        );
+        expect(loaded.instructions).toEqual(['Network: api.example.com', 'Second']);
+        expect(warnings).toEqual(['plugin b: instructions failed; adding none: down']);
+    });
+
     it('closes plugins latest first, and a failing close is only a warning', async () => {
         const order: string[] = [];
         const a: ZenPlugin = { name: 'a', tools: () => [], close: () => void order.push('a') };

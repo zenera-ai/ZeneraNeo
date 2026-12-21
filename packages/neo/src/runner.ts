@@ -178,6 +178,12 @@ export interface RunnerOptions<TCtx = unknown> {
      * `runner.resume` makes it again.
      */
     modelRetry?: ModelRetryPolicy;
+    /**
+     * Text the host adds to every agent's system prompt, after the derived parts (skill index),
+     * e.g. what the platform lets the run reach. Part of the rendered prompt, so a change makes
+     * a new `system_prompt` node the same way a config edit does.
+     */
+    hostInstructions?: readonly string[];
 }
 
 /** See `RunnerOptions.modelRetry`. */
@@ -317,6 +323,7 @@ export class AgentRunner<TCtx = unknown> {
     readonly #onToolCall?: ToolCallHook;
     readonly #onToolResult?: ToolResultHook;
     readonly #retry: Required<ModelRetryPolicy>;
+    readonly #hostInstructions: readonly string[];
 
     constructor(opts: RunnerOptions<TCtx> = {}) {
         this.#model = opts.model;
@@ -326,6 +333,7 @@ export class AgentRunner<TCtx = unknown> {
         this.#onToolCall = opts.onToolCall;
         this.#onToolResult = opts.onToolResult;
         this.#retry = { ...DEFAULT_MODEL_RETRY, ...opts.modelRetry };
+        this.#hostInstructions = (opts.hostInstructions ?? []).filter(Boolean);
         this.services =
             opts.services ??
             new Services({
@@ -547,6 +555,7 @@ export class AgentRunner<TCtx = unknown> {
             services: this.services,
             output: opts.output as z.ZodType | undefined,
             clock: this.#clock,
+            ...(this.#hostInstructions.length ? { hostInstructions: this.#hostInstructions } : {}),
         };
     }
 

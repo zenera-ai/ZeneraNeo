@@ -998,6 +998,20 @@ describe('system prompt composition', () => {
         const { system } = await projectMessages(res.state.trajectory, runner.services.payloads);
         expect(system).toBe(recorded);
     });
+
+    it('appends the host instructions to every agent prompt, before final_output', async () => {
+        const model = new RuleModel(() => callTool('final_output', { ok: true }));
+        const runner = new AgentRunner({ model, hostInstructions: ['NETWORK: api.example.com'] });
+        runner.agent({ name: 'a', instructions: 'BASE' });
+
+        const res = await runner.run('a', 'go', { output: z.object({ ok: z.boolean() }) });
+
+        const recorded = String(
+            await runner.services.payloads.get(findNode(res.state, 'system_prompt').prompt),
+        );
+        expect(recorded.indexOf('BASE')).toBeLessThan(recorded.indexOf('NETWORK'));
+        expect(recorded.indexOf('NETWORK')).toBeLessThan(recorded.indexOf('final_output'));
+    });
 });
 
 /**

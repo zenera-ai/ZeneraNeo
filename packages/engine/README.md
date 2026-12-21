@@ -93,6 +93,11 @@ const service: ZenPlugin = {
 The engine's `preflight` still runs; a host that wants the image ready before the first turn calls
 `setup.sandbox.prepare()` there (`allowBuild: false` when images are built elsewhere).
 
+A plugin can add text to every agent's system prompt: `instructions(ctx)` is asked once when the
+engine opens, after `tools`, and what it returns is appended after the skill index
+(`RunnerOptions.hostInstructions`), e.g. what the host lets the run reach on the network. Nothing
+adds nothing; a hook that throws is logged and adds nothing.
+
 A `zen` nobody embeds (the CLI, `zen check`, a job) loads the plugins the machine names instead:
 `ZEN_PLUGINS` is a comma-separated list of absolute paths to ES modules whose default export is a
 `ZenPlugin`. It is read from the real environment when the engine is first imported; a project's

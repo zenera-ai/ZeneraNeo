@@ -1,7 +1,7 @@
 // Tests for where an engine's sandbox comes from: a plugin that provides one, the host's own
 // factory, or podman — and the plugin closed exactly once whichever way the open goes. Also that a
 // plugin's modelError reaches the engine's runner (a refused model call suspends the run), and so do
-// its toolCall and toolResult (a denied call does not run).
+// its toolCall and toolResult (a denied call does not run) and its instructions (in the system prompt).
 import {
     InMemoryFs,
     PodmanSandbox,
@@ -352,6 +352,31 @@ describe('plugin hooks through openEngine', () => {
                     text: 'Ask before sending.',
                 },
             ]);
+        } finally {
+            await engine.close();
+        }
+    });
+
+    it('a plugin’s instructions reach every agent’s system prompt', async () => {
+        const network: ZenPlugin = {
+            name: 'network',
+            instructions: () => '## Network access\n- api.example.com:443',
+        };
+        const engine = await open(project('agents:\n  - name: solo\n'), { plugins: [network] });
+        try {
+            let system = '';
+            const model: Model = {
+                id: 'scripted',
+                async generate(req) {
+                    system = req.system ?? '';
+                    return { text: 'ok', toolCalls: [], stopReason: 'stop', usage: zeroUsage() };
+                },
+            };
+            engine.runner.registry.agents.delete('solo');
+            engine.runner.agent({ name: 'solo', instructions: 'BASE', model });
+            await engine.runner.run('solo', 'go');
+            expect(system).toContain('BASE');
+            expect(system).toContain('## Network access\n- api.example.com:443');
         } finally {
             await engine.close();
         }
