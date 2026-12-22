@@ -45,6 +45,12 @@ export interface RunSpec {
     maxForkDepth: number;
 }
 
+/** An in-flight fork call and the branches still lacking a result. */
+export interface PendingFork {
+    callId: string;
+    branches: string[];
+}
+
 export interface AgentState {
     /** schema version for forward migration */
     version: 1;
@@ -57,7 +63,9 @@ export interface AgentState {
     /** tool calls from the last llm_call still lacking a tool_result */
     pendingToolCalls: string[];
     /** the in-flight fork, if any, and its branches still lacking a result */
-    pendingFork?: { callId: string; branches: string[] };
+    pendingFork?: PendingFork;
+    /** additional fork calls queued behind `pendingFork` from the same turn */
+    queuedForks?: PendingFork[];
     /**
      * What the run is suspended on, waiting for a person (see `suspend`): pending
      * tool calls, each also in `pendingToolCalls`, or the next model call

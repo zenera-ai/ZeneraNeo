@@ -562,7 +562,8 @@ function repairToolCalls(messages: Message[]): Message[] {
     const kept = messages.filter((m) => m.role !== 'tool' || called.has(m.callId));
     const answered = new Set(kept.flatMap((m) => (m.role === 'tool' ? [m.callId] : [])));
     const out: Message[] = [];
-    for (const m of kept) {
+    for (let i = 0; i < kept.length; i++) {
+        const m = kept[i];
         if (m.role !== 'assistant' || !m.toolCalls?.length) {
             out.push(m);
             continue;
@@ -573,6 +574,28 @@ function repairToolCalls(messages: Message[]): Message[] {
         }
         const fixed: AssistantMessage = { ...m, toolCalls: calls.length ? calls : undefined };
         out.push(fixed);
+        if (!calls.length) {
+            continue;
+        }
+        // Keep immediately following tool results in the assistant turn's call
+        // order so providers that pair by function name (when wire ids are
+        // absent) match each result to its call even when some calls settled
+        // immediately (e.g. a validation error on a second `fork` call).
+        let end = i + 1;
+        while (end < kept.length && kept[end].role === 'tool') {
+            end++;
+        }
+        if (end > i + 2) {
+            const rank = new Map(calls.map((c, idx) => [c.id, idx]));
+            const run = kept.slice(i + 1, end);
+            run.sort((a, b) => {
+                const ra = a.role === 'tool' ? (rank.get(a.callId) ?? calls.length) : calls.length;
+                const rb = b.role === 'tool' ? (rank.get(b.callId) ?? calls.length) : calls.length;
+                return ra - rb;
+            });
+            out.push(...run);
+            i = end - 1;
+        }
     }
     return out;
 }

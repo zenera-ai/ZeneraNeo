@@ -21,7 +21,7 @@ import {
     type Skill,
     type SkillLoadSpec,
 } from './skills.ts';
-import type { AgentState, RunPhase, RunSpec, Stall } from './state.ts';
+import type { AgentState, PendingFork, RunPhase, RunSpec, Stall } from './state.ts';
 import {
     lastOfType,
     projectMessages,
@@ -308,8 +308,7 @@ export function nextAction(state: AgentState): NextAction {
             return { kind: 'tools', calls };
         }
     }
-    const pendingFork = state.pendingFork;
-    if (pendingFork?.branches.length) {
+    for (const pendingFork of pendingForkQueue(state)) {
         // Looked up by call id, not by "the last fork node": with two forks in
         // one run the most recent one is not necessarily the pending one.
         const fork = state.trajectory.find(
@@ -319,10 +318,31 @@ export function nextAction(state: AgentState): NextAction {
             const branches = fork.branches
                 .filter((b) => pendingFork.branches.includes(b.name))
                 .map(({ name, agent, childRunId }) => ({ name, agent, childRunId }));
-            return { kind: 'fork', forkId: fork.callId, branches };
+            if (branches.length) {
+                return { kind: 'fork', forkId: fork.callId, branches };
+            }
         }
     }
     return { kind: 'llm' };
+}
+
+/** All forks still waiting for branch results, in call order. */
+function pendingForkQueue(state: AgentState): PendingFork[] {
+    return [
+        ...(state.pendingFork?.branches.length ? [state.pendingFork] : []),
+        ...(state.queuedForks ?? []).filter((f) => f.branches.length > 0),
+    ];
+}
+
+/** Splits the pending fork queue back onto `pendingFork` (head) and `queuedForks` (tail). */
+function forkStatePatch(
+    queue: readonly PendingFork[],
+): Pick<AgentState, 'pendingFork' | 'queuedForks'> {
+    const active = queue.filter((f) => f.branches.length > 0);
+    return {
+        pendingFork: active[0],
+        queuedForks: active.length > 1 ? active.slice(1) : undefined,
+    };
 }
 
 // ---------------------------------------------------------------------------
@@ -685,7 +705,12 @@ export async function applyLlmResponse<TCtx>(
     if (!res.toolCalls.length) {
         if (!state.spec.outputSchema) {
             b.add<FinalOutputNode>({ type: 'final_output', output: await put(env, res.text) });
-            return b.commit({ phase: 'done', pendingToolCalls: [] });
+            return b.commit({
+                phase: 'done',
+                pendingToolCalls: [],
+                pendingFork: undefined,
+                queuedForks: undefined,
+            });
         }
         b.add<UserInputNode>({
             type: 'user_input',
@@ -704,7 +729,7 @@ export async function applyLlmResponse<TCtx>(
     }
 
     const pending: string[] = [];
-    let pendingFork = state.pendingFork;
+    const pendingForks = pendingForkQueue(state);
     let done = false;
 
     for (let i = 0; i < res.toolCalls.length; i++) {
@@ -761,7 +786,7 @@ export async function applyLlmResponse<TCtx>(
                 contextMode: args.context ?? 'inherit',
                 branches,
             });
-            pendingFork = { callId: call.id, branches: branches.map((br) => br.name) };
+            pendingForks.push({ callId: call.id, branches: branches.map((br) => br.name) });
             continue;
         }
 
@@ -775,14 +800,20 @@ export async function applyLlmResponse<TCtx>(
     }
 
     if (done) {
-        return b.commit({ phase: 'done', pendingToolCalls: [], pendingFork: undefined });
+        return b.commit({
+            phase: 'done',
+            pendingToolCalls: [],
+            pendingFork: undefined,
+            queuedForks: undefined,
+        });
     }
+    const forkPatch = forkStatePatch(pendingForks);
     const phase: RunPhase = pending.length
         ? 'awaiting_tools'
-        : pendingFork?.branches.length
+        : forkPatch.pendingFork
           ? 'awaiting_branches'
           : 'awaiting_llm';
-    return b.commit({ phase, pendingToolCalls: pending, pendingFork });
+    return b.commit({ phase, pendingToolCalls: pending, ...forkPatch });
 }
 
 function forkProblem<TCtx>(
@@ -907,7 +938,7 @@ export async function applyToolResult(
     const pendingToolCalls = state.pendingToolCalls.filter((id) => id !== callId);
     const phase: RunPhase = pendingToolCalls.length
         ? 'awaiting_tools'
-        : state.pendingFork?.branches.length
+        : pendingForkQueue(state).length
           ? 'awaiting_branches'
           : 'awaiting_llm';
     const suspended = state.suspended?.filter((s) => s.callId !== callId);
@@ -1144,10 +1175,32 @@ export async function createChildState(
                 n.type === 'llm_call' && n.toolCalls.some((c) => c.callId === fork.callId),
         );
         const answered = new Set(
-            prefix.flatMap((n) => (n.type === 'tool_result' ? [n.callId] : [])),
+            prefix.flatMap((n) =>
+                n.type === 'tool_result' || n.type === 'join' ? [n.callId] : [],
+            ),
         );
+        const brief = await put(env, branchBrief(fork, plan, await get(env, plan.instructions)));
+        let answeredSelf = false;
         for (const c of turn?.toolCalls ?? []) {
-            if (c.callId === fork.callId || answered.has(c.callId)) {
+            if (c.callId === fork.callId) {
+                // The branch inherited the turn that called `fork`, so the honest way to
+                // hand it its assignment is to answer that call: the model sees a tool
+                // result for a tool it just called, instead of a second user message
+                // appearing after its own. It also keeps the fork call itself in the
+                // prompt — otherwise `repairToolCalls` strips it as unanswered and the
+                // branch never learns that it fanned out at all. Emitting in call order
+                // also preserves positional pairing for providers that match by name.
+                b.add<ToolResultNode>({
+                    type: 'tool_result',
+                    callId: fork.callId,
+                    name: FORK_TOOL,
+                    result: brief,
+                    isError: false,
+                });
+                answeredSelf = true;
+                continue;
+            }
+            if (answered.has(c.callId)) {
                 continue;
             }
             b.add<ToolResultNode>({
@@ -1161,19 +1214,15 @@ export async function createChildState(
                 isError: false,
             });
         }
-        // The branch inherited the turn that called `fork`, so the honest way to
-        // hand it its assignment is to answer that call: the model sees a tool
-        // result for a tool it just called, instead of a second user message
-        // appearing after its own. It also keeps the fork call itself in the
-        // prompt — otherwise `repairToolCalls` strips it as unanswered and the
-        // branch never learns that it fanned out at all.
-        b.add<ToolResultNode>({
-            type: 'tool_result',
-            callId: fork.callId,
-            name: FORK_TOOL,
-            result: await put(env, branchBrief(fork, plan, await get(env, plan.instructions))),
-            isError: false,
-        });
+        if (!answeredSelf) {
+            b.add<ToolResultNode>({
+                type: 'tool_result',
+                callId: fork.callId,
+                name: FORK_TOOL,
+                result: brief,
+                isError: false,
+            });
+        }
     } else {
         // Nothing to answer: a `context: 'none'` branch has no history, so its
         // assignment arrives the only way it can, as the opening message.
@@ -1299,10 +1348,21 @@ export async function applyJoin(
     }
 
     b.add<JoinNode>({ type: 'join', callId: forkId, branches: rows, usage });
-    const remaining = (state.pendingFork?.branches ?? []).filter((n) => !byName.has(n));
+    const nextForks: PendingFork[] = [];
+    for (const entry of pendingForkQueue(state)) {
+        if (entry.callId !== forkId) {
+            nextForks.push(entry);
+            continue;
+        }
+        const remaining = entry.branches.filter((n) => !byName.has(n));
+        if (remaining.length) {
+            nextForks.push({ callId: forkId, branches: remaining });
+        }
+    }
+    const forkPatch = forkStatePatch(nextForks);
     return b.commit({
-        pendingFork: remaining.length ? { callId: forkId, branches: remaining } : undefined,
-        phase: remaining.length
+        ...forkPatch,
+        phase: forkPatch.pendingFork
             ? 'awaiting_branches'
             : state.pendingToolCalls.length
               ? 'awaiting_tools'
