@@ -2,7 +2,7 @@
 name: a2ui-charts
 description: How to display charts in A2UI surfaces - choosing the right chart type, preparing its data, and rendering it. Load together with a2ui.
 tags: [ui, a2ui, charts]
-version: 1.0.0
+version: 1.0.1
 ---
 
 # Charts in A2UI (Zenera `EChart`)
@@ -48,9 +48,15 @@ functions, callbacks) cannot be expressed; use string templates such as
 
 ```json
 {
-    "title": { "text": "Monthly revenue, 2026", "subtext": "USD thousands" },
+    "title": {
+        "text": "Monthly revenue, 2026",
+        "subtext": "USD thousands",
+        "left": "center",
+        "top": 0
+    },
     "tooltip": { "trigger": "axis" },
-    "legend": {},
+    "legend": { "top": 60 },
+    "grid": { "top": 105, "left": 60, "right": 30, "bottom": 50 },
     "xAxis": { "type": "category", "data": ["Jan", "Feb", "Mar", "Apr"] },
     "yAxis": { "type": "value", "name": "USD k" },
     "series": [
@@ -63,7 +69,21 @@ functions, callbacks) cannot be expressed; use string templates such as
 - Always a `title`, and units in the subtitle or axis `name`.
 - `tooltip.trigger`: `axis` for line/bar, `item` for pie/scatter.
 - Add `legend` only with more than one series (or for a pie).
+- Position the title, subtitle, legend, and plot in separate areas; ECharts
+  does not automatically keep them from overlapping. For a short, single-line
+  title and subtitle above a Cartesian chart, the example's `legend.top` and
+  `grid.top` provide a starting point. Increase the spacing for wrapped or
+  longer text and for legends that wrap; keep enough room for axis labels.
+- Pie and gauge charts do not use `grid`: position their `center` and `radius`
+  to leave room for the title, subtitle, and any legend instead.
 - Pie and gauge take no `xAxis`/`yAxis`; pie data is `[{"name", "value"}]`.
+- Keep the original data values in the option. Display numbers at an
+  appropriate precision to avoid distracting decimals (for example, show
+  `34.999999` as `35` when that precision is sufficient), without hiding
+  meaningful differences. Use ECharts formatting options supported by JSON;
+  do not write JavaScript formatter functions into the file or round the data
+  just to change its display. If the needed formatting cannot be expressed in
+  JSON, preserve the original values even if extra decimals remain visible.
 - Leave colours and fonts to the theme.
 - Name the file after what it shows: `/workspace/charts/revenue_2026.json`.
   Write a new file for a changed chart rather than rewriting one already shown.
