@@ -130,6 +130,48 @@ const PULL_MS = 600_000;
 const BUILD_MS = 900_000;
 
 /**
+ * The host platform's proxy (ZEN_SANDBOX_ENV, see the engine's platformSandboxEnv) for a
+ * build's RUN steps, as `--build-arg`s: a platform whose only way out is its proxy would
+ * otherwise fail every `apt-get` or `pip install` in a Dockerfile. These names are build
+ * arguments the engine predefines, so a Dockerfile needs no ARG and they stay out of the
+ * image's history; they are not part of the build's identity either. RUN steps are on the
+ * engine's own network, where the machine is `host.containers.internal`. Nothing when it is
+ * unset or not a JSON object: the sandbox that uses the image refuses to start then, and
+ * says why.
+ */
+export function platformBuildArgs(env: NodeJS.ProcessEnv = process.env): string[] {
+    const raw = env.ZEN_SANDBOX_ENV?.trim();
+    if (!raw) {
+        return [];
+    }
+    let parsed: unknown;
+    try {
+        parsed = JSON.parse(raw);
+    } catch {
+        return [];
+    }
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        return [];
+    }
+    const values = parsed as Record<string, unknown>;
+    return BUILD_PROXY_NAMES.flatMap((name) => {
+        const value = values[name];
+        return typeof value === 'string'
+            ? ['--build-arg', `${name}=${value.replaceAll('{host}', 'host.containers.internal')}`]
+            : [];
+    });
+}
+
+const BUILD_PROXY_NAMES = [
+    'http_proxy',
+    'https_proxy',
+    'no_proxy',
+    'HTTP_PROXY',
+    'HTTPS_PROXY',
+    'NO_PROXY',
+];
+
+/**
  * Images this process has already settled, per runner and per engine. A batch
  * opens the same project dozens of times at once, and without this each one
  * asks podman and the concurrent copies race each other to pull or build the
@@ -218,6 +260,7 @@ async function obtain(
             '--build-arg',
             `${k}=${v}`,
         ]);
+        args.push(...platformBuildArgs());
         const built = await slow(
             'building the sandbox image',
             run(

@@ -1187,6 +1187,12 @@ the host's network. A sandbox with `network: none` (or strict hardening) gets
 none of them. They are set as `NAME=value`, not secrets; `keys: false` does not
 withhold them, and they win over the same name in `env:`.
 
+Building the sandbox image (`build:`) uses the proxy ones too: `http_proxy`,
+`https_proxy`, `no_proxy` (either case) go to `podman build` as `--build-arg`s,
+`{host}` as `host.containers.internal`, so `apt-get` and `pip install` in the
+Dockerfile go through the proxy. Podman predefines these arguments: the
+Dockerfile needs no `ARG`, and they change neither the image nor its tag.
+
 ### One sandbox per session
 
 Every agent in a session shares one container. They already share the

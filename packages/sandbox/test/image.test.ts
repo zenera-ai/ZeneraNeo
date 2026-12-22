@@ -13,6 +13,7 @@ import {
     type ProcResult,
     type Runner,
 } from '../src/index.ts';
+import { platformBuildArgs } from '../src/image.ts';
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -105,6 +106,40 @@ describe('ensurePodmanImage', () => {
         expect(f.seen).toContain(
             'podman build --tag local:b --file /p/D --build-arg ZEN_VERSION=9 /p',
         );
+    });
+
+    it('gives RUN steps the platform proxy from ZEN_SANDBOX_ENV, outside the tag', async () => {
+        const env = {
+            ZEN_SANDBOX_ENV: JSON.stringify({
+                https_proxy: 'http://{host}:3128',
+                no_proxy: 'localhost,127.0.0.1',
+                SALES_HOST: '{host}',
+            }),
+        };
+        expect(platformBuildArgs(env)).toEqual([
+            '--build-arg',
+            'https_proxy=http://host.containers.internal:3128',
+            '--build-arg',
+            'no_proxy=localhost,127.0.0.1',
+        ]);
+        expect(platformBuildArgs({})).toEqual([]);
+        expect(platformBuildArgs({ ZEN_SANDBOX_ENV: 'not json' })).toEqual([]);
+
+        const a = context();
+        const tag = localImageTag(a);
+        const before = process.env.ZEN_SANDBOX_ENV;
+        process.env.ZEN_SANDBOX_ENV = env.ZEN_SANDBOX_ENV;
+        try {
+            const f = engine({ 'podman image exists': { code: 1 } });
+            await ensurePodmanImage({ image: 'local:proxy', build: a }, { exec: f.run });
+            expect(f.seen).toContain(
+                `podman build --tag local:proxy --file ${a.dockerfile} --build-arg https_proxy=http://host.containers.internal:3128 --build-arg no_proxy=localhost,127.0.0.1 ${a.context}`,
+            );
+            expect(localImageTag(a)).toBe(tag);
+        } finally {
+            if (before === undefined) delete process.env.ZEN_SANDBOX_ENV;
+            else process.env.ZEN_SANDBOX_ENV = before;
+        }
     });
 
     it('says each build step while the build runs, and none of the steps’ own output', async () => {
