@@ -68,6 +68,25 @@ export interface ServerOptions {
     paginationLimiter?: PaginationLimiter;
 }
 
+/**
+ * The per-operation page ceilings a document declares with `x-gym-pages`. The
+ * limiter counts pages, so a declared count of N is the cap directly: the walk
+ * runs to the N pages the author asked for before the net steps in. (The
+ * matching record count — how much content it takes to fill those pages — is a
+ * separate concern, and lives in the seed floor in runtime.ts.) Every
+ * undeclared operation is absent from the map, and the limiter keeps its random
+ * bound for them; loops and cycles are cut regardless.
+ */
+function pageCaps(operations: readonly Operation[]): (operationKey: string) => number | undefined {
+    const caps = new Map<string, number>();
+    for (const operation of operations) {
+        if (operation.pages !== undefined) {
+            caps.set(operation.key, operation.pages);
+        }
+    }
+    return caps.size > 0 ? (key) => caps.get(key) : () => undefined;
+}
+
 export interface Listening {
     server: Server;
     port: number;
@@ -77,7 +96,9 @@ export interface Listening {
 export function build(opts: ServerOptions): Server {
     const history = opts.history ?? new RequestHistory();
     const limiter = opts.limiter ?? new RegenerationLimiter(opts.regenLimit ?? 3);
-    const paginationLimiter = opts.paginationLimiter ?? new PaginationLimiter(opts.maxPages);
+    const paginationLimiter =
+        opts.paginationLimiter ??
+        new PaginationLimiter(opts.maxPages, undefined, pageCaps(opts.router.operations));
     const requestsDir = opts.requestsDir ?? join(opts.box.root, 'requests');
     const enriched: ServerOptions = {
         ...opts,
@@ -392,7 +413,7 @@ async function handle(
 
     let outcome: Outcome;
     try {
-        outcome = await opts.box.run(operation.key, input);
+        outcome = await opts.box.run(operation.key, input, { pages: operation.pages });
     } catch (err) {
         if (err instanceof WorkerUnavailable) {
             await workerDown(err, { requestBody: body, cacheStatus });
@@ -540,7 +561,7 @@ async function handle(
             );
 
             // Re-run the request with the newly regenerated handler
-            outcome = await opts.box.run(operation.key, input);
+            outcome = await opts.box.run(operation.key, input, { pages: operation.pages });
             if (
                 outcome.ok &&
                 outcome.status === undefined &&

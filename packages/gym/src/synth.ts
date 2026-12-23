@@ -8,6 +8,7 @@ import { sample } from './fake.ts';
 import {
     ACCOUNTS,
     collectionFor,
+    LIST_PAGE_SIZE,
     matches,
     OWNER,
     OWNER_TYPE,
@@ -15,6 +16,7 @@ import {
     same,
     type SynthesisRequest,
 } from './runtime.ts';
+import { MAX_DECLARED_PAGES } from './spec.ts';
 import { leaseOwner, WorldStore } from './store.ts';
 import type { Knowledge } from './knowledge.ts';
 
@@ -62,6 +64,14 @@ const ACCOUNT_DECLARATION = `interface Account {
 }`;
 
 const MAX_RECORDS = 50;
+// The most records one synthesis will ever materialise, agent-authored and
+// schema-sampled together. A declared long list (x-gym-pages) guarantees its
+// length by padding up to this floor, so the ceiling is derived from the largest
+// declaration spec.ts admits: exactly MAX_DECLARED_PAGES pages of LIST_PAGE_SIZE
+// records each. Deriving it (rather than restating 2000) means a page count that
+// passes spec validation is always seeded in full — the two constants cannot
+// drift — and anything larger is rejected loudly at spec load, not truncated.
+const MAX_SEEDED_RECORDS = MAX_DECLARED_PAGES * LIST_PAGE_SIZE;
 /** Longer than any world-agent run; a crashed holder's lease lapses at once. */
 const FILL_LEASE_MS = 10 * 60_000;
 const LEASE_POLL_MS = 250;
@@ -224,11 +234,20 @@ export class World {
         const started = Date.now();
         const saved = new Map<string, Record<string, unknown>>();
         const dependents = new Map<string, Record<string, unknown>>();
+        // What the world agent is asked to author: a lookup's exact ids, or a
+        // realistic head for a populate. Capped at MAX_RECORDS, not the seeding
+        // ceiling — a long list's full length is guaranteed by padding below,
+        // not by asking the agent to enumerate hundreds of records within its
+        // tool budget, so the brief it sees stays modest whatever is declared.
         const wanted = req.ids?.length ?? Math.min(req.count ?? DEFAULT_COUNT, MAX_RECORDS);
         // A first fill makes what the story says exists, however many that is:
         // the count is only a suggestion, and what is required is what the
         // handler cannot answer without.
         const required = req.ids?.length ?? (req.populate ? Math.max(req.min ?? 1, 1) : wanted);
+        // A declared list (x-gym-pages) guarantees its length regardless of
+        // where the agent stops. Capped at the sampler's ceiling; validated far
+        // below it at spec load, so this clamp never silently bites.
+        const floor = Math.min(req.floor ?? 0, MAX_SEEDED_RECORDS);
         const enough = (): boolean =>
             req.ids?.length ? req.ids.every((id) => saved.has(String(id))) : saved.size >= required;
         // Stopped as soon as it is provably done — except a first fill, whose
@@ -276,6 +295,38 @@ export class World {
                 ),
             ];
         }
+        // Top a populate list up to any declared floor. The agent writes a
+        // realistic head; the remainder is fabricated from the schema — the same
+        // sampling the probe path uses — so a declared long list is served in
+        // full instead of ending where the agent did.
+        if (!req.ids?.length && made.length < floor) {
+            const idField = req.idField ?? 'id';
+            const existing = store.collection(req.collection).all();
+            const short = floor - made.length;
+            if (this.#idNeedsSampling(req)) {
+                // A formatted id (uuid, email, a coded key) must keep its shape,
+                // so it is sampled from the schema. Each padded id is deduped
+                // against the store so it never overwrites a record already made
+                // (an agent head or a fallback stub); the seed advances until a
+                // fresh id lands or a bounded budget is spent. A real id space
+                // fills to the floor; a deliberately tiny one stops at what its
+                // own values allow.
+                made = [...made, ...this.#padSampled(store, req, input.seed, short, existing)];
+            } else {
+                // Plain numeric or opaque ids: hand out sequential values past
+                // the highest already present, distinct by construction, so the
+                // list stays exactly as long as declared rather than collapsing
+                // where the schema's own small-range sampling repeats one. #stub
+                // keeps them numbers for a numeric schema, strings otherwise.
+                let next =
+                    existing.reduce((max, r) => {
+                        const n = Number(r[idField]);
+                        return Number.isFinite(n) && n > max ? n : max;
+                    }, 0) + 1;
+                const ids = Array.from({ length: short }, () => String(next++));
+                made = [...made, ...this.#stub(store, { ...req, ids }, input.seed)];
+            }
+        }
         const dangling = this.#dangling(store, req, [...saved.values()]);
         this.#opts.onMade?.({
             collection: req.collection,
@@ -289,16 +340,103 @@ export class World {
         return made;
     }
 
+    /** The record schema a request samples from: a named type, or the account shape. */
+    #schemaFor(req: SynthesisRequest): Record<string, unknown> | undefined {
+        return req.type
+            ? (this.#opts.catalog.types[req.type] as Record<string, unknown> | undefined)
+            : req.collection === ACCOUNTS
+              ? ACCOUNT_SCHEMA
+              : undefined;
+    }
+
+    // Floor padding assigns sequential ids, distinct by construction, so a
+    // declared list is genuinely as long as it names. That only holds where a
+    // bare counter still satisfies the id schema, so the counter path is used
+    // only for an unconstrained id: a plain string, or an integer/number with no
+    // bound, enum or step. Any shape a counter would break — a string `format`,
+    // `pattern`, `enum` or length, a numeric range, enum or `multipleOf` — sends
+    // the id to the sampler instead, which honours every one of those. (An
+    // integer's own `format`, int32/int64, is not such a shape, so a bounded-free
+    // integer still gets sequential ids.)
+    #idNeedsSampling(req: SynthesisRequest): boolean {
+        const id = asObject(asObject(this.#schemaFor(req)?.properties)?.[req.idField ?? 'id']);
+        if (!id) {
+            // No id schema to honour: a bare counter can break nothing.
+            return false;
+        }
+        if (id.type === 'integer' || id.type === 'number') {
+            return (
+                id.enum !== undefined ||
+                id.minimum !== undefined ||
+                id.maximum !== undefined ||
+                id.exclusiveMinimum !== undefined ||
+                id.exclusiveMaximum !== undefined ||
+                id.multipleOf !== undefined
+            );
+        }
+        if (id.type === 'string') {
+            return (
+                id.format !== undefined ||
+                id.pattern !== undefined ||
+                id.enum !== undefined ||
+                id.minLength !== undefined ||
+                id.maxLength !== undefined
+            );
+        }
+        // An exotic or absent type (a union, a nullable id): sample, don't count.
+        return true;
+    }
+
+    /**
+     * Pad a collection with schema-sampled records whose ids are deduped against
+     * what is already stored, so a formatted-id list reaches its floor without a
+     * padded record overwriting one already made. Dedup is against an in-memory
+     * set built from the records already present (passed in, not re-read), so a
+     * long list costs no per-record store lookup. The seed advances per attempt
+     * — a sequence disjoint from the fallback stub's — and a bounded budget stops
+     * a tiny id space from looping forever, filling only as far as it can.
+     */
+    #padSampled(
+        store: WorldStore,
+        req: SynthesisRequest,
+        seed: number,
+        want: number,
+        existing: readonly Record<string, unknown>[],
+    ): Record<string, unknown>[] {
+        const schema = this.#schemaFor(req);
+        if (!schema) return [];
+        const idField = req.idField ?? 'id';
+        const col = store.collection(req.collection);
+        const base = existing.length;
+        const seen = new Set(existing.map((r) => String(r[idField])));
+        const out: Record<string, unknown>[] = [];
+        const budget = want * 8 + 16;
+        for (let tries = 0; out.length < want && tries < budget; tries++) {
+            const made = sample(schema, this.#opts.catalog.types, seed * 101 + base + tries + 1);
+            const record = asObject(made) ?? {};
+            Object.assign(record, req.where ?? {});
+            const id = String(
+                record[idField] ?? `${req.collection}-${seed}-${base + out.length + 1}`,
+            );
+            if (seen.has(id)) continue;
+            seen.add(id);
+            record[idField] = record[idField] ?? id;
+            col.put(id, record);
+            out.push(record);
+        }
+        return out;
+    }
+
     #stub(store: WorldStore, req: SynthesisRequest, seed: number): Record<string, unknown>[] {
         const idField = req.idField ?? 'id';
         if (!req.ids?.length) {
             store.setMeta(populatedKey(req.collection, req.where), true);
         }
-        const schema = req.type
-            ? this.#opts.catalog.types[req.type]
-            : req.collection === ACCOUNTS
-              ? ACCOUNT_SCHEMA
-              : undefined;
+        const schema = this.#schemaFor(req);
+        // An explicit id list is served in full; a plain count is capped at
+        // MAX_RECORDS so an undeclared caller behaves exactly as before. The
+        // floor is reached by its own padding loop in #fill, not through here,
+        // so this cap is never what limits a declared list.
         const n = req.ids?.length ?? Math.max(0, Math.min(req.count ?? 3, MAX_RECORDS));
         const col = store.collection(req.collection);
         const out: Record<string, unknown>[] = [];
@@ -736,6 +874,13 @@ function missing(
     saved: Map<string, unknown>,
 ): (string | number)[] | undefined {
     return req.ids?.filter((id) => !saved.has(String(id)));
+}
+
+/** A value narrowed to a plain object, or undefined — for walking loose schemas. */
+function asObject(value: unknown): Record<string, unknown> | undefined {
+    return typeof value === 'object' && value !== null && !Array.isArray(value)
+        ? (value as Record<string, unknown>)
+        : undefined;
 }
 
 function clip(text: string, max: number, json = false): string {
