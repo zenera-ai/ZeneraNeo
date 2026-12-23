@@ -21,6 +21,7 @@ export {
     ErrorBox,
     Field,
     Grid,
+    Hero,
     Kpi,
     Kpis,
     Loading,

@@ -13,6 +13,13 @@
     --danger: #dc2626;
     --gap: 16px;
     --radius: 10px;
+    /* Chart series colours: the first is the accent; Chart reads these as hex */
+    --c1: var(--accent);
+    --c2: #0d9488;
+    --c3: #d97706;
+    --c4: #7c3aed;
+    --c5: #db2777;
+    --c6: #64748b;
     font:
         14px/1.45 system-ui,
         -apple-system,
@@ -32,6 +39,11 @@
         --up: #34d399;
         --down: #f87171;
         --danger: #f87171;
+        --c2: #2dd4bf;
+        --c3: #fbbf24;
+        --c4: #a78bfa;
+        --c5: #f472b6;
+        --c6: #94a3b8;
     }
 }
 * {
@@ -167,6 +179,58 @@ body {
     }
     .split-back {
         display: none;
+    }
+}
+
+/* The summary plate: title, filters and headline numbers in one card. */
+.hero {
+    display: grid;
+    gap: var(--gap);
+}
+.hero-head {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px 24px;
+    align-items: flex-start;
+    justify-content: space-between;
+}
+.hero-head h1 {
+    margin: 0;
+    font-size: 1.4rem;
+}
+.hero-head p {
+    margin: 4px 0 0;
+    color: var(--muted);
+}
+.hero-head .field {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+/* The numbers sit under a hairline, divided from each other, in the plate's own card. */
+.hero .kpis {
+    gap: var(--gap);
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 170px), 1fr));
+    padding-top: var(--gap);
+    border-top: 1px solid var(--line);
+}
+.hero .kpi.card {
+    display: grid;
+    align-content: start;
+    gap: 2px;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: none;
+}
+.hero .kpi.card + .kpi.card {
+    padding-left: var(--gap);
+    border-left: 1px solid var(--line);
+}
+@container page (max-width: 560px) {
+    .hero .kpi.card + .kpi.card {
+        padding-left: 0;
+        border-left: 0;
     }
 }
 
@@ -330,26 +394,131 @@ ul.list li.done .grow {
     border-radius: var(--radius);
     background: #fff;
 }
-.tabulator {
+/* Tables: Tabulator in the kit's look - quiet header, thin row lines, no zebra or column rules */
+.table .tabulator {
     font-size: 0.9rem;
     background: transparent;
-    border-color: var(--line);
+    border: 0;
+    font-variant-numeric: tabular-nums;
 }
-.tabulator .tabulator-header,
-.tabulator .tabulator-header .tabulator-col,
-.tabulator .tabulator-tableholder,
-.tabulator .tabulator-tableholder .tabulator-table,
-.tabulator-row,
-.tabulator .tabulator-footer {
+.table .tabulator .tabulator-header,
+.table .tabulator .tabulator-header .tabulator-col,
+.table .tabulator .tabulator-tableholder,
+.table .tabulator .tabulator-tableholder .tabulator-table,
+.table .tabulator .tabulator-row,
+.table .tabulator .tabulator-footer {
     background: var(--card);
     color: var(--fg);
     border-color: var(--line);
 }
-.tabulator-row.tabulator-row-even {
+.table .tabulator .tabulator-header {
+    border-bottom: 1px solid var(--line);
+}
+.table .tabulator .tabulator-header .tabulator-col {
+    border-right: 0;
+}
+.table .tabulator .tabulator-header .tabulator-col .tabulator-col-content {
+    padding: 10px 12px;
+}
+.table .tabulator .tabulator-header .tabulator-col .tabulator-col-title {
+    color: var(--muted);
+    font-size: 0.72rem;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+}
+.table .tabulator .tabulator-header .tabulator-col.tabulator-sortable .tabulator-col-title {
+    padding-right: 18px;
+}
+.table .tabulator .tabulator-header .tabulator-col.tabulator-col-sorter-element:hover {
     background: color-mix(in srgb, var(--card) 94%, var(--fg));
 }
-.tabulator-row.tabulator-selectable:hover {
-    background: color-mix(in srgb, var(--card) 85%, var(--accent));
+/* Sort arrows: faint until the header is pointed at or the column is sorted */
+.table .tabulator .tabulator-header .tabulator-col .tabulator-col-content .tabulator-col-sorter {
+    opacity: 0.4;
+}
+.table .tabulator .tabulator-header .tabulator-col:hover .tabulator-col-sorter,
+.table .tabulator .tabulator-header .tabulator-col[aria-sort='ascending'] .tabulator-col-sorter,
+.table .tabulator .tabulator-header .tabulator-col[aria-sort='descending'] .tabulator-col-sorter {
+    opacity: 1;
+}
+.table .tabulator .tabulator-header .tabulator-col .tabulator-col-sorter .tabulator-arrow {
+    border-left-width: 4px;
+    border-right-width: 4px;
+    border-bottom: 5px solid var(--muted);
+}
+.table
+    .tabulator
+    .tabulator-header
+    .tabulator-col.tabulator-sortable[aria-sort='ascending']
+    .tabulator-col-content
+    .tabulator-col-sorter
+    .tabulator-arrow {
+    border-bottom: 5px solid var(--accent);
+}
+.table
+    .tabulator
+    .tabulator-header
+    .tabulator-col.tabulator-sortable[aria-sort='descending']
+    .tabulator-col-content
+    .tabulator-col-sorter
+    .tabulator-arrow {
+    border-bottom: 0;
+    border-top: 5px solid var(--accent);
+}
+.table .tabulator .tabulator-header .tabulator-header-filter input {
+    width: 100%;
+    padding: 3px 8px;
+    font-size: 0.8rem;
+    border-radius: 6px;
+    background: var(--bg);
+}
+.table .tabulator .tabulator-row {
+    border-bottom: 1px solid color-mix(in srgb, var(--line) 65%, transparent);
+}
+.table .tabulator .tabulator-row .tabulator-cell {
+    padding: 10px 12px;
+    border-right: 0;
+}
+.table .tabulator .tabulator-header .tabulator-col:first-child .tabulator-col-content,
+.table .tabulator .tabulator-row .tabulator-cell:first-child {
+    padding-left: 0;
+}
+.table .tabulator .tabulator-header .tabulator-col:last-child .tabulator-col-content,
+.table .tabulator .tabulator-row .tabulator-cell:last-child {
+    padding-right: 0;
+}
+.table .tabulator .tabulator-row.tabulator-selectable:hover {
+    background: color-mix(in srgb, var(--card) 94%, var(--accent));
+}
+.table .tabulator .tabulator-footer {
+    border-top: 1px solid var(--line);
+    color: var(--muted);
+    font-weight: 400;
+}
+.table .tabulator .tabulator-footer .tabulator-footer-contents {
+    padding: 10px 4px 0;
+}
+.table .tabulator .tabulator-footer .tabulator-page {
+    margin: 0 2px;
+    padding: 3px 10px;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    background: var(--card);
+    color: var(--fg);
+    font: inherit;
+    font-size: 0.85rem;
+}
+.table .tabulator .tabulator-footer .tabulator-page:not(.disabled):hover {
+    border-color: var(--accent);
+}
+.table .tabulator .tabulator-footer .tabulator-page.active {
+    border-color: var(--accent);
+    background: var(--accent);
+    color: var(--accent-fg);
+}
+.table .tabulator .tabulator-footer .tabulator-page:disabled {
+    opacity: 0.45;
 }
 .tabulator input,
 .tabulator select {

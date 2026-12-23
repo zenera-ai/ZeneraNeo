@@ -43,6 +43,42 @@ export function Toolbar({ children }: { children?: ReactNode }) {
     return <section className="card toolbar">{children}</section>;
 }
 
+/**
+ * The summary plate at the top of a dashboard: the title, the page's filters (`actions`) and the
+ * headline numbers (`<Kpis>` as `children`) together in one card. Use it instead of `Page`'s own
+ * heading and a `Toolbar`.
+ *
+ *   <Page footer="Source: CRM">
+ *       <Hero title="Sales Q1" subtitle="By region" actions={<Select … />}>
+ *           <Kpis><Kpi label="Revenue" value={fmt.money(total)} /></Kpis>
+ *       </Hero>
+ */
+export function Hero({
+    title,
+    subtitle,
+    actions,
+    children,
+}: {
+    title: ReactNode;
+    subtitle?: ReactNode;
+    /** filters or buttons beside the title */
+    actions?: ReactNode;
+    children?: ReactNode;
+}) {
+    return (
+        <section className="card hero">
+            <header className="hero-head">
+                <div className="page-heading">
+                    <h1>{title}</h1>
+                    {subtitle && <p>{subtitle}</p>}
+                </div>
+                {actions && <div className="row">{actions}</div>}
+            </header>
+            {children}
+        </section>
+    );
+}
+
 /** A labelled control: `<Field label="From"><input type="date" … /></Field>`. */
 export function Field({ label, children }: { label: ReactNode; children?: ReactNode }) {
     return (

@@ -7,13 +7,13 @@ import {
     Empty,
     ErrorBox,
     Grid,
+    Hero,
     Kpi,
     Kpis,
     Loading,
     Page,
     Select,
     Table,
-    Toolbar,
     fmt,
     groupSum,
     sum,
@@ -120,29 +120,35 @@ export default function App() {
         );
     }
     return (
-        <Page title={report.data.title} subtitle={report.data.subtitle} footer={report.data.source}>
-            <Toolbar>
-                <Select
-                    label="Category"
-                    all="All"
-                    value={category}
-                    options={uniq(all, 'category')}
-                    onChange={setCategory}
-                />
-                <Select
-                    label="Region"
-                    all="All"
-                    value={region}
-                    options={uniq(all, 'region')}
-                    onChange={setRegion}
-                />
-            </Toolbar>
-
-            <Kpis>
-                <Kpi label="Total amount" value={fmt.num(sum(rows, 'amount'))} />
-                <Kpi label="Rows" value={fmt.num(rows.length)} />
-                <Kpi label="Categories" value={fmt.num(uniq(rows, 'category').length)} />
-            </Kpis>
+        <Page footer={report.data.source}>
+            <Hero
+                title={report.data.title}
+                subtitle={report.data.subtitle}
+                actions={
+                    <>
+                        <Select
+                            label="Category"
+                            all="All"
+                            value={category}
+                            options={uniq(all, 'category')}
+                            onChange={setCategory}
+                        />
+                        <Select
+                            label="Region"
+                            all="All"
+                            value={region}
+                            options={uniq(all, 'region')}
+                            onChange={setRegion}
+                        />
+                    </>
+                }
+            >
+                <Kpis>
+                    <Kpi label="Total amount" value={fmt.num(sum(rows, 'amount'))} />
+                    <Kpi label="Rows" value={fmt.num(rows.length)} />
+                    <Kpi label="Categories" value={fmt.num(uniq(rows, 'category').length)} />
+                </Kpis>
+            </Hero>
 
             {rows.length === 0 ? (
                 <Card>

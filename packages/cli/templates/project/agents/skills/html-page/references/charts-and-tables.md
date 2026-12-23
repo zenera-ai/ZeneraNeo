@@ -51,6 +51,11 @@ const byCategory = useMemo(() => {
 - Defaults: an axis tooltip (`confine: true`, stays inside a narrow panel)
   and a tight grid. A top-level key of `option` replaces its default: a pie
   wants `tooltip: { trigger: 'item' }`.
+- The look is the kit's, applied for you: series take the theme's colours (the
+  first is the accent), bars and line areas fade out, axes are soft with a
+  dashed grid and `k` and `M` on big numbers. Do not set `color` or a series
+  colour (the build rejects hex); an `areaStyle` on a line is enough to get the
+  gradient area. Whatever you set on an axis or a series still wins.
 - `height` (default 320) is the chart's; its width is the card's. It follows
   the panel being resized and switches light/dark by itself. Never size a
   chart in `vh` or by the window.
@@ -85,6 +90,9 @@ const columns: Column[] = [
   Define `columns` outside `App` or in `useMemo`.
 - It sorts, filters per column, pages (25 rows) and collapses the columns
   that do not fit a narrow panel - put the most important columns first.
+- The look is the kit's: the columns share the width evenly (give a column
+  `width` or `widthGrow` to change that), numbers aligned right with their
+  header, thin row lines, no zebra. Set `hozAlign: 'right'` on number columns.
 - New `data` replaces the rows in place (page and sort are kept). `options`
   passes more Tabulator options (`{ paginationSize: 50 }`,
   `{ pagination: false }` for a short table).
@@ -93,15 +101,15 @@ const columns: Column[] = [
 
 ## Headline numbers and filters
 
-| Need                                               | Use                                                                                                        |
-| -------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| Headline numbers with change vs. a previous period | `<Kpis><Kpi label="Revenue" value={fmt.money(total)} delta={0.12} hint="vs. Q4" /></Kpis>`                 |
-| A filter over the whole page                       | `<Select label="Region" all="All" value={region} options={uniq(rows, 'region')} onChange={setRegion} />`   |
-| A date or number range                             | `<Field label="From"><input type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></Field>` |
-| Number, money, percent and date formatting         | `fmt.num(v, 2)`, `fmt.money(v, 'EUR')`, `fmt.pct(0.12)`, `fmt.date('2026-03-31')` - never by hand          |
-| Totals and groups of rows                          | `sum(rows, 'amount')`, `groupSum(rows, 'region', 'amount')`, `uniq(rows, 'region')`                        |
-| Text sections, notes, method                       | JSX in a `Card`; `<details>` for anything secondary                                                        |
-| Tabs between views                                 | Buttons that set `useHashState('tab', 'summary')`, and render the active view                              |
+| Need                                               | Use                                                                                                                                                        |
+| -------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Headline numbers with change vs. a previous period | `<Hero title="Sales" subtitle="Q1" actions={<Select … />}><Kpis><Kpi label="Revenue" value={fmt.money(total)} delta={0.12} hint="vs. Q4" /></Kpis></Hero>` |
+| A filter over the whole page                       | `<Select label="Region" all="All" value={region} options={uniq(rows, 'region')} onChange={setRegion} />`                                                   |
+| A date or number range                             | `<Field label="From"><input type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></Field>`                                                 |
+| Number, money, percent and date formatting         | `fmt.num(v, 2)`, `fmt.money(v, 'EUR')`, `fmt.pct(0.12)`, `fmt.date('2026-03-31')` - never by hand                                                          |
+| Totals and groups of rows                          | `sum(rows, 'amount')`, `groupSum(rows, 'region', 'amount')`, `uniq(rows, 'region')`                                                                        |
+| Text sections, notes, method                       | JSX in a `Card`; `<details>` for anything secondary                                                                                                        |
+| Tabs between views                                 | Buttons that set `useHashState('tab', 'summary')`, and render the active view                                                                              |
 
 Avoid: CSS frameworks and other npm packages, and other chart or table
 libraries - the page has React, the kit, and ECharts and Tabulator from the

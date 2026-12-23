@@ -2,7 +2,7 @@
 name: html-page
 description: Building an interactive page the user opens from the chat - a dashboard or report with charts, tables, filters and headline numbers, or a small app whose page calls Python functions to read and change data (a tracker, a CRUD tool, a mail or ticket view, a form that saves, a page that queries a database each time it opens). The page is a React component in TypeScript (app.tsx) that a build checks and turns into one HTML file. Where to write it, how it gets its data, the kit of components, the layout that works in the chat's side panel and full page, and how to build it and test it in a real browser (zen page). Load when an answer has more than one chart or table, data the user will want to filter or explore, or the user wants something to use and change.
 tags: [html, react, typescript, dashboard, report, app, charts, api, python, ui, testing]
-version: 2.5.0
+version: 2.6.2
 ---
 
 # Interactive pages
@@ -86,22 +86,22 @@ Import everything from `@page/kit`; React from `react`. Nothing else is
 installed - no npm packages, no CSS frameworks. The kit's source is in
 `/skills/html-page/kit/` if you need to look something up.
 
-| Need                                               | Use                                                                                               |
-| -------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
-| Call `*.api.py` functions                          | `api<ItemsApi>('api/items')` - an interface of the functions you call (python-functions.md)       |
-| Load data, with loading and error state            | `useCall(() => items.list_items({ show }), [show])`, `useData<Report>('data.json')`               |
-| A change the user makes, then reload               | `useAction((title: string) => items.add_item({ title }), list.reload)`: `.run`, `.busy`, `.error` |
-| View state that survives a reload (tab, open item) | `useHashState('tab', 'orders')` - kept in `#tab=...`                                              |
-| Layout                                             | `Page` (`width="narrow"` for an app), `Stack`, `Toolbar`, `Grid`, `Card` (`wide`) - see "Layout"  |
-| A list and what opens from it (item, edit, new)    | `Split` - list or detail when narrow, side by side when wide; see "Layout"                        |
-| Controls                                           | `Select`, `Field` around any input, plain `<input>`, `<button className="primary">`               |
-| Headline numbers                                   | `Kpis` with `Kpi` (`value` formatted, `delta` a fraction)                                         |
-| Charts                                             | `Chart` with an ECharts `option` (charts-and-tables.md)                                           |
-| Tables                                             | `Table` with Tabulator `columns` (charts-and-tables.md)                                           |
-| States                                             | `Loading`, `Empty`, `ErrorBox`                                                                    |
-| Delete and other destructive actions               | `ConfirmButton` - acts on the second click                                                        |
-| HTML from outside (an email, an article)           | `SafeHtml` - a sandboxed frame; never put such HTML in the page                                   |
-| Numbers, money, percents, dates                    | `fmt.num`, `fmt.money`, `fmt.pct`, `fmt.date`; `sum`, `groupSum`, `uniq` for rows                 |
+| Need                                               | Use                                                                                                                                |
+| -------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| Call `*.api.py` functions                          | `api<ItemsApi>('api/items')` - an interface of the functions you call (python-functions.md)                                        |
+| Load data, with loading and error state            | `useCall(() => items.list_items({ show }), [show])`, `useData<Report>('data.json')`                                                |
+| A change the user makes, then reload               | `useAction((title: string) => items.add_item({ title }), list.reload)`: `.run`, `.busy`, `.error`                                  |
+| View state that survives a reload (tab, open item) | `useHashState('tab', 'orders')` - kept in `#tab=...`                                                                               |
+| Layout                                             | `Page` (`width="narrow"` for an app), `Hero` (title, filters, numbers), `Stack`, `Toolbar`, `Grid`, `Card` (`wide`) - see "Layout" |
+| A list and what opens from it (item, edit, new)    | `Split` - list or detail when narrow, side by side when wide; see "Layout"                                                         |
+| Controls                                           | `Select`, `Field` around any input, plain `<input>`, `<button className="primary">`                                                |
+| Headline numbers                                   | `Kpis` with `Kpi` (`value` formatted, `delta` a fraction); in a dashboard inside `Hero`                                            |
+| Charts                                             | `Chart` with an ECharts `option` (charts-and-tables.md)                                                                            |
+| Tables                                             | `Table` with Tabulator `columns` (charts-and-tables.md)                                                                            |
+| States                                             | `Loading`, `Empty`, `ErrorBox`                                                                                                     |
+| Delete and other destructive actions               | `ConfirmButton` - acts on the second click                                                                                         |
+| HTML from outside (an email, an article)           | `SafeHtml` - a sandboxed frame; never put such HTML in the page                                                                    |
+| Numbers, money, percents, dates                    | `fmt.num`, `fmt.money`, `fmt.pct`, `fmt.date`; `sum`, `groupSum`, `uniq` for rows                                                  |
 
 ## How it is shown, and what that allows
 
@@ -193,20 +193,27 @@ How, with the kit:
   wider than the panel.
 - Look: every page looks like the kit's - the same light and dark theme, one blue
   accent, white cards on a pale background. Do not restyle it: no dark or coloured
-  hero header, no gradients, no brand palette, no custom fonts, no rounded "pill"
-  buttons or other restyled controls. Title and subtitle go in `Page`; controls in
-  `Toolbar`; numbers in `Kpis`; everything else in `Card` and `Grid`.
+  hero header, no gradients of your own, no brand palette, no custom fonts, no rounded
+  "pill" buttons or other restyled controls. Every page opens with one `Hero` plate:
+  the title and subtitle, the page's filters or buttons (`actions`) and, when there
+  are headline numbers, the `Kpis` together - an app or a list too, without `Kpis`.
+  Do not put the title in `Page` or the filters in a `Toolbar` of their own; `Toolbar`
+  is for controls that belong to a section, not to the whole page. Everything else
+  goes in `Card` and `Grid`. Charts get the kit's look from
+  `Chart` itself: the theme's series colours, soft axes, gradient bars and areas.
 - Colours come from the kit's CSS variables, switched by `prefers-color-scheme`:
   `var(--fg)`, `var(--muted)`, `var(--line)`, `var(--card)`, `var(--bg)`,
   `var(--accent)`, `var(--up)`, `var(--down)`, `var(--danger)`; blends with
   `color-mix(in srgb, var(--accent) 15%, transparent)`. Hex, `rgb()` and `hsl()` in
-  `app.tsx` or `app.css` fail the build, ECharts options included: leave chart
-  series colours to ECharts' default palette. Only when the user asks for
+  `app.tsx` or `app.css` fail the build, ECharts options included: never set a
+  chart's `color` or an `itemStyle` colour - `Chart` colours series from the theme's
+  `--c1` to `--c6`. Only when the user asks for
   specific colours, write them with `/* custom-colour */` (css) or
   `// custom-colour` (tsx) on the same line.
-- `app.css` (`import './app.css'`) is for layout the kit lacks, not for theming.
-- Order, top to bottom: controls in one wrapping row; then headline numbers;
-  then charts or the list; the detailed table last.
+- `app.css` (`import './app.css'`) goes **after** the `@page/kit` import, or the kit's
+  rules win over yours. It is for layout the kit lacks, not for theming.
+- Order, top to bottom: the `Hero`; then charts or the list; the detailed table
+  last.
 
 ## Page code
 

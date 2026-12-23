@@ -20,6 +20,12 @@ declare const Tabulator: new (el: HTMLElement, options: Record<string, any>) => 
 const columnsKey = (columns: readonly Column[]) =>
     JSON.stringify(columns.map(({ title, field }) => [title, field]));
 
+/** A right-aligned column gets a right-aligned header too. */
+const aligned = (columns: readonly Column[]): Column[] =>
+    columns.map((c) =>
+        c.hozAlign && !c.headerHozAlign ? { ...c, headerHozAlign: c.hozAlign } : c,
+    );
+
 /**
  * A Tabulator table: sorts, filters per column with `headerFilter`, pages through many rows,
  * and collapses the columns that do not fit a narrow panel - put the important ones first.
@@ -52,8 +58,8 @@ export function Table<T extends object>({
         const { data, columns, options, placeholder } = first.current;
         const tabulator = new Tabulator(el.current!, {
             data: [...data],
-            columns,
-            layout: 'fitDataStretch',
+            columns: aligned(columns),
+            layout: 'fitColumns',
             responsiveLayout: 'collapse',
             pagination: true,
             paginationSize: 25,
@@ -75,7 +81,7 @@ export function Table<T extends object>({
         const current = table.current;
         if (!current || shown.current.columns === key) return;
         shown.current.columns = key;
-        void current.built.then(() => current.tabulator.setColumns(columns));
+        void current.built.then(() => current.tabulator.setColumns(aligned(columns)));
     }, [key]);
 
     useEffect(() => {
@@ -85,5 +91,9 @@ export function Table<T extends object>({
         void current.built.then(() => current.tabulator.replaceData([...data])).catch(() => {});
     }, [data]);
 
-    return <div ref={el} className="table" />;
+    return (
+        <div className="table">
+            <div ref={el} />
+        </div>
+    );
 }

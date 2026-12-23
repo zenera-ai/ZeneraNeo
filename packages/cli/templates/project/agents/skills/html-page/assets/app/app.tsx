@@ -7,6 +7,7 @@ import {
     ConfirmButton,
     Empty,
     ErrorBox,
+    Hero,
     Loading,
     Page,
     Select,
@@ -78,12 +79,12 @@ export default function App() {
     const error = add.error ?? setDone.error ?? remove.error ?? list.error ?? me.error;
 
     return (
-        <Page
-            width="narrow"
-            title={title}
-            subtitle="Add, check off and remove items. Changes are saved."
-            actions={me.data && <span className="muted">Signed in as {me.data.name}</span>}
-        >
+        <Page width="narrow">
+            <Hero
+                title={title}
+                subtitle="Add, check off and remove items. Changes are saved."
+                actions={me.data && <span className="muted">Signed in as {me.data.name}</span>}
+            />
             <ErrorBox error={error} onRetry={list.error ? list.reload : undefined} />
 
             <Card>
