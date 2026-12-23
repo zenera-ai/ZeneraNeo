@@ -65,6 +65,7 @@ still made lazily, on first read.
 | `--docs <path>`         | -                   | Reference material                                       |
 | `--world <name\|file>`  | one per story       | Which world; a name is under `<cache>/worlds/`           |
 | `--reset`               | -                   | Start from an empty world                                |
+| `--pages <op>=<n>`      | -                   | Serve only, repeatable: `op` serves exactly `n` pages    |
 | `--model <ref>`         | recommended         | Which model writes handlers and content                  |
 | `--embedding <on\|ref>` | off (wording)       | Also search `--docs` by meaning; `on` = configured model |
 | `--port <n>`            | `8787`              | Port to listen on                                        |

@@ -2,6 +2,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { cutLoop, PaginationLimiter, pagingSeen, tokenOf, type Paging } from '../src/paging.ts';
+import { page } from '../src/runtime.ts';
 import { loadSpec, type Operation } from '../src/spec.ts';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -239,5 +240,147 @@ describe('PaginationLimiter', () => {
         const cut = limiter.process('op1', 'c1', tokenP5, body, paging);
         expect(cut).toEqual({ cut: true, reason: 'cut pagination at max pages (5)' });
         expect(body.cursor).toBeNull();
+    });
+
+    it('treats a natural end at maxPages as an end, and still stops a repeat', () => {
+        const limiter = new PaginationLimiter(3);
+        const p1 = { results: ['a'], cursor: 't1', has_more: true };
+        expect(limiter.process('op1', 'c1', undefined, p1, paging)).toBeUndefined();
+
+        const p2 = { results: ['b'], cursor: 't2', has_more: true };
+        expect(limiter.process('op1', 'c1', 't1', p2, paging)).toBeUndefined();
+
+        // The third page ends on its own, exactly on the cap.
+        const p3 = { results: ['c'], cursor: null, has_more: false };
+        expect(limiter.process('op1', 'c1', 't2', p3, paging)).toBeUndefined();
+        expect(p3).toEqual({ results: ['c'], cursor: null, has_more: false });
+
+        // Asking again with the token that fetched the last page is stopped.
+        const again = { results: ['d'], cursor: 't9', has_more: true };
+        expect(limiter.process('op1', 'c1', 't2', again, paging)).toEqual({
+            cut: true,
+            reason: 'cut pagination at max pages (3)',
+        });
+        expect(again).toMatchObject({ results: [], cursor: null, has_more: false });
+    });
+
+    it('still cuts at maxPages when the has-more flag claims another page', () => {
+        const limiter = new PaginationLimiter(2);
+        const p1 = { results: ['a'], cursor: 'u1', has_more: true };
+        expect(limiter.process('op1', 'c1', undefined, p1, paging)).toBeUndefined();
+        const p2 = { results: ['b'], cursor: null, has_more: true };
+        expect(limiter.process('op1', 'c1', 'u1', p2, paging)).toEqual({
+            cut: true,
+            reason: 'cut pagination at max pages (2)',
+        });
+        expect(p2).toMatchObject({ cursor: null, has_more: false });
+    });
+
+    it('uses a per-call page budget as the cap for that stream', () => {
+        const limiter = new PaginationLimiter(10);
+        // Budget 20 outlives the limiter's default cap of 10.
+        let sent: string | undefined;
+        for (let page = 1; page <= 20; page++) {
+            const last = page === 20;
+            const body = {
+                results: [String(page)],
+                cursor: last ? null : `p${page}`,
+                has_more: !last,
+            };
+            expect(limiter.process('op1', 'long', sent, body, paging, 20)).toBeUndefined();
+            if (last) {
+                expect(body).toMatchObject({ cursor: null, has_more: false });
+            } else {
+                sent = body.cursor!;
+            }
+        }
+        // A smaller budget on another stream cuts at its own cap.
+        const q1 = { results: ['a'], cursor: 'q1', has_more: true };
+        expect(limiter.process('op1', 'short', undefined, q1, paging, 2)).toBeUndefined();
+        const q2 = { results: ['b'], cursor: 'q2', has_more: true };
+        expect(limiter.process('op1', 'short', 'q1', q2, paging, 2)).toEqual({
+            cut: true,
+            reason: 'cut pagination at max pages (2)',
+        });
+    });
+
+    it('stops a re-request of an untracked natural last page', () => {
+        const limiter = new PaginationLimiter(10);
+        const first = { results: ['a'], cursor: null, has_more: false };
+        expect(limiter.process('op1', 'c1', 'nothing-special', first, paging)).toBeUndefined();
+        expect(limiter.process('op1', 'c1', 'nothing-special', first, paging)).toEqual({
+            cut: true,
+            reason: 'cut pagination at max pages (10)',
+        });
+        expect(first.results).toEqual([]);
+    });
+
+    it('does not let one list ending stop another list that shares its token', () => {
+        // Regression: `ctx.page` tokens are offsets, so page 2 of any list at
+        // size 10 has the same token. Messages ending must not empty events.
+        const limiter = new PaginationLimiter(10);
+        const messages = Array.from({ length: 15 }, (_, i) => `msg${i}`);
+        const events = Array.from({ length: 25 }, (_, i) => `evt${i}`);
+        const body = (p: ReturnType<typeof page<string>>) => ({
+            results: [...p.items],
+            cursor: p.nextToken,
+            has_more: p.hasMore,
+        });
+
+        // An agent lists messages and events side by side.
+        const m1 = body(page(messages, { size: 10 }));
+        expect(
+            limiter.process('listMessages', 'listMessages:local', undefined, m1, paging),
+        ).toBeUndefined();
+        const e1 = body(page(events, { size: 10 }));
+        expect(
+            limiter.process('listEvents', 'listEvents:local', undefined, e1, paging),
+        ).toBeUndefined();
+        expect(e1.cursor).toBe(m1.cursor);
+
+        // Messages ends naturally on page 2.
+        const m2 = body(page(messages, { size: 10, token: m1.cursor }));
+        expect(
+            limiter.process('listMessages', 'listMessages:local', m1.cursor!, m2, paging),
+        ).toBeUndefined();
+        expect(m2).toMatchObject({ cursor: null, has_more: false });
+        expect(m2.results).toHaveLength(5);
+
+        // Events page 2, sent with the same token string, still serves its items.
+        const e2 = body(page(events, { size: 10, token: e1.cursor }));
+        expect(
+            limiter.process('listEvents', 'listEvents:local', e1.cursor!, e2, paging),
+        ).toBeUndefined();
+        expect(e2.results).toEqual(events.slice(10, 20));
+        expect(e2.cursor).not.toBeNull();
+
+        // Replaying messages' last token in its own stream is still stopped.
+        const replay = body(page(messages, { size: 10, token: m1.cursor }));
+        expect(
+            limiter.process('listMessages', 'listMessages:local', m1.cursor!, replay, paging),
+        ).toEqual({
+            cut: true,
+            reason: 'cut pagination at max pages (10)',
+        });
+        expect(replay.results).toEqual([]);
+    });
+
+    it('honours a page budget of 1 on an untracked token, and keeps the default lenient', () => {
+        // A budget is the operation's chosen count: with 1, no next page.
+        const budgeted = { results: ['a'], cursor: 'n1', has_more: true };
+        expect(
+            new PaginationLimiter(10).process('op1', 'c1', 'weird', budgeted, paging, 1),
+        ).toEqual({
+            cut: true,
+            reason: 'cut pagination at max pages (1)',
+        });
+        expect(budgeted).toMatchObject({ results: ['a'], cursor: null, has_more: false });
+
+        // Without a budget, even a random cap of 1 leaves an unknown token one more page.
+        const lenient = { results: ['a'], cursor: 'n1', has_more: true };
+        expect(
+            new PaginationLimiter(1).process('op1', 'c1', 'weird', lenient, paging),
+        ).toBeUndefined();
+        expect(lenient.cursor).toBe('n1');
     });
 });

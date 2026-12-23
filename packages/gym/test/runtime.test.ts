@@ -48,6 +48,50 @@ describe('paging', () => {
     it('answers an unreadable token with an empty last page', () => {
         expect(page(items, { token: 'nonsense' })).toMatchObject({ items: [], hasMore: false });
     });
+
+    it('stretches a list to a page budget by cycling its items, and ends cleanly', () => {
+        const first = page(items, { size: 2 }, 3);
+        expect(first).toMatchObject({
+            items: [0, 1],
+            hasMore: true,
+            total: 6,
+        });
+        const second = page(items, { token: first.nextToken, size: 2 }, 3);
+        expect(second).toMatchObject({ items: [2, 3], hasMore: true });
+        const last = page(items, { token: second.nextToken, size: 2 }, 3);
+        expect(last).toMatchObject({
+            items: [4, 0],
+            nextToken: null,
+            nextOffset: null,
+            hasMore: false,
+            total: 6,
+        });
+    });
+
+    it('makes one page for a budget of one, and leaves an empty list alone', () => {
+        expect(page(items, { size: 2 }, 1)).toMatchObject({
+            items: [0, 1],
+            nextToken: null,
+            nextOffset: null,
+            hasMore: false,
+            total: 2,
+        });
+        expect(page([], { size: 2 }, 3)).toMatchObject({
+            items: [],
+            nextToken: null,
+            nextOffset: null,
+            hasMore: false,
+            total: 0,
+        });
+    });
+
+    it('still answers an unreadable token at the end when a budget is set', () => {
+        expect(page(items, { token: 'nonsense', size: 2 }, 3)).toMatchObject({
+            items: [],
+            hasMore: false,
+            total: 6,
+        });
+    });
 });
 
 describe('the world store', () => {

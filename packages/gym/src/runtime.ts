@@ -233,6 +233,7 @@ export function createContext(
     synthesize: Synthesize,
     bindings: Bindings = {},
     record: (use: Use) => void = () => {},
+    pageBudget?: number,
 ): HandlerContext {
     const at = (name: string, options: { type?: string; idField?: string } = {}) => {
         const where = resolve(name, options, bindings);
@@ -293,7 +294,7 @@ export function createContext(
             ctx.lookup<Account>(ACCOUNTS, OWNER, {
                 hint: 'the person whose mailbox, calendar and data this API serves',
             }),
-        page: (items, options = {}) => page(items, options),
+        page: (items, options = {}) => page(items, options, pageBudget),
         fail(status, body) {
             throw new HttpError(status, body);
         },
@@ -347,25 +348,38 @@ export function same(actual: unknown, wanted: unknown): boolean {
  * the next offset, it strictly advances, and it is absent on the last page. A
  * token that cannot be read is the end of the list, never the start of it.
  */
-export function page<T>(items: readonly T[], options: PageOptions): Page<T> {
+export function page<T>(items: readonly T[], options: PageOptions, pageBudget?: number): Page<T> {
     const size = clampSize(options.size, options.defaultSize ?? 10);
+    const budget =
+        pageBudget !== undefined && Number.isSafeInteger(pageBudget) && pageBudget >= 1
+            ? pageBudget
+            : undefined;
+    // A serve-time budget stretches the list to `pages * size` entries by
+    // cycling the items the handler passed in. An empty list cannot stretch.
+    const held = items.length;
+    const total =
+        budget !== undefined && held > 0 ? Math.min(budget * size, Number.MAX_SAFE_INTEGER) : held;
     let start = 0;
     if (options.token !== undefined && options.token !== null && options.token !== '') {
         const decoded = decodeToken(String(options.token));
-        start = decoded === undefined ? items.length : decoded;
+        start = decoded === undefined ? total : decoded;
     } else if (options.offset !== undefined && options.offset !== null && options.offset !== '') {
         const n = Number(options.offset);
-        start = Number.isFinite(n) && n >= 0 ? Math.floor(n) : items.length;
+        start = Number.isFinite(n) && n >= 0 ? Math.floor(n) : total;
     }
-    start = Math.min(start, items.length);
-    const end = Math.min(start + size, items.length);
-    const hasMore = end < items.length;
+    start = Math.min(start, total);
+    const end = Math.min(start + size, total);
+    const hasMore = end < total;
+    const out: T[] = [];
+    for (let at = start; at < end; at++) {
+        out.push(items[at % held]!);
+    }
     return {
-        items: items.slice(start, end),
+        items: out,
         nextToken: hasMore ? encodeToken(end) : null,
         nextOffset: hasMore ? end : null,
         hasMore,
-        total: items.length,
+        total,
     };
 }
 
