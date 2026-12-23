@@ -1,3 +1,5 @@
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
@@ -66,6 +68,35 @@ describe('recognising a paged operation', () => {
     it('says nothing about an operation whose paging parameter is undeclared', async () => {
         const op = (await load('paged')).get('listAlarms')!;
         expect(op.paging).toBeUndefined();
+    });
+
+    it('changes only the cache key of the configured operation', async () => {
+        const source = await readFile(join(here, 'specs', 'long-paged.yaml'), 'utf8');
+        const dir = await mkdtemp(join(tmpdir(), 'gym-page-count-'));
+        const file = join(dir, 'spec.yaml');
+        try {
+            await writeFile(file, source.replace('            x-gym-pages: 200\n', ''));
+            const [normal, sibling] = await loadSpec(file);
+            await writeFile(file, source);
+            const [long, sameSibling] = await loadSpec(file);
+            expect(long!.key).not.toBe(normal!.key);
+            expect(sameSibling!.key).toBe(sibling!.key);
+            await writeFile(file, source.replace('x-gym-pages: 200', 'x-gym-pages: 201'));
+            const [longer, otherSibling] = await loadSpec(file);
+            expect(longer!.key).not.toBe(long!.key);
+            expect(otherSibling!.key).toBe(sibling!.key);
+            for (const invalid of ['0', '-1', '1.5', '"200"', 'null', '9007199254740991']) {
+                await writeFile(
+                    file,
+                    source.replace('x-gym-pages: 200', `x-gym-pages: ${invalid}`),
+                );
+                await expect(loadSpec(file)).rejects.toThrow(/listMachines.*x-gym-pages/);
+            }
+            await writeFile(file, source.replace('name: cursor', 'name: irrelevant'));
+            await expect(loadSpec(file)).rejects.toThrow(/listMachines.*x-gym-pages/);
+        } finally {
+            await rm(dir, { recursive: true, force: true });
+        }
     });
 
     // Pinned, so a change to what goes into a key is a decision rather than an

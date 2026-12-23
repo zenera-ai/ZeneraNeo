@@ -27,6 +27,8 @@ export type PagingStyle = 'cursor' | 'offset';
 
 export interface Paging {
     style: PagingStyle;
+    /** exact page count for a configured, nonempty list */
+    pageCount?: number;
     /** the parameter that turns the page */
     param: string;
     /** where the parameter lives: 'body' when in request body, absent when in query */
@@ -398,11 +400,10 @@ export interface PaginationCutResult {
 }
 
 interface ActiveToken {
-    operationKey: string;
     page: number;
     maxPages: number;
     seenTokens: Set<string>;
-    streamKey: string;
+    acceptedNext?: string;
     terminated?: boolean;
     createdAt: number;
 }
@@ -432,10 +433,18 @@ export class PaginationLimiter {
     ): PaginationCutResult | undefined {
         this.#prune();
         const nextToken = tokenOf(value, paging);
+        // Different operations can hand out the same opaque cursor (e.g. offset 1).
+        const key = (token: string) => JSON.stringify([operationKey, streamKey, token]);
+        const maxForStream = () => paging.pageCount ?? this.#maxPagesFactory();
+
+        // The handler may have ended naturally; a retry can still read this page.
+        if (paging.pageCount !== undefined && nextToken === undefined) {
+            return undefined;
+        }
 
         // Case 1: First page (no cursor sent)
         if (sent === undefined) {
-            const maxPages = Math.max(1, this.#maxPagesFactory());
+            const maxPages = Math.max(1, maxForStream());
             if (maxPages === 1) {
                 if (nextToken !== undefined) {
                     cutPaging(value, paging);
@@ -444,12 +453,10 @@ export class PaginationLimiter {
                 return undefined;
             }
             if (nextToken !== undefined) {
-                this.#tokens.set(nextToken, {
-                    operationKey,
+                this.#tokens.set(key(nextToken), {
                     page: 2,
                     maxPages,
                     seenTokens: new Set([nextToken]),
-                    streamKey,
                     createdAt: Date.now(),
                 });
             }
@@ -457,7 +464,7 @@ export class PaginationLimiter {
         }
 
         // Case 2: Cursor was sent
-        const state = this.#tokens.get(sent);
+        const state = this.#tokens.get(key(sent));
 
         // Subcase 2A: Re-requesting an already-terminated token
         if (state?.terminated) {
@@ -481,6 +488,11 @@ export class PaginationLimiter {
             return undefined;
         }
 
+        // A repeated request for a configured list may return a known edge.
+        if (paging.pageCount !== undefined && nextToken === state?.acceptedNext) {
+            return undefined;
+        }
+
         // Subcase 2C: Cycle loop (server returned a token seen earlier in this stream)
         if (state && nextToken !== undefined && state.seenTokens.has(nextToken)) {
             cutPaging(value, paging);
@@ -494,12 +506,10 @@ export class PaginationLimiter {
                 cutPaging(value, paging);
                 state.terminated = true;
                 if (nextToken !== undefined) {
-                    this.#tokens.set(nextToken, {
-                        operationKey,
+                    this.#tokens.set(key(nextToken), {
                         page: state.page + 1,
                         maxPages: state.maxPages,
                         seenTokens: state.seenTokens,
-                        streamKey,
                         terminated: true,
                         createdAt: Date.now(),
                     });
@@ -513,12 +523,11 @@ export class PaginationLimiter {
             // Not yet at maxPages: advance to next page
             if (nextToken !== undefined) {
                 state.seenTokens.add(nextToken);
-                this.#tokens.set(nextToken, {
-                    operationKey,
+                state.acceptedNext = nextToken;
+                this.#tokens.set(key(nextToken), {
                     page: state.page + 1,
                     maxPages: state.maxPages,
                     seenTokens: state.seenTokens,
-                    streamKey,
                     createdAt: Date.now(),
                 });
             }
@@ -528,7 +537,7 @@ export class PaginationLimiter {
         // Subcase 2E: Untracked token (first time seen)
         const decodedPage = parsePageFromToken(sent, paging.style);
         if (decodedPage !== undefined) {
-            const maxPages = Math.max(decodedPage, this.#maxPagesFactory());
+            const maxPages = Math.max(decodedPage, maxForStream());
             if (decodedPage >= maxPages) {
                 cutPaging(value, paging);
                 return {
@@ -537,12 +546,10 @@ export class PaginationLimiter {
                 };
             }
             if (nextToken !== undefined) {
-                this.#tokens.set(nextToken, {
-                    operationKey,
+                this.#tokens.set(key(nextToken), {
                     page: decodedPage + 1,
                     maxPages,
                     seenTokens: new Set([sent, nextToken]),
-                    streamKey,
                     createdAt: Date.now(),
                 });
             }
@@ -550,14 +557,12 @@ export class PaginationLimiter {
         }
 
         // Untracked arbitrary string token (e.g. 'page-1' in server.test.ts)
-        const maxPages = Math.max(2, this.#maxPagesFactory());
+        const maxPages = Math.max(2, maxForStream());
         if (nextToken !== undefined) {
-            this.#tokens.set(nextToken, {
-                operationKey,
+            this.#tokens.set(key(nextToken), {
                 page: 2,
                 maxPages,
                 seenTokens: new Set([sent, nextToken]),
-                streamKey,
                 createdAt: Date.now(),
             });
         }

@@ -150,6 +150,46 @@ describe('the handler agent', () => {
         );
     });
 
+    it('rejects a configured long list that ends early during the build walk', async () => {
+        const short = `export default () => ({ results: ['one'], cursor: null, has_more: false });`;
+        const model = scripted({ builder: writes(short, short) });
+        r = await rig('long-paged.yaml', model);
+        const failed = await build(op(r, 'listMachines'), options(r, model, 1)).catch(
+            (e: unknown) => e,
+        );
+        expect(failed).toBeInstanceOf(BuildFailed);
+        expect((failed as BuildFailed).diagnostics.join('\n')).toContain('ended before');
+    });
+
+    it.each([2, 8])('rejects a handler hard-coded to finish at page %i', async (pages) => {
+        const fixed = `
+export default (req: any) => {
+    const cursor = Number(req.query.cursor);
+    const page = Number.isSafeInteger(cursor) && cursor > 0 ? cursor : 1;
+    const more = page < ${pages};
+    return { results: ['one'], cursor: more ? String(page + 1) : null, has_more: more };
+};`;
+        const model = scripted({ builder: writes(fixed, fixed) });
+        r = await rig('long-paged.yaml', model);
+        const failed = await build(op(r, 'listMachines'), options(r, model, 1)).catch(
+            (e: unknown) => e,
+        );
+        expect(failed).toBeInstanceOf(BuildFailed);
+    });
+
+    it('judges a configured long list using a short walk with a real last page', async () => {
+        const list = `
+export default (req: any, ctx: any) => {
+    const p = ctx.page(['one'], { token: req.query.cursor, size: req.query.page_size });
+    return { results: p.items, cursor: p.nextToken, has_more: p.hasMore };
+};`;
+        const model = scripted({ builder: writes(list) });
+        r = await rig('long-paged.yaml', model);
+        await expect(build(op(r, 'listMachines'), options(r, model))).resolves.toMatchObject({
+            attempts: 1,
+        });
+    });
+
     it('accepts pages made with ctx.page', async () => {
         const paged = `
 export default async function handle(req: any, ctx: any) {

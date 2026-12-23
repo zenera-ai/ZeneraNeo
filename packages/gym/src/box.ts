@@ -48,6 +48,8 @@ export interface RunOptions {
     probe?: boolean;
     /** bindings to run with instead of the current ones */
     bindings?: Bindings;
+    /** number of pages ctx.page produces for this call */
+    pageCount?: number;
 }
 
 /**
@@ -145,6 +147,7 @@ export class Box {
             db: opts.db ?? this.db,
             input,
             bindings: opts.bindings ?? this.#bindings(),
+            pageCount: opts.pageCount,
         };
         return new Promise<Outcome>((settle) => {
             const call: Call = {

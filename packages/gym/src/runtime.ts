@@ -233,6 +233,7 @@ export function createContext(
     synthesize: Synthesize,
     bindings: Bindings = {},
     record: (use: Use) => void = () => {},
+    pageCount?: number,
 ): HandlerContext {
     const at = (name: string, options: { type?: string; idField?: string } = {}) => {
         const where = resolve(name, options, bindings);
@@ -293,7 +294,7 @@ export function createContext(
             ctx.lookup<Account>(ACCOUNTS, OWNER, {
                 hint: 'the person whose mailbox, calendar and data this API serves',
             }),
-        page: (items, options = {}) => page(items, options),
+        page: (items, options = {}) => page(items, options, pageCount),
         fail(status, body) {
             throw new HttpError(status, body);
         },
@@ -347,31 +348,45 @@ export function same(actual: unknown, wanted: unknown): boolean {
  * the next offset, it strictly advances, and it is absent on the last page. A
  * token that cannot be read is the end of the list, never the start of it.
  */
-export function page<T>(items: readonly T[], options: PageOptions): Page<T> {
-    const size = clampSize(options.size, options.defaultSize ?? 10);
+export function page<T>(items: readonly T[], options: PageOptions, pageCount?: number): Page<T> {
+    const fallback =
+        pageCount === undefined ? (options.defaultSize ?? 10) : clampSize(options.defaultSize, 10);
+    const requested = clampSize(options.size, fallback);
+    // Repeat fixtures across pages without repeating a fixture within one page.
+    const size = pageCount === undefined ? requested : Math.min(requested, items.length);
+    const total = pageCount === undefined ? items.length : pageCount * size;
     let start = 0;
     if (options.token !== undefined && options.token !== null && options.token !== '') {
         const decoded = decodeToken(String(options.token));
-        start = decoded === undefined ? items.length : decoded;
+        start =
+            decoded === undefined || (pageCount !== undefined && !Number.isSafeInteger(decoded))
+                ? total
+                : decoded;
     } else if (options.offset !== undefined && options.offset !== null && options.offset !== '') {
         const n = Number(options.offset);
-        start = Number.isFinite(n) && n >= 0 ? Math.floor(n) : items.length;
+        start = Number.isFinite(n) && n >= 0 ? Math.floor(n) : total;
     }
-    start = Math.min(start, items.length);
-    const end = Math.min(start + size, items.length);
-    const hasMore = end < items.length;
+    start = Math.min(start, total);
+    const end = Math.min(start + size, total);
+    const hasMore = end < total;
+    const slice =
+        end > items.length
+            ? Array.from({ length: end - start }, (_, i) => items[(start + i) % items.length]!)
+            : items.slice(start, end);
     return {
-        items: items.slice(start, end),
+        items: slice,
         nextToken: hasMore ? encodeToken(end) : null,
         nextOffset: hasMore ? end : null,
         hasMore,
-        total: items.length,
+        total,
     };
 }
 
+export const MAX_PAGE_SIZE = 500;
+
 function clampSize(asked: unknown, fallback: number): number {
     const n = Number(asked);
-    return Number.isFinite(n) && n >= 1 ? Math.min(Math.floor(n), 500) : fallback;
+    return Number.isFinite(n) && n >= 1 ? Math.min(Math.floor(n), MAX_PAGE_SIZE) : fallback;
 }
 
 const encodeToken = (offset: number): string =>
