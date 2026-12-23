@@ -1,0 +1,12 @@
+{
+    "attestations": [
+        {
+            "predicateType": "https://slsa.dev/provenance/v1",
+            "bundle": {
+                "dsseEnvelope": {
+                    "payload": "eyJfdHlwZSI6Imh0dHBzOi8vaW4tdG90by5pby9TdGF0ZW1lbnQvdjEiLCJzdWJqZWN0IjpbeyJuYW1lIjoicGtnOm5wbS8lNDB6ZW5lcmEvbmVvQDEuNC4zIiwiZGlnZXN0Ijp7InNoYTUxMiI6IjRhZWFhZjNhZGEyMGVlMThmMjkxMDdjODNjZGY1ZjVmYzM2MWJiODk5NzliNDZhNzA2YjcxZGIyNGNjY2RjYzhiNDc3NjA4MDhiODc5NTRmNmM0MjAzNjNlZDAyMGMyYzM4YjFhMDQxNmNjNzIwNGIwN2I5ODIwYzQzNDJjYzZhIn19XSwicHJlZGljYXRlVHlwZSI6Imh0dHBzOi8vc2xzYS5kZXYvcHJvdmVuYW5jZS92MSIsInByZWRpY2F0ZSI6eyJidWlsZERlZmluaXRpb24iOnsiYnVpbGRUeXBlIjoiaHR0cHM6Ly9zbHNhLWZyYW1ld29yay5naXRodWIuaW8vZ2l0aHViLWFjdGlvbnMtYnVpbGR0eXBlcy93b3JrZmxvdy92MSIsImV4dGVybmFsUGFyYW1ldGVycyI6eyJ3b3JrZmxvdyI6eyJyZWYiOiJyZWZzL3RhZ3MvdjEuNC4zIiwicmVwb3NpdG9yeSI6Imh0dHBzOi8vZ2l0aHViLmNvbS96ZW5lcmEtYWkvWmVuZXJhTmVvIiwicGF0aCI6Ii5naXRodWIvd29ya2Zsb3dzL3JlbGVhc2UueW1sIn19LCJpbnRlcm5hbFBhcmFtZXRlcnMiOnsiZ2l0aHViIjp7ImV2ZW50X25hbWUiOiJwdXNoIiwicmVwb3NpdG9yeV9pZCI6IjEzMzk5NzMyNTMiLCJyZXBvc2l0b3J5X293bmVyX2lkIjoiMzIzMTE4MjcxIn19LCJyZXNvbHZlZERlcGVuZGVuY2llcyI6W3sidXJpIjoiZ2l0K2h0dHBzOi8vZ2l0aHViLmNvbS96ZW5lcmEtYWkvWmVuZXJhTmVvQHJlZnMvdGFncy92MS40LjMiLCJkaWdlc3QiOnsiZ2l0Q29tbWl0IjoiZmE2ZTYyM2NhNTA3NTdlNWQzNjBjYjBjN2RiNDFmYWY3OTU5MmFlYyJ9fV19LCJydW5EZXRhaWxzIjp7ImJ1aWxkZXIiOnsiaWQiOiJodHRwczovL2dpdGh1Yi5jb20vYWN0aW9ucy9ydW5uZXIvZ2l0aHViLWhvc3RlZCJ9LCJtZXRhZGF0YSI6eyJpbnZvY2F0aW9uSWQiOiJodHRwczovL2dpdGh1Yi5jb20vemVuZXJhLWFpL1plbmVyYU5lby9hY3Rpb25zL3J1bnMvNDczMDQ0MzAwODcvYXR0ZW1wdHMvMSJ9fX19"
+                }
+            }
+        }
+    ]
+}

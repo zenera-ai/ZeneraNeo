@@ -63,6 +63,8 @@ jobs:
             # source repository is public. Add it back here if this repo is opened up.
             # `tr | grep` because re-running an OLD tag checks out that tag's
             # release.mjs, which may predate --paths and print `-w <dir>` pairs.
+            # Under the `next` dist-tag, not `latest`: a release that stops half-way stays
+            # invisible to `npm install`. Only the promote job below moves `latest`.
             - name: Publish to npm
               run: |
                   for dir in $(node scripts/release.mjs workspaces --paths | tr ' ' '\n' | grep '^packages/'); do
@@ -71,7 +73,7 @@ jobs:
                       if npm view "$name@$version" version > /dev/null 2>&1; then
                           echo "already published: $name@$version"
                       else
-                          npm publish -w "$dir" --access public
+                          npm publish -w "$dir" --access public --tag next
                       fi
                   done
               env:
@@ -82,6 +84,67 @@ jobs:
               env:
                   GH_TOKEN: ${{ github.token }}
                   TAG: ${{ inputs.tag || github.ref_name }}
+
+            # What npm holds for this tag, in the run's summary: which packages are there and
+            # which run built each one. Also after a failure, which is when it matters. It only
+            # reports (the promote job is the gate). npm can take a moment to list a version it
+            # has just accepted, so INCOMPLETE (exit 2) is asked again, 3 times, 20 s apart.
+            - name: Release status
+              if: always()
+              continue-on-error: true
+              run: |
+                  grep -q "command === 'status'" scripts/release.mjs || { echo "status: not in this tag's release.mjs"; exit 0; }
+                  for try in 1 2 3 4; do
+                      code=0
+                      node scripts/release.mjs status "$TAG" > "$RUNNER_TEMP/status.txt" || code=$?
+                      if [ "$code" -ne 2 ] || [ "$try" -eq 4 ]; then break; fi
+                      sleep 20
+                  done
+                  cat "$RUNNER_TEMP/status.txt"
+                  { echo '```'; cat "$RUNNER_TEMP/status.txt"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+                  exit "$code"
+              env:
+                  TAG: ${{ inputs.tag || github.ref_name }}
+
+    # Moves `latest` to this release on every package, and only when `status` says
+    # COMPLETE: every package on npm, each built by this workflow from this tag. Never
+    # backwards, never a deprecated version (scripts/release-status.mjs). Its own job, so
+    # "Re-run failed jobs" repeats only the label move after a promote that stopped half-way.
+    # Needs "Allow npm dist-tag" on each package's trusted publisher (environment `npm`).
+    promote:
+        needs: publish
+        runs-on: ubuntu-latest
+        environment: npm
+        permissions:
+            contents: read
+            id-token: write # trusted publishing: npm dist-tag
+        steps:
+            - uses: actions/checkout@v5
+              with:
+                  ref: ${{ inputs.tag || github.ref }}
+                  fetch-depth: 0
+
+            - uses: actions/setup-node@v5
+              with:
+                  node-version: 24
+                  registry-url: https://registry.npmjs.org
+
+            # dist-tag through trusted publishing (OIDC) needs npm >= 11.21.0.
+            - run: npm i -g npm@latest
+
+            - name: Promote to latest
+              run: |
+                  grep -q "command === 'promote'" scripts/release.mjs || { echo "promote: not in this tag's release.mjs"; exit 0; }
+                  for try in 1 2 3 4; do
+                      code=0
+                      node scripts/release.mjs status "$TAG" > /dev/null || code=$?
+                      if [ "$code" -ne 2 ] || [ "$try" -eq 4 ]; then break; fi
+                      sleep 20
+                  done
+                  node scripts/release.mjs promote "$TAG"
+              env:
+                  TAG: ${{ inputs.tag || github.ref_name }}
+                  NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
 
     # Images built from what was just published to npm, for amd64 and arm64, so zen
     # pulls them instead of building them on every machine:
