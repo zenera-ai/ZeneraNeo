@@ -707,6 +707,42 @@ export async function applyLlmResponse<TCtx>(
     let pendingFork = state.pendingFork;
     let done = false;
 
+    // A run has one pending fork, so one `fork` call per response runs: the
+    // first valid one. Every other `fork` call is answered here, before the
+    // fork node, so none is left unanswered for `repairToolCalls` to strip
+    // (with Gemini that also strips the turn's thought signature, which sits on
+    // the first call, and the next request fails), and an inheriting branch
+    // sees the same answers as the parent.
+    const forks = res.toolCalls.flatMap((call, i) => {
+        if (call.name !== FORK_TOOL) {
+            return [];
+        }
+        const parsed = parseForkArgs(call.args);
+        const problem = typeof parsed === 'string' ? parsed : forkProblem(state, parsed, reg);
+        return [{ i, id: call.id, args: problem ? undefined : (parsed as ForkArgs), problem }];
+    });
+    const runs = forks.find((f): f is (typeof forks)[number] & { args: ForkArgs } =>
+        Boolean(f.args),
+    );
+    for (const f of forks) {
+        if (f === runs) {
+            continue;
+        }
+        // A call without a problem that is not `runs` exists only when `runs` does.
+        const why =
+            f.problem ??
+            `only one fork call runs per response, and call ${runs?.id} is running. ` +
+                'This one was not run. Put every branch in one fork call to run them in ' +
+                'parallel, or call fork again once its results are back.';
+        b.add<ToolResultNode>({
+            type: 'tool_result',
+            callId: f.id,
+            name: FORK_TOOL,
+            result: await put(env, `error: ${why}`),
+            isError: true,
+        });
+    }
+
     for (let i = 0; i < res.toolCalls.length; i++) {
         const call = res.toolCalls[i];
         const ref = toolCalls[i];
@@ -734,18 +770,10 @@ export async function applyLlmResponse<TCtx>(
         }
 
         if (call.name === FORK_TOOL) {
-            const args = parseForkArgs(call.args);
-            const problem = typeof args === 'string' ? args : forkProblem(state, args, reg);
-            if (typeof args === 'string' || problem) {
-                b.add<ToolResultNode>({
-                    type: 'tool_result',
-                    callId: call.id,
-                    name: call.name,
-                    result: await put(env, `error: ${problem ?? (args as string)}`),
-                    isError: true,
-                });
-                continue;
+            if (runs?.i !== i) {
+                continue; // answered above
             }
+            const args = runs.args;
             const clock = env.clock ?? systemClock;
             const branches = await Promise.all(
                 args.branches.map(async (br) => ({
