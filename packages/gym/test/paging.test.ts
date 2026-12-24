@@ -182,6 +182,34 @@ describe('PaginationLimiter', () => {
         items: 'results',
     };
 
+    it.each([
+        ['mail', 'one', 'calendar', 'one'],
+        ['mail', 'one', 'mail', 'two'],
+        ['mail:today', 'one', 'mail', 'today:one'],
+    ])('keeps a reused cursor local to %s/%s and %s/%s', (opA, streamA, opB, streamB) => {
+        let limit = 2;
+        const limiter = new PaginationLimiter(() => limit++);
+        const page = (id: string, cursor: string) => ({ results: [id], cursor, has_more: true });
+        limiter.process(opA, streamA, undefined, page('a1', '2'), paging);
+        limiter.process(opB, streamB, undefined, page('b1', '2'), paging);
+
+        const lastA = page('a2', '3');
+        limiter.process(opA, streamA, '2', lastA, paging);
+        expect(lastA).toEqual({ results: ['a2'], cursor: null, has_more: false });
+
+        const secondB = page('b2', '3');
+        limiter.process(opB, streamB, '2', secondB, paging);
+        expect(secondB).toEqual(page('b2', '3'));
+
+        const lastB = page('b3', '4');
+        limiter.process(opB, streamB, '3', lastB, paging);
+        expect(lastB).toEqual({ results: ['b3'], cursor: null, has_more: false });
+
+        const again = page('a2', '3');
+        limiter.process(opA, streamA, '2', again, paging);
+        expect(again.results).toEqual([]);
+    });
+
     it('cuts a 1-page stream immediately on the first page', () => {
         const limiter = new PaginationLimiter(1);
         const body = { results: ['a'], cursor: 'token-2', has_more: true };

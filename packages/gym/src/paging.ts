@@ -398,11 +398,9 @@ export interface PaginationCutResult {
 }
 
 interface ActiveToken {
-    operationKey: string;
     page: number;
     maxPages: number;
     seenTokens: Set<string>;
-    streamKey: string;
     terminated?: boolean;
     createdAt: number;
 }
@@ -432,6 +430,9 @@ export class PaginationLimiter {
     ): PaginationCutResult | undefined {
         this.#prune();
         const nextToken = tokenOf(value, paging);
+        // Independent lists often issue the same cursor (for example, "2").
+        // Keep the boundaries unambiguous even when a part contains a separator.
+        const keyFor = (token: string): string => JSON.stringify([operationKey, streamKey, token]);
 
         // Case 1: First page (no cursor sent)
         if (sent === undefined) {
@@ -444,12 +445,10 @@ export class PaginationLimiter {
                 return undefined;
             }
             if (nextToken !== undefined) {
-                this.#tokens.set(nextToken, {
-                    operationKey,
+                this.#tokens.set(keyFor(nextToken), {
                     page: 2,
                     maxPages,
                     seenTokens: new Set([nextToken]),
-                    streamKey,
                     createdAt: Date.now(),
                 });
             }
@@ -457,7 +456,7 @@ export class PaginationLimiter {
         }
 
         // Case 2: Cursor was sent
-        const state = this.#tokens.get(sent);
+        const state = this.#tokens.get(keyFor(sent));
 
         // Subcase 2A: Re-requesting an already-terminated token
         if (state?.terminated) {
@@ -494,12 +493,10 @@ export class PaginationLimiter {
                 cutPaging(value, paging);
                 state.terminated = true;
                 if (nextToken !== undefined) {
-                    this.#tokens.set(nextToken, {
-                        operationKey,
+                    this.#tokens.set(keyFor(nextToken), {
                         page: state.page + 1,
                         maxPages: state.maxPages,
                         seenTokens: state.seenTokens,
-                        streamKey,
                         terminated: true,
                         createdAt: Date.now(),
                     });
@@ -513,12 +510,10 @@ export class PaginationLimiter {
             // Not yet at maxPages: advance to next page
             if (nextToken !== undefined) {
                 state.seenTokens.add(nextToken);
-                this.#tokens.set(nextToken, {
-                    operationKey,
+                this.#tokens.set(keyFor(nextToken), {
                     page: state.page + 1,
                     maxPages: state.maxPages,
                     seenTokens: state.seenTokens,
-                    streamKey,
                     createdAt: Date.now(),
                 });
             }
@@ -537,12 +532,10 @@ export class PaginationLimiter {
                 };
             }
             if (nextToken !== undefined) {
-                this.#tokens.set(nextToken, {
-                    operationKey,
+                this.#tokens.set(keyFor(nextToken), {
                     page: decodedPage + 1,
                     maxPages,
                     seenTokens: new Set([sent, nextToken]),
-                    streamKey,
                     createdAt: Date.now(),
                 });
             }
@@ -552,12 +545,10 @@ export class PaginationLimiter {
         // Untracked arbitrary string token (e.g. 'page-1' in server.test.ts)
         const maxPages = Math.max(2, this.#maxPagesFactory());
         if (nextToken !== undefined) {
-            this.#tokens.set(nextToken, {
-                operationKey,
+            this.#tokens.set(keyFor(nextToken), {
                 page: 2,
                 maxPages,
                 seenTokens: new Set([sent, nextToken]),
-                streamKey,
                 createdAt: Date.now(),
             });
         }
