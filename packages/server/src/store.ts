@@ -53,7 +53,7 @@ import { join } from 'node:path';
 import { BwrapSandbox, type SandboxFactory } from '@zenera/sandbox';
 import { settings, type ServerSettings } from './config.ts';
 import { HttpError } from './http.ts';
-import { identify, type Identity } from './identity.ts';
+import { caller, identify, type Identity } from './identity.ts';
 import { applyProjectEnv } from './projectEnv.ts';
 import { RUN_LOG_DIR } from './runLog.ts';
 import { userStates } from './userState.ts';
@@ -88,6 +88,13 @@ export interface ChatStore {
     admit?(t: ChatThread): Promise<void>;
     /** After a run ended or the thread was deleted: the owner's data changed. */
     changed?(t: ChatThread, reason: 'run-end' | 'changed'): void;
+    /**
+     * Saves the owner's data where it outlives this server, resolving once saved (a run's claim,
+     * run.accept.v1); throws when it cannot. Without it, the local disk is all there is.
+     */
+    persist?(t: ChatThread): Promise<void>;
+    /** The lease generation the request was made under (token `gen`); undefined without leases. */
+    generation?(req: Request): number | undefined;
     /**
      * Where the thread's attached files wait and land (uploads.ts); creates the session. A store
      * without it takes no files.
@@ -188,6 +195,11 @@ export const privateStore: ChatStore = {
     ownerBusy: 'your other chats are still answering',
     admit: (t) => userStates.admit(t.owner),
     changed: (t, reason) => userStates.changed(t.owner, reason),
+    persist: (t) => userStates.persist(t.owner),
+    generation: (req) => {
+        const gen = caller(req).gen;
+        return typeof gen === 'number' && Number.isSafeInteger(gen) ? gen : undefined;
+    },
     uploads(t) {
         const session = this.sessionFor(t);
         return {

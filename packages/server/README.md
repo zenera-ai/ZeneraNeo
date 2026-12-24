@@ -232,6 +232,7 @@ Session routes operate only on the JWT subject's own sessions.
 | `GET /api/sessions` / `GET /api/sessions/:tid` | List sessions / load history.                   |
 | `POST /api/sessions/:tid/runs`                 | Start a turn, streaming AG-UI events over SSE.  |
 | `GET /api/sessions/:tid/runs/:runId/events`    | Follow or replay a run.                         |
+| `GET /api/sessions/:tid/runs/:runId/status`    | A run's state, by its record (run.status.v1).   |
 | `POST /api/sessions/:tid/runs/:runId/cancel`   | Cancel a run.                                   |
 | `POST /api/sessions/:tid/seen`                 | The user saw the last failure: list unmarks it. |
 | `DELETE /api/sessions/:tid`                    | Delete a session and its files.                 |
@@ -290,7 +291,7 @@ until `POST /api/sessions/:tid/seen` or the next run; otherwise `failed: null`.
 ### Attached files
 
 Upload each file first, as the raw body with `Content-Type: application/octet-stream`
-(its real type goes in `type`); the answer is `{ id, name, size, mimeType }`. A file
+(its real type goes in `type`); the answer is `{ id, name, size, mimeType, sha256 }`. A file
 waits in the session's `.data/uploads/`, which the agent cannot see, for up to 24
 hours. Then name the files in the user message as media parts whose source is the
 upload's handle:
@@ -307,6 +308,51 @@ path and its `metadata` the name and size. A file that is gone (sent already, ta
 off, or expired) refuses the message with `410` and `code: "upload_gone"`. Limits:
 100 MB per file and 20 files per message. Uploads count toward
 `ZEN_RUNTIME_USER_DISK_MB`.
+
+### Sending a run again (run.accept.v1)
+
+A caller that may lose the answer (a host dispatching from a queue) names the
+run and says what it asks, so sending it again never runs it twice:
+
+```json
+{
+  "runId": "4f1c…",
+  "inputDigest": "sha256:9a0e…",
+  "attachments": [
+    { "position": 0, "uploadId": "<id>", "name": "report.pdf",
+      "mimeType": "application/pdf", "size": 184320, "sha256": "c4d1…" }
+  ],
+  "messages": [ … ]
+}
+```
+
+`inputDigest` is `sha256:` and the hex SHA-256 of the canonical JSON (keys
+sorted, no spaces) of `{ v: 1, kind, text, attachments: [{ position, sha256,
+size }] }` for a message (`text`: its text parts joined by a newline, trimmed),
+with `kind: "resume"` and `resume: [{ interruptId, status, payload }]`, or
+`kind: "retry"` and `retry: true`, for the others (their `text` is `""` and
+`attachments` `[]`). `inputDigest` from `@zenera/server` computes it. The
+`attachments` list names the message's files in order; it must match the
+message's parts (`422 attachment_mismatch`).
+
+The server claims the run id for that digest and saves the claim with the user
+(`ZEN_STATE_STORE`) before anything else, then places the files in
+`workspace/uploads/<runId>/` and starts the run. With `x-zenera-accept: async`
+it answers `202` with the run's status once the claim is saved; without it, it
+streams as usual. Sent again with the same digest, the run is not started again:
+the answer is its status (`202`), or its events, followed or replayed with
+`x-zenera-replay: 1`. A file gone before the run started answers `410
+upload_gone` and keeps the claim: stage the file again and send the same run id.
+A pod that takes the user over finds the claim and does the same.
+
+`GET …/runs/:runId/status` answers `{ runId, state, inputDigest, startedAt,
+finishedAt, stopReason, interrupts, attachments: { expected, materialized },
+error, code }`; `state` is `claimed`, `preparing`, `running`, `suspended`,
+`finished`, `failed`, `cancelled`, `interrupted` or `timeout`; `404
+unknown_run` when no claim exists. Refusals carry a `code`: `run_id_conflict`
+(the id was used for another input), `input_digest_mismatch`, `chat_busy`,
+`owner_busy`, `not_waiting`, `nothing_to_retry`, `too_many_runs`, `draining`,
+`stopping`, `upload_gone`, `attachment_mismatch`, `claim_failed`.
 
 ### Files a chat names
 

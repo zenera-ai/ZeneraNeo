@@ -25,7 +25,7 @@ import {
     type MemoryTransport,
 } from '@zenera/neo';
 import { spawnSync } from 'node:child_process';
-import { generateKeyPairSync, randomUUID, sign, type KeyObject } from 'node:crypto';
+import { createHash, generateKeyPairSync, randomUUID, sign, type KeyObject } from 'node:crypto';
 import { once } from 'node:events';
 import {
     existsSync,
@@ -44,6 +44,7 @@ import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 import {
     createServer,
     envRunPlugins,
+    inputDigest,
     LAYOUT_VERSION,
     openLayout,
     runPluginPath,
@@ -2041,5 +2042,260 @@ describe('the run plugin', () => {
             ZEN_MCP_BROKER_URL: 'http://broker',
         });
         expect((await older({ mcpToken: 't2' })).map((p) => p.name)).toEqual(['mcpPlugin:t2']);
+    });
+});
+
+describe('run acceptance (run.accept.v1)', () => {
+    const sha = (text: string) => createHash('sha256').update(text).digest('hex');
+
+    function messageBody(
+        runId: string,
+        text: string,
+        files: { id: string; name: string; body: string }[] = [],
+    ) {
+        const attachments = files.map((f, position) => ({
+            position,
+            uploadId: f.id,
+            name: f.name,
+            mimeType: 'text/plain',
+            size: Buffer.byteLength(f.body),
+            sha256: sha(f.body),
+        }));
+        return {
+            runId,
+            inputDigest: inputDigest({ kind: 'message', text, attachments }),
+            attachments,
+            messages: [
+                {
+                    id: 'm1',
+                    role: 'user',
+                    content: [
+                        ...(text ? [{ type: 'text', text }] : []),
+                        ...files.map((f) => ({
+                            type: 'document',
+                            source: { type: 'file', value: f.id, provider: 'zenera' },
+                        })),
+                    ],
+                },
+            ],
+        };
+    }
+
+    const post = (url: string, thread: string, body: unknown, async = true, as = ANN) =>
+        call(`${url}/api/sessions/${thread}/runs`, {
+            method: 'POST',
+            as,
+            headers: {
+                'content-type': 'application/json',
+                ...(async ? { 'x-zenera-accept': 'async' } : {}),
+            },
+            body: JSON.stringify(body),
+        });
+
+    const status = async (url: string, thread: string, runId: string) => {
+        const res = await call(`${url}/api/sessions/${thread}/runs/${runId}/status`);
+        return { status: res.status, body: (await res.json()) as Record<string, unknown> };
+    };
+
+    const ended = (url: string, thread: string, runId: string) =>
+        until(
+            async () =>
+                ['finished', 'failed'].includes(
+                    String((await status(url, thread, runId)).body.state),
+                ) && !(await activity(url)),
+            `run ${runId} to end`,
+        );
+
+    async function upload(url: string, thread: string, name: string, body: string) {
+        const res = await call(
+            `${url}/api/sessions/${thread}/uploads?name=${encodeURIComponent(name)}&type=text%2Fplain`,
+            { method: 'POST', headers: { 'content-type': 'application/octet-stream' }, body },
+        );
+        expect(res.status).toBe(201);
+        const up = (await res.json()) as { id: string; sha256: string };
+        expect(up.sha256).toBe(sha(body));
+        return { id: up.id, name, body };
+    }
+
+    it('accepts a run once: a resend gets its status or its events, never a second run', async () => {
+        const { url } = await start();
+        const thread = randomUUID();
+        const runId = randomUUID();
+        commands.length = 0;
+        const body = messageBody(runId, 'say hello');
+
+        const first = await post(url, thread, body);
+        expect(first.status).toBe(202);
+        expect(await first.json()).toMatchObject({
+            runId,
+            state: 'running',
+            inputDigest: body.inputDigest,
+        });
+        const again = await post(url, thread, body);
+        expect(again.status).toBe(202);
+        expect((await again.json()) as object).toMatchObject({ runId });
+        await ended(url, thread, runId);
+        expect((await status(url, thread, runId)).body).toMatchObject({
+            state: 'finished',
+            stopReason: 'final',
+            error: null,
+        });
+
+        // Streamed instead: the recorded run, marked a replay; still one run.
+        const replay = await post(url, thread, body, false);
+        expect(replay.status).toBe(200);
+        expect(replay.headers.get('x-zenera-replay')).toBe('1');
+        expect(textOf(await events(replay))).toContain('hello');
+        expect(commands).toHaveLength(1);
+    });
+
+    it('refuses another input under a used run id, a wrong digest, and an unknown run', async () => {
+        const { url } = await start();
+        const thread = randomUUID();
+        const runId = randomUUID();
+        expect((await post(url, thread, messageBody(runId, 'one'))).status).toBe(202);
+        await ended(url, thread, runId);
+
+        const other = await post(url, thread, messageBody(runId, 'two'));
+        expect(other.status).toBe(409);
+        expect(await other.json()).toMatchObject({ code: 'run_id_conflict' });
+
+        const wrong = { ...messageBody(randomUUID(), 'three'), inputDigest: `sha256:${sha('x')}` };
+        const refused = await post(url, thread, wrong);
+        expect(refused.status).toBe(422);
+        expect(await refused.json()).toMatchObject({ code: 'input_digest_mismatch' });
+
+        const unknown = await status(url, thread, randomUUID());
+        expect(unknown).toMatchObject({ status: 404, body: { code: 'unknown_run' } });
+    });
+
+    it('answers a busy chat with chat_busy', async () => {
+        const { url } = await start();
+        const thread = randomUUID();
+        script = 'sleep 0.3 && echo slow';
+        try {
+            const runId = randomUUID();
+            expect((await post(url, thread, messageBody(runId, 'slow'))).status).toBe(202);
+            const busy = await post(url, thread, messageBody(randomUUID(), 'next'));
+            expect(busy.status).toBe(409);
+            expect(await busy.json()).toMatchObject({ code: 'chat_busy', runId });
+            await ended(url, thread, runId);
+        } finally {
+            script = 'echo hello';
+        }
+    });
+
+    it('places listed files in uploads/<runId>/ and keeps them placed for a resend', async () => {
+        const { url, serverRoot } = await start();
+        const thread = randomUUID();
+        const runId = randomUUID();
+        const a = await upload(url, thread, 'notes.txt', 'first');
+        const b = await upload(url, thread, 'notes.txt', 'second');
+
+        const mixed = messageBody(randomUUID(), 'Compare', [b, a]);
+        mixed.messages[0].content.reverse();
+        const disagree = await post(url, thread, mixed);
+        expect(disagree.status).toBe(422);
+        expect(await disagree.json()).toMatchObject({ code: 'attachment_mismatch' });
+
+        const body = messageBody(runId, 'Compare', [a, b]);
+        const res = await post(url, thread, body);
+        expect(res.status).toBe(202);
+        expect(await res.json()).toMatchObject({ attachments: { expected: 2, materialized: 2 } });
+        await ended(url, thread, runId);
+        const dir = join(
+            serverRoot,
+            'users',
+            ANN,
+            'sessions',
+            thread,
+            'workspace',
+            'uploads',
+            runId,
+        );
+        expect(readFileSync(join(dir, 'notes.txt'), 'utf8')).toBe('first');
+        expect(readFileSync(join(dir, 'notes (2).txt'), 'utf8')).toBe('second');
+        expect(lastAsked).toContain(`/workspace/uploads/${runId}/notes (2).txt`);
+
+        // The staged copies are gone, but the run was accepted: a resend is its status, not 410.
+        const again = await post(url, thread, body);
+        expect(again.status).toBe(202);
+    });
+
+    it('keeps the claim of a run whose file is gone, and takes it up once the file is staged again', async () => {
+        const { url } = await start();
+        const thread = randomUUID();
+        const runId = randomUUID();
+        commands.length = 0;
+        const a = await upload(url, thread, 'report.txt', 'body');
+        await call(`${url}/api/sessions/${thread}/uploads/${a.id}`, { method: 'DELETE' });
+
+        const gone = await post(url, thread, messageBody(runId, '', [a]));
+        expect(gone.status).toBe(410);
+        expect(await gone.json()).toMatchObject({ code: 'upload_gone' });
+        expect((await status(url, thread, runId)).body).toMatchObject({
+            state: 'claimed',
+            code: 'upload_gone',
+        });
+
+        const restaged = await upload(url, thread, 'report.txt', 'body');
+        const res = await post(url, thread, messageBody(runId, '', [restaged]));
+        expect(res.status).toBe(202);
+        await ended(url, thread, runId);
+        expect((await status(url, thread, runId)).body).toMatchObject({
+            state: 'finished',
+            code: null,
+            attachments: { expected: 1, materialized: 1 },
+        });
+        expect(commands).toHaveLength(1);
+    });
+
+    it('saves the claim before answering, and another pod finds the run instead of running it again', async () => {
+        const fake = fakeStore();
+        const first = await start({ stateStore: fake.store, checkpointSeconds: 0 });
+        const thread = randomUUID();
+        const runId = randomUUID();
+        commands.length = 0;
+        const body = messageBody(runId, 'say hello');
+        const res = await call(`${first.url}/api/sessions/${thread}/runs`, {
+            method: 'POST',
+            claims: { gen: 1 },
+            headers: { 'content-type': 'application/json', 'x-zenera-accept': 'async' },
+            body: JSON.stringify(body),
+        });
+        expect(res.status).toBe(202);
+        const claim = fake.remote.get(ANN)!.files.get(`sessions/${thread}/agui/${runId}.json`);
+        expect(JSON.parse(String(claim))).toMatchObject({
+            runId,
+            inputDigest: body.inputDigest,
+            generation: 1,
+        });
+        await ended(first.url, thread, runId);
+        await until(
+            () => fake.calls.some((c) => c.op === 'checkpoint' && c.reason === 'run-end'),
+            'the run-end checkpoint',
+        );
+
+        const second = await start({ stateStore: fake.store, checkpointSeconds: 0 });
+        const asked = (path: string, init: RequestInit = {}) =>
+            call(`${second.url}${path}`, { ...init, claims: { gen: 2 } });
+        const found = await asked(`/api/sessions/${thread}/runs/${runId}/status`);
+        expect(await found.json()).toMatchObject({ state: 'finished' });
+        const resent = await asked(`/api/sessions/${thread}/runs`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json', 'x-zenera-accept': 'async' },
+            body: JSON.stringify(body),
+        });
+        expect(resent.status).toBe(202);
+        expect(await resent.json()).toMatchObject({ state: 'finished' });
+        expect(commands).toHaveLength(1);
+    });
+
+    it('reports its capabilities', async () => {
+        const { url } = await start();
+        const s = (await (await call(`${url}/api/status`)).json()) as { capabilities: string[] };
+        expect(s.capabilities).toEqual(
+            expect.arrayContaining(['run.accept.v1', 'run.status.v1', 'attachments.manifest.v1']),
+        );
     });
 });

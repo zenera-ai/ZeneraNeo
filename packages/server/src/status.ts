@@ -25,7 +25,13 @@ import { userStates } from './userState.ts';
  *   plugin.run.v1     - ZEN_RUN_PLUGIN names the per-run plugin, exporting `runPlugin`
  *   memory.plugin.v1  - a run plugin may keep users' memory (`ZenPlugin.memory`, MemoryTransport)
  */
-export const SERVER_CAPABILITIES = ['plugin.run.v1', 'memory.plugin.v1'] as const;
+export const SERVER_CAPABILITIES = [
+    'plugin.run.v1',
+    'memory.plugin.v1',
+    'run.accept.v1',
+    'run.status.v1',
+    'attachments.manifest.v1',
+] as const;
 
 export interface ServerStatus {
     server: string;

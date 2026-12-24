@@ -8,7 +8,8 @@
 //                   handle this server issued
 //   contentOf     - a sent message as the run log records it: its text, then a part per file,
 //                   each pointing at where the agent finds it
-//   uploadHttpError - an UploadError as an HTTP answer (413, 410 upload_gone, 400)
+//   uploadHttpError - an UploadError as an HTTP answer (413, 410 upload_gone, 422
+//                   attachment_mismatch, 400)
 import type { ContentPart } from '@ag-ui/core';
 import {
     discardUpload,
@@ -29,9 +30,21 @@ const MEDIA = new Set(['image', 'audio', 'video', 'document']);
 
 export function uploadHttpError(err: unknown): unknown {
     if (!(err instanceof UploadError)) return err;
-    const status = err.code === 'too_large' ? 413 : err.code === 'gone' ? 410 : 400;
+    const status =
+        err.code === 'too_large'
+            ? 413
+            : err.code === 'gone'
+              ? 410
+              : err.code === 'mismatch'
+                ? 422
+                : 400;
     return Object.assign(new HttpError(status, err.message), {
-        code: err.code === 'gone' ? 'upload_gone' : err.code,
+        code:
+            err.code === 'gone'
+                ? 'upload_gone'
+                : err.code === 'mismatch'
+                  ? 'attachment_mismatch'
+                  : err.code,
     });
 }
 
@@ -105,6 +118,7 @@ export function uploadsRouter(store: ChatStore, refusing: () => string | null): 
             name: upload.name,
             size: upload.size,
             mimeType: upload.mimeType,
+            sha256: upload.sha256,
         });
     });
 

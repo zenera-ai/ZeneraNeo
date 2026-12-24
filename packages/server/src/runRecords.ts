@@ -15,6 +15,7 @@ import {
     readFileSync,
     readdirSync,
     renameSync,
+    rmSync,
     writeFileSync,
 } from 'node:fs';
 import { readdir } from 'node:fs/promises';
@@ -39,6 +40,135 @@ export interface RunRecord {
     sessionModelCalls?: number;
     /** session trajectory length before this run; absent on records written before it was kept */
     trajectoryStart?: number;
+    /** the digest of what the run was asked (run.accept.v1); absent on runs started without one */
+    inputDigest?: string;
+    /**
+     * Before the run starts: claimed (accepted, nothing done yet), preparing (its files being
+     * placed). Such a claim found with no run going is taken up again by the same request.
+     */
+    phase?: 'claimed' | 'preparing';
+    /** the lease generation (token `gen`) the claim was made under */
+    generation?: number;
+    /** the message's files: how many it lists, and how many are in the workspace */
+    attachments?: { expected: number; materialized: number };
+    /** what a run that stopped suspended waits on */
+    interrupts?: { interruptId: string; reason: string }[];
+    /** a machine-readable reason for a failure (e.g. upload_gone) */
+    code?: string;
+}
+
+/** What GET …/runs/:runId/status answers (run.status.v1). */
+export interface RunStatus {
+    runId: string;
+    state:
+        | 'claimed'
+        | 'preparing'
+        | 'running'
+        | 'suspended'
+        | 'finished'
+        | 'failed'
+        | 'cancelled'
+        | 'interrupted'
+        | 'timeout';
+    inputDigest: string | null;
+    startedAt: string;
+    finishedAt: string | null;
+    stopReason: string | null;
+    interrupts: { interruptId: string; reason: string }[];
+    attachments: { expected: number; materialized: number };
+    error: string | null;
+    code: string | null;
+}
+
+/** A run's record, or undefined when the thread has none by that id. */
+export function findRecord(dir: string, runId: string): RunRecord | undefined {
+    const file = recordFile(dir, runId);
+    if (!existsSync(file)) return undefined;
+    return readRecord(dir, runId);
+}
+
+/** The run logs by that id (`<started ms>-<run id>.ndjson`). */
+export function runLogFiles(dir: string, runId: string): string[] {
+    if (!ID.test(runId) || !existsSync(dir)) return [];
+    const name = new RegExp(`^\\d+-${runId}\\.ndjson$`);
+    return readdirSync(dir)
+        .filter((n) => name.test(n))
+        .map((n) => join(dir, n));
+}
+
+/** Whether a run log by that id exists (a run started by a server older than its records). */
+export function runLogExists(dir: string, runId: string): boolean {
+    return runLogFiles(dir, runId).length > 0;
+}
+
+/**
+ * Claims a run id for one input (run.accept.v1): its record, written before anything else the run
+ * does. Throws 409 run_id_conflict when the id is taken.
+ */
+export function claimRecord(
+    dir: string,
+    claim: { runId: string; inputDigest: string; expected: number; generation?: number },
+): RunRecord {
+    const file = recordFile(dir, claim.runId);
+    mkdirSync(dir, { recursive: true });
+    const conflict = () =>
+        Object.assign(new HttpError(409, 'this run id has already been used for another input'), {
+            code: 'run_id_conflict',
+        });
+    if (runLogExists(dir, claim.runId)) throw conflict();
+    const record: RunRecord = {
+        runId: claim.runId,
+        startedAt: new Date().toISOString(),
+        status: 'running',
+        inputDigest: claim.inputDigest,
+        phase: 'claimed',
+        attachments: { expected: claim.expected, materialized: 0 },
+        ...(claim.generation !== undefined ? { generation: claim.generation } : {}),
+    };
+    try {
+        writeFileSync(file, JSON.stringify(record), { flag: 'wx' });
+    } catch (err) {
+        if ((err as NodeJS.ErrnoException).code === 'EEXIST') throw conflict();
+        throw err;
+    }
+    return record;
+}
+
+/** Removes a claim that never became durable, so the same request may claim it again. */
+export function dropClaim(dir: string, runId: string): void {
+    rmSync(recordFile(dir, runId), { force: true });
+}
+
+/** The status of a run by its record; `active`: it is going on this server now. */
+export function runStatus(record: RunRecord, active: boolean): RunStatus {
+    const state: RunStatus['state'] = record.phase
+        ? record.phase
+        : record.status === 'running'
+          ? active
+              ? 'running'
+              : 'interrupted'
+          : record.status === 'finished'
+            ? record.stopReason === 'suspended'
+                ? 'suspended'
+                : 'finished'
+            : record.status === 'error' || record.status === 'unknown'
+              ? 'failed'
+              : record.status;
+    return {
+        runId: record.runId,
+        state,
+        inputDigest: record.inputDigest ?? null,
+        startedAt: record.startedAt,
+        finishedAt: record.finishedAt ?? null,
+        stopReason: record.stopReason ?? null,
+        interrupts: state === 'suspended' ? (record.interrupts ?? []) : [],
+        attachments: record.attachments ?? { expected: 0, materialized: 0 },
+        error:
+            state === 'interrupted' && !record.error
+                ? 'the run was interrupted before its recording completed'
+                : (record.error ?? null),
+        code: record.code ?? null,
+    };
 }
 
 export interface RunSummary extends RunRecord {
@@ -74,6 +204,13 @@ export function recordOutcome(
                   : 'finished',
         error: outcome.result.state.error,
     });
+    const suspended = outcome.result.state.suspended ?? [];
+    if (outcome.result.stopReason === 'suspended' && suspended.length) {
+        record.interrupts = suspended.map((s) => {
+            const id = (s.data as { interruptId?: unknown } | undefined)?.interruptId;
+            return { interruptId: typeof id === 'string' ? id : s.callId, reason: s.reason };
+        });
+    }
 }
 
 function recordFile(dir: string, runId: string): string {

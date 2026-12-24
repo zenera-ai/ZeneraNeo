@@ -1,12 +1,15 @@
 import { readProjectConfig, WORKSPACE_MOUNT } from '@zenera/neo';
 import { createHash, randomBytes } from 'node:crypto';
 import {
+    closeSync,
     copyFileSync,
     createWriteStream,
     existsSync,
     mkdirSync,
+    openSync,
     readdirSync,
     readFileSync,
+    readSync,
     renameSync,
     rmSync,
     statSync,
@@ -46,8 +49,11 @@ const MIME = /^[a-z0-9][\w.+-]*\/[\w.+-]+$/;
 const DEFAULT_MIME = 'application/octet-stream';
 
 export class UploadError extends Error {
-    /** invalid: a bad request; too_large: over the cap; gone: no such staged file (any more) */
-    readonly code: 'invalid' | 'too_large' | 'gone';
+    /**
+     * invalid: a bad request; too_large: over the cap; gone: no such staged file (any more);
+     * mismatch: a staged file is not the size or content its message's list says
+     */
+    readonly code: 'invalid' | 'too_large' | 'gone' | 'mismatch';
     constructor(code: UploadError['code'], message: string) {
         super(message);
         this.name = 'UploadError';
@@ -270,6 +276,89 @@ export function commitUploads(
             path: posix.join(places.workdir, ...rel.split(sep), name),
         };
     });
+}
+
+/** One file of a message's list (attachments.manifest.v1): which staged upload, and what it is. */
+export interface ManifestFile {
+    uploadId: string;
+    name: string;
+    size: number;
+    /** hex */
+    sha256: string;
+    mimeType?: string;
+}
+
+/**
+ * Places a message's files into `<dir>/<batch>/`, in order, so that doing it again (a retry, or
+ * a pod that took the run over) finishes what is missing and moves nothing twice. Names come from
+ * the list alone (a name taken earlier in it gets a number), so each file's place is known before
+ * anything moves. A file already in its place with the listed size and hash is done, even when
+ * its staged copy is gone. Every file is checked before any moves: one that is neither in place
+ * nor staged is `gone`; one staged with another size or hash is a `mismatch`.
+ */
+export function materializeUploads(
+    places: UploadPlaces,
+    files: readonly ManifestFile[],
+    batch: string,
+): UploadedFile[] {
+    if (!files.length) {
+        return [];
+    }
+    const dest = join(places.dir, batch);
+    const rel = relative(places.workspace, dest);
+    if (rel.startsWith('..') || rel === '' || rel.startsWith(sep)) {
+        throw new Error(`uploads land at ${dest}, which is not inside ${places.workspace}`);
+    }
+    const taken = new Set<string>();
+    const plan = files.map((f) => {
+        const name = freeName(cleanFileName(f.name), taken);
+        taken.add(name);
+        const file = join(dest, name);
+        const placed = existsSync(file) && sameFile(file, f.size, f.sha256);
+        const staged = placed ? undefined : stagedUpload(places.staging, f.uploadId);
+        if (!placed && !staged) {
+            throw new UploadError('gone', 'an attached file is no longer there; attach it again');
+        }
+        if (staged && (staged.size !== f.size || staged.sha256 !== f.sha256)) {
+            throw new UploadError('mismatch', `${f.name} is not the file the message lists`);
+        }
+        return { f, name, file, staged };
+    });
+    mkdirSync(dest, { recursive: true });
+    return plan.map(({ f, name, file, staged }) => {
+        if (staged) {
+            moveFile(binOf(places.staging, staged.id), file);
+            rmSync(metaOf(places.staging, staged.id), { force: true });
+        } else {
+            discardUpload(places.staging, f.uploadId);
+        }
+        return {
+            id: f.uploadId,
+            name,
+            size: f.size,
+            mimeType: staged?.mimeType ?? cleanMimeType(f.mimeType),
+            sha256: f.sha256,
+            file,
+            path: posix.join(places.workdir, ...rel.split(sep), name),
+        };
+    });
+}
+
+function sameFile(file: string, size: number, sha256: string): boolean {
+    if (statSync(file).size !== size) {
+        return false;
+    }
+    const hash = createHash('sha256');
+    const fd = openSync(file, 'r');
+    try {
+        const chunk = Buffer.allocUnsafe(1024 * 1024);
+        for (let n; (n = readSync(fd, chunk, 0, chunk.length, null)) > 0;) {
+            hash.update(chunk.subarray(0, n));
+        }
+    } finally {
+        closeSync(fd);
+    }
+    return hash.digest('hex') === sha256;
 }
 
 function freeName(name: string, taken: Set<string>): string {

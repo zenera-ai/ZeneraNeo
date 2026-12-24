@@ -9,6 +9,7 @@ import {
     cleanMimeType,
     commitUploads,
     discardUpload,
+    materializeUploads,
     stagedUpload,
     stageUpload,
     sweepUploads,
@@ -160,5 +161,47 @@ describe('sending', () => {
             '<attachments>\n- /workspace/uploads/b/data.csv (text/csv, 512 B)\n</attachments>',
         );
         expect(attachmentsText('just text', [])).toBe('just text');
+    });
+});
+
+describe('placing a listed message', () => {
+    const listed = (u: { id: string; name: string; size: number; sha256: string }) => ({
+        uploadId: u.id,
+        name: u.name,
+        size: u.size,
+        sha256: u.sha256,
+        mimeType: 'text/plain',
+    });
+
+    it('places files by the list, and placing them again moves nothing twice', async () => {
+        const p = places();
+        const a = await stage(p, 'a.txt', 'one');
+        const b = await stage(p, 'a.txt', 'two');
+        const first = materializeUploads(p, [listed(a), listed(b)], 'run-1');
+        expect(first.map((f) => f.path)).toEqual([
+            '/workspace/uploads/run-1/a.txt',
+            '/workspace/uploads/run-1/a (2).txt',
+        ]);
+        expect(stagedUpload(p.staging, a.id)).toBeUndefined();
+
+        const again = materializeUploads(p, [listed(a), listed(b)], 'run-1');
+        expect(again.map((f) => f.path)).toEqual(first.map((f) => f.path));
+        expect(readdirSync(join(p.dir, 'run-1')).sort()).toEqual(['a (2).txt', 'a.txt']);
+        expect(readFileSync(join(p.dir, 'run-1', 'a (2).txt'), 'utf8')).toBe('two');
+    });
+
+    it('moves nothing when a file is gone or is not what the list says', async () => {
+        const p = places();
+        const a = await stage(p, 'a.txt', 'one');
+        const b = await stage(p, 'b.txt', 'two');
+        discardUpload(p.staging, b.id);
+        expect(() => materializeUploads(p, [listed(a), listed(b)], 'run-2')).toThrow(
+            expect.objectContaining({ code: 'gone' }),
+        );
+        expect(() =>
+            materializeUploads(p, [{ ...listed(a), sha256: '0'.repeat(64) }], 'run-2'),
+        ).toThrow(expect.objectContaining({ code: 'mismatch' }));
+        expect(stagedUpload(p.staging, a.id)).toBeDefined();
+        expect(existsSync(join(p.dir, 'run-2'))).toBe(false);
     });
 });

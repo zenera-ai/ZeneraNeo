@@ -20,6 +20,17 @@
 //                           for `zenera.mcp`, @zenera/engine mcpScript.ts; and a proxy tag:
 //                           x-zenera-proxy-tag, put in its commands' proxy URLs as their
 //                           user:password so the platform's proxy can count calls per chat)
+//                           run.accept.v1 (accept.ts): a request with `runId` and `inputDigest`
+//                           (and `attachments`, its files in order) claims the run id for that
+//                           input, saves the claim (store.persist) before any side effect, places
+//                           its files in uploads/<runId>/ and starts; sent again it is never run
+//                           twice: its status (x-zenera-accept: async, 202) or its events
+//                           (followed or replayed, x-zenera-replay: 1). Refusals carry a `code`:
+//                           run_id_conflict, input_digest_mismatch, chat_busy, owner_busy,
+//                           not_waiting, nothing_to_retry, too_many_runs, draining, stopping,
+//                           upload_gone, attachment_mismatch, claim_failed
+//                           GET /:tid/runs/:runId/status (run.status.v1: a run's state by its
+//                           record; 404 unknown_run),
 //   runDebugRouter(store) - GET /:tid/runs, /:tid/runs/:runId, /:tid/runs/:runId/report: the
 //                           recorded runs, for the Test tab's Debug panel; a run's report is
 //                           built from its state when asked (runs write no report.html)
@@ -37,6 +48,7 @@ import {
     attachmentsText,
     attachmentsTitle,
     commitUploads,
+    materializeUploads,
     MAX_MESSAGE_UPLOADS,
     MCP_SCRIPT_TOKEN_HEADER,
     readSessionMeta,
@@ -50,16 +62,30 @@ import {
 import { turns, type AgentEvent } from '@zenera/neo';
 import { Router, type Request, type Response } from 'express';
 import { randomUUID } from 'node:crypto';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, rmSync } from 'node:fs';
+import {
+    ACCEPT_HEADER,
+    acceptsAsync,
+    attachmentsOf,
+    inputDigest,
+    REPLAY_HEADER,
+    type Attachment,
+} from './accept.ts';
 import { AguiTranslator, errorCode, MODEL_UNAVAILABLE } from './agui.ts';
 import { settings } from './config.ts';
 import { HttpError } from './http.ts';
 import { runUser } from './identity.ts';
 import { readRunLog, RunLog, threadRunLogs } from './runLog.ts';
 import {
+    claimRecord,
+    dropClaim,
+    findRecord,
     listRunRecords,
     recordedReport,
     recordOutcome,
+    runLogExists,
+    runLogFiles,
+    runStatus,
     saveRecord,
     startRecord,
     type RunRecord,
@@ -551,6 +577,164 @@ export async function stopAllRuns(timeoutMs: number): Promise<void> {
     ]);
 }
 
+function coded(status: number, message: string, code: string): HttpError {
+    return Object.assign(new HttpError(status, message), { code });
+}
+
+const runIdConflict = () =>
+    coded(409, 'this run id has already been used for another input', 'run_id_conflict');
+
+// The caller's tokens for this run's MCP tools (zenera-app's broker, mcp/broker.ts there):
+// the agent's mcp_* tools', and its commands' (`zenera.mcp`, as ZEN_MCP_SCRIPT_TOKEN);
+// whatever stands in front of the server decides who may send one.
+function accessOf(req: Request): RunAccess {
+    return {
+        mcpToken: req.get('x-zenera-mcp-token') || null,
+        mcpScriptToken: req.get(MCP_SCRIPT_TOKEN_HEADER) || null,
+        browserUrl: browserUrlOf(req),
+        // zenera-app's label for this chat in its commands' proxy URLs: the pod's proxy counts
+        // their calls per chat. Not access: the proxy allows the same without it.
+        proxyTag: req.get('x-zenera-proxy-tag') || null,
+    };
+}
+
+/** A run.accept.v1 request: its digest, its files, and the claim found for it, if any. */
+interface Claim {
+    digest: string;
+    /** a claim no run took up yet (the pod that made it went away); undefined: a new one */
+    record?: RunRecord;
+    attachments: Attachment[];
+    asyncReply: boolean;
+}
+
+// A run sent again: its status (async), or its events - followed while it goes, else replayed.
+async function replay(
+    res: Response,
+    dir: string,
+    record: RunRecord,
+    going: ActiveRun | undefined,
+    asyncReply: boolean,
+): Promise<void> {
+    if (asyncReply) {
+        res.status(202).json(runStatus(record, Boolean(going)));
+        return;
+    }
+    res.set(REPLAY_HEADER, '1');
+    if (going) {
+        follow(res, going.log);
+        return;
+    }
+    const ended = (await threadRunLogs(dir)).filter((r) => r.runId === record.runId).at(-1);
+    if (!ended) {
+        res.status(202).json(runStatus(record, false));
+        return;
+    }
+    startStream(res)(await readRunLog(ended.file));
+    res.end();
+}
+
+// Logs left by an attempt that never started (a claim's): a replay must find the one that runs.
+function dropRunLogs(dir: string, runId: string): void {
+    for (const log of runLogFiles(dir, runId)) rmSync(log, { force: true });
+}
+
+/**
+ * Takes a claimed run (run.accept.v1): the claim is written and saved where it outlives this pod
+ * before anything else, then the message's files are placed, then the run starts. Sent again, the
+ * same request finds the claim (replay); one whose files went missing is answered 410 upload_gone
+ * and keeps its claim, so the caller stages them again and sends the same run id.
+ */
+async function acceptClaim(
+    store: ChatStore,
+    t: ChatThread,
+    req: Request,
+    res: Response,
+    turn: Turn,
+    runId: string,
+    claim: Claim,
+    memory: boolean,
+): Promise<void> {
+    const dir = store.runsDir(t);
+    if (claim.record) dropRunLogs(dir, runId);
+    const record =
+        claim.record ??
+        claimRecord(dir, {
+            runId,
+            inputDigest: claim.digest,
+            expected: claim.attachments.length,
+            generation: store.generation?.(req),
+        });
+    const run: ActiveRun = {
+        runId,
+        owner: t.owner,
+        controller: new AbortController(),
+        log: RunLog.open(dir, runId, settings().runLogMaxBytes),
+        done: Promise.resolve(),
+        record,
+    };
+    runs.set(t.id, run);
+    // Not started after all: the slot is free again, and no log says it ran.
+    const release = async (keepClaim: boolean) => {
+        runs.delete(t.id);
+        await run.log
+            .end()
+            .catch((err) => console.warn(`run ${runId}: closing an unused log failed`, err));
+        rmSync(run.log.file, { force: true });
+        if (!keepClaim) dropClaim(dir, runId);
+    };
+    try {
+        await store.persist?.(t);
+    } catch (err) {
+        // A claim saved by an earlier attempt stays; a new one goes, so the caller may send again.
+        await release(Boolean(claim.record));
+        if (err instanceof HttpError) throw err;
+        console.warn(`run ${runId}: saving its claim failed; not accepted`, err);
+        res.set('Retry-After', '5');
+        throw coded(503, `the run could not be accepted: ${errorMessage(err)}`, 'claim_failed');
+    }
+
+    const message = 'message' in turn ? turn.message : undefined;
+    if (message?.uploads.length) {
+        const places = store.uploads!(t);
+        record.phase = 'preparing';
+        saveRecord(dir, record);
+        try {
+            message.files = materializeUploads(
+                places,
+                claim.attachments.map((a) => ({
+                    uploadId: a.uploadId,
+                    name: a.name,
+                    size: a.size,
+                    sha256: a.sha256,
+                    mimeType: a.mimeType,
+                })),
+                runId,
+            );
+        } catch (err) {
+            const httpErr = uploadHttpError(err);
+            record.phase = 'claimed';
+            record.code = (httpErr as { code?: string }).code;
+            saveRecord(dir, record);
+            await release(true);
+            throw httpErr;
+        }
+        record.attachments = {
+            expected: claim.attachments.length,
+            materialized: message.files.length,
+        };
+        sweepUploads(places.staging);
+    }
+    delete record.phase;
+    delete record.code;
+    saveRecord(dir, record);
+    run.done = execute(store, t, run, turn, memory, runUser(req), accessOf(req));
+    if (claim.asyncReply) {
+        res.status(202).json(runStatus(record, true));
+        return;
+    }
+    follow(res, run.log);
+}
+
 export function runsRouter(store: ChatStore): Router {
     const router = Router();
 
@@ -572,6 +756,16 @@ export function runsRouter(store: ChatStore): Router {
             : req.body?.retry === true
               ? { retry: true }
               : { message: inputOf(req.body, Boolean(store.uploads)) };
+        // run.accept.v1: a caller that names the run and says what it asks may send it again.
+        const digest =
+            typeof req.body?.inputDigest === 'string' ? String(req.body.inputDigest) : undefined;
+        const asyncReply = acceptsAsync(req.get(ACCEPT_HEADER));
+        if ((digest !== undefined || asyncReply) && !ID.test(req.body?.runId ?? '')) {
+            throw new HttpError(400, 'a run sent with an inputDigest needs its runId');
+        }
+        if (asyncReply && digest === undefined) {
+            throw new HttpError(400, `${ACCEPT_HEADER}: async needs an inputDigest`);
+        }
         const runId = ID.test(req.body?.runId ?? '') ? String(req.body.runId) : randomUUID();
         // A server that reaches models with each run's own key has none for a run sent without one.
         if (settings().gatewayKey === 'run' && !req.get('x-zenera-mcp-token')) {
@@ -580,13 +774,48 @@ export function runsRouter(store: ChatStore): Router {
         // Over its storage quota, a user gets no new run (checked before the slot is taken).
         await store.admit?.(t);
 
+        const dir = store.runsDir(t);
+        let claim: Claim | undefined;
+        if (digest !== undefined) {
+            const attachments =
+                'message' in turn ? attachmentsOf(req.body, turn.message.uploads) : [];
+            const asked = inputDigest(
+                'message' in turn
+                    ? { kind: 'message', text: turn.message.text, attachments }
+                    : 'resume' in turn
+                      ? { kind: 'resume', resume: turn.resume }
+                      : { kind: 'retry' },
+            );
+            if (asked !== digest) {
+                throw Object.assign(
+                    new HttpError(422, 'the inputDigest is not the digest of this input'),
+                    { code: 'input_digest_mismatch' },
+                );
+            }
+            const record = findRecord(dir, runId);
+            if (record) {
+                if (record.inputDigest !== digest) throw runIdConflict();
+                const going = runs.get(t.id);
+                const active =
+                    going?.runId === runId && going.owner === t.owner ? going : undefined;
+                // Sent again: never run twice. Only a claim no run took up yet goes on below.
+                if (active || !record.phase) {
+                    await replay(res, dir, record, active, asyncReply);
+                    return;
+                }
+            } else if (runLogExists(dir, runId)) {
+                throw runIdConflict();
+            }
+            claim = { digest, record, attachments, asyncReply };
+        }
+
         if (stopping) {
             res.set('Retry-After', '5');
-            throw new HttpError(503, 'the server is stopping, try again shortly');
+            throw coded(503, 'the server is stopping, try again shortly', 'stopping');
         }
         if (refusing) {
             res.set('Retry-After', '5');
-            throw new HttpError(503, 'this server is draining, try again shortly');
+            throw coded(503, 'this server is draining, try again shortly', 'draining');
         }
         const running = runs.get(t.id);
         // Answers to what the chat no longer waits on (a new message went first): nothing to run.
@@ -601,7 +830,11 @@ export function runsRouter(store: ChatStore): Router {
             }
         }
         if (running) {
-            res.status(409).json({ error: 'this chat is still answering', runId: running.runId });
+            res.status(409).json({
+                error: 'this chat is still answering',
+                code: 'chat_busy',
+                runId: running.runId,
+            });
             return;
         }
         // A retry after a new message (or another retry) went first: nothing stalled to retry.
@@ -614,9 +847,10 @@ export function runsRouter(store: ChatStore): Router {
         }
         if (runs.size >= settings().maxRuns) {
             res.set('Retry-After', '10');
-            throw new HttpError(
+            throw coded(
                 429,
                 'too many chats are answering in this project, try again shortly',
+                'too_many_runs',
             );
         }
         // Whether the run gets the owner's memory; it no longer limits how many run at once.
@@ -627,7 +861,12 @@ export function runsRouter(store: ChatStore): Router {
             throw asHttpError(err);
         }
         const mine = [...runs.values()].filter((r) => r.owner === t.owner).length;
-        if (mine >= store.maxOwnerRuns) throw new HttpError(409, store.ownerBusy);
+        if (mine >= store.maxOwnerRuns) throw coded(409, store.ownerBusy, 'owner_busy');
+
+        if (claim) {
+            await acceptClaim(store, t, req, res, turn, runId, claim, memory);
+            return;
+        }
 
         // The message's files move into the workspace now, all or none: a file gone (taken off,
         // or waiting longer than staging keeps it) refuses the message before it takes the slot.
@@ -643,7 +882,6 @@ export function runsRouter(store: ChatStore): Router {
         }
 
         // Nothing awaited from the checks above to here: the thread's slot is taken at once.
-        const dir = store.runsDir(t);
         const record = startRecord(dir, runId);
         const run: ActiveRun = {
             runId,
@@ -654,19 +892,20 @@ export function runsRouter(store: ChatStore): Router {
             record,
         };
         runs.set(t.id, run);
-        // The caller's tokens for this run's MCP tools (zenera-app's broker, mcp/broker.ts there):
-        // the agent's mcp_* tools', and its commands' (`zenera.mcp`, as ZEN_MCP_SCRIPT_TOKEN);
-        // whatever stands in front of the server decides who may send one.
-        const access: RunAccess = {
-            mcpToken: req.get('x-zenera-mcp-token') || null,
-            mcpScriptToken: req.get(MCP_SCRIPT_TOKEN_HEADER) || null,
-            browserUrl: browserUrlOf(req),
-            // zenera-app's label for this chat in its commands' proxy URLs: the pod's proxy counts
-            // their calls per chat. Not access: the proxy allows the same without it.
-            proxyTag: req.get('x-zenera-proxy-tag') || null,
-        };
-        run.done = execute(store, t, run, turn, memory, runUser(req), access);
+        run.done = execute(store, t, run, turn, memory, runUser(req), accessOf(req));
         follow(res, run.log);
+    });
+
+    // run.status.v1: where a run accepted earlier is now, without following it.
+    router.get('/:tid/runs/:runId/status', (req, res) => {
+        const t = store.thread(req);
+        const runId = String(req.params.runId);
+        if (!ID.test(runId)) throw new HttpError(400, 'invalid run id');
+        const record = findRecord(store.runsDir(t), runId);
+        if (!record) throw coded(404, 'no run by this id was accepted here', 'unknown_run');
+        const going = runs.get(t.id);
+        res.setHeader('Cache-Control', 'no-store');
+        res.json(runStatus(record, going?.runId === runId && going.owner === t.owner));
     });
 
     router.get('/:tid/runs/:runId/events', async (req, res) => {

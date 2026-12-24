@@ -246,6 +246,24 @@ class UserStates {
         void this.checkpoint(id, reason).catch(() => undefined);
     }
 
+    /**
+     * Saves the user now and resolves once that save is done: something that must outlive this
+     * pod (a run's claim). Throws when it could not be saved, or a newer lease owns the user.
+     */
+    async persist(id: string): Promise<void> {
+        this.#usage.delete(id);
+        const entry = this.#users.get(id);
+        if (!entry) return;
+        entry.changes++;
+        await this.checkpoint(id, 'changed');
+        if (this.#users.get(id) !== entry) {
+            throw Object.assign(
+                new HttpError(409, 'this lease is no longer current: the user moved'),
+                { code: 'stale_lease' },
+            );
+        }
+    }
+
     /** Saves the user now, after any save already queued; one at a time per user. */
     checkpoint(id: string, reason: CheckpointReason): Promise<void> {
         const entry = this.#users.get(id);
