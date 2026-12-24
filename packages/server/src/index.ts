@@ -82,6 +82,7 @@ export { applyProjectEnv, withoutProjectEnv } from './projectEnv.ts';
 export { HttpError, errorHandler, notFound } from './http.ts';
 export {
     envRunPlugins,
+    runPluginPath,
     envServerLimits,
     envStateStore,
     type StateStoreOptions,
@@ -98,4 +99,4 @@ export {
     type UserSnapshot,
     type UserStateStore,
 } from './userState.ts';
-export { serverStatus, startupErrors, type ServerStatus } from './status.ts';
+export { SERVER_CAPABILITIES, serverStatus, startupErrors, type ServerStatus } from './status.ts';

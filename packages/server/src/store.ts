@@ -259,7 +259,9 @@ export interface RunAccess {
 
 export async function openEngineFor(
     session: SessionPaths,
-    memoryDir: string | undefined,
+    // The user's graph, made only when no plugin keeps their memory instead (ZenPlugin.memory);
+    // undefined when no agent remembers.
+    memoryDir: (() => Promise<string | undefined>) | undefined,
     // Who the run acts for; null is nobody, and stops the engine reading ZEN_USER_* from this process.
     user: RunIdentity | null,
     // What zenera-app gave the run: its MCP tokens and the browser its commands may use.
@@ -282,7 +284,14 @@ export async function openEngineFor(
     return openEngine({
         project: { dir: s.projectDir, name: s.projectId },
         session,
-        memoryDir,
+        ...(memoryDir
+            ? {
+                  localMemoryDir: memoryDir,
+                  // The host's plugin may keep users' memory, so runs on any server share it.
+                  memoryPlugins: true,
+                  ...(memorySeed() ? { memorySeed: memorySeed() } : {}),
+              }
+            : {}),
         user,
         ...(Object.keys(commandEnv).length ? { commandEnv } : {}),
         ...(access.proxyTag ? { proxyUser: access.proxyTag } : {}),

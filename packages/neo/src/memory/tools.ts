@@ -576,7 +576,7 @@ export function memoryTools<TCtx>(opts: MemoryToolsOptions): AnyTool<TCtx>[] {
             },
             execute: async (args, tc) => {
                 const opId = memoryOpId(tc.state.runId, tc.callId);
-                index.refresh();
+                await index.refresh();
                 const before = args.ids.flatMap((id) => {
                     const node = index.graph.get(id);
                     return node ? [{ id, kind: node.kind, revision: node.revision }] : [];

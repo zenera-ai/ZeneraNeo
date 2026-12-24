@@ -19,8 +19,17 @@ import { LAYOUT_VERSION, openLayout } from './layout.ts';
 import { memorySeed } from './store.ts';
 import { userStates } from './userState.ts';
 
+/**
+ * What this server can do for a host, by name and version, so a host can tell a newer
+ * runtime from an older one without parsing version numbers.
+ *   plugin.run.v1     - ZEN_RUN_PLUGIN names the per-run plugin, exporting `runPlugin`
+ *   memory.plugin.v1  - a run plugin may keep users' memory (`ZenPlugin.memory`, MemoryTransport)
+ */
+export const SERVER_CAPABILITIES = ['plugin.run.v1', 'memory.plugin.v1'] as const;
+
 export interface ServerStatus {
     server: string;
+    capabilities: readonly string[];
     zen: { engine?: string; neo?: string; sandbox?: string };
     node: string;
     project: { id: string; dir: string };
@@ -137,6 +146,7 @@ export async function serverStatus(env: NodeJS.ProcessEnv = process.env): Promis
 
     return {
         server: versionOf('@zenera/server') ?? 'unknown',
+        capabilities: SERVER_CAPABILITIES,
         zen: {
             engine: versionOf('@zenera/engine'),
             neo: versionOf('@zenera/neo'),

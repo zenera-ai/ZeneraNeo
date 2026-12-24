@@ -22,6 +22,7 @@ import { frontmatter, toList } from '../frontmatter.ts';
 import type { AgentFiles } from '../tools/workspace.ts';
 import { MemoryIndex } from '../memory/index.ts';
 import { DEFAULT_SEEDS } from '../memory/recall.ts';
+import type { MemoryStorage } from '../memory/storage.ts';
 import { MemoryStore } from '../memory/store.ts';
 import type { MemoryBinding } from '../memory/types.ts';
 import type { Model } from '../model.ts';
@@ -105,6 +106,11 @@ export interface ProjectOptions<TCtx = unknown> {
      */
     gatewayKey?: string;
     memory?: MemoryIndex;
+    /**
+     * Where to keep the memory graph instead of a directory: a host's storage, such as a
+     * `RemoteMemoryStore`. Used only when the project has a memory; `memoryDir` is then ignored.
+     */
+    memoryStore?: MemoryStorage;
     /**
      * Another directory to keep the memory graph in, relative to the project
      * root when it is not absolute.
@@ -239,7 +245,14 @@ export async function loadProject<TCtx = unknown>(
 
     const memory =
         opts.memory ??
-        (await openMemory(root, config, embedders, opts.memoryDir, opts.memoryReadOnly));
+        (await openMemory(
+            root,
+            config,
+            embedders,
+            opts.memoryDir,
+            opts.memoryReadOnly,
+            opts.memoryStore,
+        ));
 
     return new AgentProject<TCtx>({
         root,
@@ -921,6 +934,7 @@ async function openMemory(
     embedders: (ref: string | undefined, where: string) => Embedder | undefined,
     override?: string,
     readOnly?: boolean,
+    storage?: MemoryStorage,
 ): Promise<MemoryIndex | undefined> {
     const dir = memoryDir(root, config, override);
     if (!dir) {
@@ -929,7 +943,7 @@ async function openMemory(
     const declared = config.memory;
     const embedder = embedders(declared?.embedding ?? config.embedding, 'memory.embedding');
     return new MemoryIndex({
-        store: await MemoryStore.open(dir, { readOnly }),
+        store: storage ?? (await MemoryStore.open(dir, { readOnly })),
         embedder,
         kinds: declared?.kinds,
         relations: declared?.relations,

@@ -12,12 +12,15 @@ import {
     fileTools,
     identityFromEnv,
     identityTools,
+    isMemory,
     lastText,
     loadProject,
     memoryDir,
     readProjectConfig,
+    RemoteMemoryStore,
     renderReportHtml,
     sandboxTools,
+    seedMemory,
     turns,
     type AgentEvent,
     type AgentProject,
@@ -50,6 +53,7 @@ import {
     envPlugins,
     loadPlugins,
     mergePlugins,
+    resolveMemoryTransport,
     resolveSandboxProvider,
     type LoadedPlugins,
     type ZenPlugin,
@@ -113,6 +117,19 @@ export interface EngineOptions {
      * every session loading the graph again.
      */
     memory?: MemoryIndex;
+    /**
+     * Whether a plugin may keep the memory (`ZenPlugin.memory`) instead of a directory on
+     * this machine. Off unless the host says so: where its users' memory lives is the host's
+     * choice. Ignored when `memory` is given or the project has no memory.
+     */
+    memoryPlugins?: boolean;
+    /** a memory graph that starts an empty plugin-kept memory (`seedMemory`) */
+    memorySeed?: string;
+    /**
+     * `memoryDir`, worked out only when no plugin keeps the memory — making it may cost the
+     * host something (copying a seed), which a run whose memory is kept elsewhere should not.
+     */
+    localMemoryDir?: () => Promise<string | undefined>;
     /** whether credentials reach the sandbox — `--no-keys` sets this false */
     keys?: boolean;
     /**
@@ -286,6 +303,7 @@ export async function openEngine(opts: EngineOptions): Promise<Engine> {
     let project: AgentProject;
     let files: Workspace;
     let memory: string | undefined;
+    let memoryStore: RemoteMemoryStore | undefined;
     let plugins: LoadedPlugins | undefined;
     let providedBy: ZenPlugin | undefined;
     try {
@@ -308,7 +326,14 @@ export async function openEngine(opts: EngineOptions): Promise<Engine> {
         if (opts.memoryDir && !opts.quiet && !config.agents.some((a) => a.memory)) {
             logger.warn('--memory names a directory no agent uses — none has `memory: true`');
         }
-        memory = memoryDir(root, config, opts.memoryDir);
+        const hasMemory = memoryDir(root, config, opts.memoryDir) !== undefined;
+        if (hasMemory && !opts.memory && opts.memoryPlugins) {
+            memoryStore = await keptMemory(hostPlugins, opts, user, logger);
+        }
+        const localDir = memoryStore
+            ? undefined
+            : (opts.memoryDir ?? (hasMemory ? await opts.localMemoryDir?.() : undefined));
+        memory = memoryStore ? undefined : memoryDir(root, config, localDir);
         // Assets and the skill catalog are mounted for both, under one name.
         const mounts = projectMounts(root, config);
         setup = buildSandbox({
@@ -366,13 +391,15 @@ export async function openEngine(opts: EngineOptions): Promise<Engine> {
             alwaysTools: always,
             skillsAt: SKILLS_MOUNT,
             memory: opts.memory,
-            memoryDir: opts.memoryDir,
+            ...(memoryStore ? { memoryStore } : {}),
+            memoryDir: localDir,
             memoryReadOnly: opts.memoryReadOnly,
             payloads,
             files,
             ...(opts.gatewayKey !== undefined ? { gatewayKey: opts.gatewayKey } : {}),
         });
     } catch (err) {
+        memoryStore?.release();
         await (plugins ? plugins.close() : closeQuietly(providedBy, logger));
         throw invalidError(
             err instanceof Error ? err.message : String(err),
@@ -452,6 +479,47 @@ export async function openEngine(opts: EngineOptions): Promise<Engine> {
     };
 }
 
+/**
+ * The memory a plugin keeps for this run, seeded when it is new. A host that cannot be
+ * reached now is read on first use instead, so a run still starts: its memory tools fail
+ * until the host answers, and nothing is ever written to a directory here instead.
+ */
+async function keptMemory(
+    plugins: readonly ZenPlugin[],
+    opts: EngineOptions,
+    user: RunIdentity | undefined,
+    logger: Logger,
+): Promise<RemoteMemoryStore | undefined> {
+    const kept = await resolveMemoryTransport(plugins, {
+        user,
+        project: opts.project,
+        session: opts.session,
+        logger,
+    });
+    if (!kept) {
+        return undefined;
+    }
+    let store: RemoteMemoryStore;
+    try {
+        store = await RemoteMemoryStore.open(kept.transport);
+    } catch (err) {
+        logger.warn(
+            `memory kept by ${kept.transport.location} is unreachable; reading it on first use: ${err instanceof Error ? err.message : String(err)}`,
+        );
+        return RemoteMemoryStore.later(kept.transport);
+    }
+    if (opts.memorySeed && isMemory(opts.memorySeed)) {
+        try {
+            await seedMemory(store, opts.memorySeed);
+        } catch (err) {
+            logger.warn(
+                `memory kept by ${kept.transport.location}: seeding from ${opts.memorySeed} failed; it starts empty: ${err instanceof Error ? err.message : String(err)}`,
+            );
+        }
+    }
+    return store;
+}
+
 /** A plugin whose `close` runs once, however many paths reach it. */
 function closingOnce(plugin: ZenPlugin): ZenPlugin {
     let closing: Promise<void> | undefined;
@@ -459,6 +527,8 @@ function closingOnce(plugin: ZenPlugin): ZenPlugin {
         name: plugin.name,
         ...(plugin.tools ? { tools: (ctx) => plugin.tools!(ctx) } : {}),
         ...(plugin.sandbox ? { sandbox: (ctx) => plugin.sandbox!(ctx) } : {}),
+        // Dropped here, runs would remember into a directory instead of the host's memory.
+        ...(plugin.memory ? { memory: (ctx) => plugin.memory!(ctx) } : {}),
         // Dropped here, a refused model call would fail the run instead of suspending it.
         ...(plugin.modelError ? { modelError: (err, ctx) => plugin.modelError!(err, ctx) } : {}),
         // Dropped here, guardrails would never be asked (zenera-plugins' guard.ts).

@@ -78,6 +78,12 @@ log beside it, which is folded back in when the last run closes. A memory
 written by an older version (`graph.json`) is converted once with
 `zen memory migrate`.
 
+A host that runs many users' chats on several machines can keep each user's memory
+itself instead: its run plugin provides a `MemoryTransport`, and the engine keeps the
+same graph in a `RemoteMemoryStore` that writes through it (see the engine's README).
+Writes are optimistic there: one that another machine beat to it catches up and is
+applied again, so nothing is lost and nothing is applied twice.
+
 `zen run --memory <dir>` points one run at a different directory - a scratch
 graph for a trial, one graph per branch, or a shared one kept outside the
 repository. It answers for a project that declares no memory at all, because

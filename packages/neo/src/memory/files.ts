@@ -1,7 +1,6 @@
 import { createHash } from 'node:crypto';
 import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { basename, extname, join } from 'node:path';
-import { FILES_DIR } from './store.ts';
 import { MemoryError, type MemoryFile } from './types.ts';
 
 // ---------------------------------------------------------------------------
@@ -27,6 +26,9 @@ import { MemoryError, type MemoryFile } from './types.ts';
  */
 export const MAX_FILE_BYTES = 2 * 1024 * 1024;
 
+/** Where a local memory keeps remembered files, beside its database. */
+export const FILES_DIR = 'files';
+
 /** Extensions are for `run_command` and syntax hints, not a type system. */
 const MAX_FORMAT_LEN = 16;
 
@@ -50,6 +52,17 @@ export async function rememberFile(
     id: string,
     opts: RememberOptions = {},
 ): Promise<MemoryFile> {
+    const record = fileRecord(file, id, opts);
+    await mkdir(join(dir, FILES_DIR), { recursive: true });
+    await writeFile(join(dir, FILES_DIR, record.path), file.data);
+    return record;
+}
+
+/**
+ * How `file` is kept under `id`, whatever keeps it: the stored name, size, digest and
+ * format. Refuses a file over the limit before anything is written anywhere.
+ */
+export function fileRecord(file: FileBytes, id: string, opts: RememberOptions = {}): MemoryFile {
     const maxBytes = opts.maxBytes ?? MAX_FILE_BYTES;
     if (file.data.byteLength > maxBytes) {
         throw new MemoryError(
@@ -57,14 +70,9 @@ export async function rememberFile(
             'keep the artifact in the workspace and remember a `snippet` of the part that matters',
         );
     }
-
     const format = formatOf(file.name);
-    const stored = id + (format ? `.${format}` : '');
-    await mkdir(join(dir, FILES_DIR), { recursive: true });
-    await writeFile(join(dir, FILES_DIR, stored), file.data);
-
     return {
-        path: stored,
+        path: id + (format ? `.${format}` : ''),
         bytes: file.data.byteLength,
         sha256: createHash('sha256').update(file.data).digest('hex'),
         format,
@@ -87,7 +95,7 @@ export function hostPath(dir: string, file: Pick<MemoryFile, 'path'>): string {
 }
 
 /** Drop the bytes of a forgotten node. Missing is success — the goal is absence. */
-export async function forgetFile(dir: string, file: MemoryFile): Promise<void> {
+export async function forgetFile(dir: string, file: Pick<MemoryFile, 'path'>): Promise<void> {
     await rm(hostPath(dir, file), { force: true });
 }
 

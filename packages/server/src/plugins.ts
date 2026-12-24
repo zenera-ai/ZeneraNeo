@@ -1,9 +1,12 @@
-// The per-run plugins a host configures through the environment: the MCP plugin `ZEN_PLUGINS`
-// names (a `…/mcp.mjs` exporting `mcpPlugin`) and the broker `ZEN_MCP_BROKER_URL` it calls. Each
-// run gets its own instance, given the broker token zenera-app minted for that run; it replaces
-// the tokenless one ZEN_PLUGINS loads by name, so the agent's mcp_* tools reach the user's
-// accounts for that run only. And the server-wide ones: where users' data is kept.
+// The per-run plugins a host configures through the environment: the host's run plugin,
+// `ZEN_RUN_PLUGIN` (a module exporting `runPlugin`), or before that setting existed the
+// `…/mcp.mjs` that `ZEN_PLUGINS` names (exporting `mcpPlugin`), and the broker
+// `ZEN_MCP_BROKER_URL` it calls. Each run gets its own instance, given the token zenera-app
+// minted for that run; it replaces the tokenless one ZEN_PLUGINS loads by name, so the agent's
+// tools reach the user's accounts, and its memory, for that run only. And the server-wide
+// ones: where users' data is kept.
 //   envRunPlugins   - settings.plugins for a server configured from its environment
+//   runPluginPath   - the module that gets each run's token: ZEN_RUN_PLUGIN, else ZEN_PLUGINS' mcp.mjs
 //   envStateStore   - the UserStateStore `ZEN_STATE_STORE` names (a module exporting
 //                     `userStateStore(options)`), e.g. ZeneraLite's S3 store; none: local only
 //   envServerLimits - checkpoint interval, host subject, disk quota, command limits and the
@@ -14,27 +17,37 @@ import { pathToFileURL } from 'node:url';
 import { DEFAULTS, type ServerSettings } from './config.ts';
 import { USER_LAYOUT, type UserStateStore } from './userState.ts';
 
-type McpModule = { mcpPlugin?: (o: { brokerUrl: string; token: string }) => ZenPlugin };
+type RunPluginFactory = (o: { brokerUrl: string; token: string }) => ZenPlugin;
+type RunPluginModule = { runPlugin?: RunPluginFactory; mcpPlugin?: RunPluginFactory };
+
+/** The module that gets each run's token: `ZEN_RUN_PLUGIN`, else the `…/mcp.mjs` in `ZEN_PLUGINS`. */
+export function runPluginPath(env: NodeJS.ProcessEnv = process.env): string {
+    const named = env.ZEN_RUN_PLUGIN?.trim();
+    if (named) return named;
+    return (
+        (env.ZEN_PLUGINS ?? '')
+            .split(',')
+            .map((p) => p.trim())
+            .find((p) => p.endsWith('/mcp.mjs')) ?? ''
+    );
+}
 
 export function envRunPlugins(
     env: NodeJS.ProcessEnv = process.env,
 ): (run: { mcpToken: string | null }) => Promise<ZenPlugin[]> {
-    const plugin =
-        (env.ZEN_PLUGINS ?? '')
-            .split(',')
-            .map((p) => p.trim())
-            .find((p) => p.endsWith('/mcp.mjs')) ?? '';
+    const plugin = runPluginPath(env);
     const brokerUrl = env.ZEN_MCP_BROKER_URL ?? '';
-    let loaded: Promise<McpModule> | null = null;
+    let loaded: Promise<RunPluginModule> | null = null;
     return async ({ mcpToken }) => {
         if (!mcpToken || !plugin || !brokerUrl) return [];
-        loaded ??= (import(pathToFileURL(plugin).href) as Promise<McpModule>).catch((err) => {
-            console.warn(`mcp plugin ${plugin}: ${err instanceof Error ? err.message : err}`);
+        loaded ??= (import(pathToFileURL(plugin).href) as Promise<RunPluginModule>).catch((err) => {
+            console.warn(`run plugin ${plugin}: ${err instanceof Error ? err.message : err}`);
             loaded = null;
             return {};
         });
-        const { mcpPlugin } = await loaded;
-        return mcpPlugin ? [mcpPlugin({ brokerUrl, token: mcpToken })] : [];
+        const module = await loaded;
+        const make = module.runPlugin ?? module.mcpPlugin;
+        return make ? [make({ brokerUrl, token: mcpToken })] : [];
     };
 }
 

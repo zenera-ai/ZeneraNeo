@@ -1,6 +1,6 @@
 import type { Architecture } from '../architecture.ts';
 import { buildMemorySlice, type ReportNode } from '../memory/report.ts';
-import type { MemoryStore } from '../memory/store.ts';
+import type { MemoryStorage } from '../memory/storage.ts';
 import type { MemoryEdge } from '../memory/types.ts';
 import { collectPayloads, type Payload, type PayloadResolver } from '../payload.ts';
 import { expandRecordedRequest } from '../recordedRequest.ts';
@@ -49,7 +49,7 @@ export interface ReportOptions {
      * records ids, kinds and edges but no bodies, so without this the memory
      * view can draw the shape of what was read and not a word of it.
      */
-    memory?: MemoryStore;
+    memory?: MemoryStorage;
     /** ceiling on an inlined remembered file; 0 to inline none */
     maxMemoryFileBytes?: number;
     /** Trees the run named by a mount, so the page can link those paths to this machine. */
@@ -182,7 +182,7 @@ function memoryIds(nodes: readonly TrajectoryNode[], into: Set<string>): Set<str
 }
 
 async function remembered(
-    store: MemoryStore,
+    store: MemoryStorage,
     state: AgentState,
     media: string[],
     opts: ReportOptions,
@@ -202,7 +202,7 @@ async function remembered(
         return undefined;
     }
     return {
-        dir: store.dir,
+        dir: store.location,
         // Remembered images go through the same table as the run's own, so a
         // picture the agent both saw and filed is carried once.
         nodes: slice.nodes.map((n) => (n.image ? { ...n, image: hoistMedia(n.image, media) } : n)),

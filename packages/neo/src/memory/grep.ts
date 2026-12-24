@@ -1,8 +1,6 @@
-import { readFile, stat } from 'node:fs/promises';
 import { PatternError, finder, type Finder, type MatchOptions } from '../match.ts';
-import { hostPath } from './files.ts';
 import type { Omitted } from './report.ts';
-import type { MemoryStore } from './store.ts';
+import type { MemoryStorage } from './storage.ts';
 import { MemoryError, type MemoryNode } from './types.ts';
 
 // ---------------------------------------------------------------------------
@@ -101,7 +99,7 @@ export interface MemoryGrepResult {
 }
 
 export async function grepMemory(
-    store: MemoryStore,
+    store: MemoryStorage,
     pattern: string,
     filter: MemoryGrepFilter = {},
 ): Promise<MemoryGrepResult> {
@@ -110,7 +108,7 @@ export async function grepMemory(
     const kinds = filter.kinds?.length ? new Set(filter.kinds) : undefined;
     const cap = filter.hitsPerNode ?? HITS_PER_NODE;
     const want = filter.stale ?? 'exclude';
-    store.refresh();
+    await store.refresh();
     const superseded = store.graph.superseded(filter.sees);
 
     const matches: MemoryMatch[] = [];
@@ -151,7 +149,7 @@ export async function grepMemory(
             total += scan(hits, 'metadata', JSON.stringify(node.metadata, null, 4), match, cap);
         }
         if (fields.has('file') && node.file) {
-            const body = await read(store.dir, node.file, budget);
+            const body = await read(store, node.file, budget);
             if (body.omitted) {
                 skipped.push({ id: node.id, path: node.file.path, reason: body.omitted });
             } else {
@@ -238,15 +236,12 @@ function excerpt(line: string, at: number): string {
  * silently did not look is worse than one that refused to.
  */
 async function read(
-    dir: string,
+    store: MemoryStorage,
     file: NonNullable<MemoryNode['file']>,
     budget: number,
 ): Promise<{ text: string; bytes: number; omitted?: undefined } | { omitted: Omitted }> {
-    const path = hostPath(dir, file);
-    let size: number;
-    try {
-        size = (await stat(path)).size;
-    } catch {
+    const size = await store.fileSize(file);
+    if (size === undefined) {
         return { omitted: 'missing' };
     }
     if (size > Math.min(MAX_GREP_FILE_BYTES, budget)) {
@@ -254,7 +249,7 @@ async function read(
     }
     let buf: Buffer;
     try {
-        buf = await readFile(path);
+        buf = await store.readFile(file);
     } catch {
         return { omitted: 'unreadable' };
     }

@@ -97,14 +97,20 @@ limits… })`; `listen({ port, host = '127.0.0.1' })`.
   segment, else `u-<sha256>`.
 - **Memory**: `<root>/users/<user>/memory/`, copied from the seed (the project's memory,
   `memorySeed`, or none) the first time the user needs one — single-flight, tmp + rename, `seed.json`
-  recorded — then shared by that user's chats only.
+  recorded — then shared by that user's chats only. When the run plugin keeps the memory instead
+  (`ZenPlugin.memory`, a `MemoryTransport` to the host), no folder is made: the run remembers
+  through the host, so a user's chats on different servers share one memory, and an empty one is
+  seeded from the same seed.
 - bwrap hides the root, the seed, the zen home and the project from commands; their workspace and
   home are bound back in. `/opt/zenera/app` stays visible: commands' `zen` runs from it.
 - Limits: `maxRuns` overall, `maxUserRuns` per user.
 - Sandbox: `defaultSandbox()` — bwrap inside the agent image, podman anywhere else; or a factory.
-- `GET /api/status`: versions, auth mode, sandbox, image identity, root (`dir`, `version`, error),
-  memory seed. Debug routes only with `debug`.
-- Per-run plugins: `envRunPlugins()` (the MCP plugin, given the run's `x-zenera-mcp-token`).
+- `GET /api/status`: versions, `capabilities` (`plugin.run.v1`, `memory.plugin.v1`), auth mode,
+  sandbox, image identity, root (`dir`, `version`, error), memory seed. Debug routes only with `debug`.
+- Per-run plugins: `envRunPlugins()` — the module `ZEN_RUN_PLUGIN` names (export `runPlugin`), else
+  the `…/mcp.mjs` in `ZEN_PLUGINS` (export `mcpPlugin`), given the run's `x-zenera-mcp-token` and
+  `ZEN_MCP_BROKER_URL`. Only that instance may keep the memory: the server opts its runs in
+  (`memoryPlugins`).
 - A run's browser: `x-zenera-browser-url` (a `ws(s)://` URL, e.g. zenera-app's browser pool with a
   token for the run) reaches the run's commands as `ZEN_BROWSER_URL` (`openEngine` `commandEnv`),
   which `zen page` connects to.

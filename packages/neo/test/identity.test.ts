@@ -135,7 +135,7 @@ describe('the config', () => {
     });
 
     it('refuses to forward what configures the host into a sandbox', () => {
-        for (const name of ['ZEN_PLUGINS', 'ZEN_SANDBOX_TOKEN']) {
+        for (const name of ['ZEN_PLUGINS', 'ZEN_RUN_PLUGIN', 'ZEN_SANDBOX_TOKEN']) {
             expect(() =>
                 parseConfig(`agents:\n  - name: solo\nsandbox:\n  env: [${name}]\n`, 'agents.yaml'),
             ).toThrow(new RegExp(`${name} configures the host`));

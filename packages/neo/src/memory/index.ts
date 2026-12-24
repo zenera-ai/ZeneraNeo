@@ -1,10 +1,9 @@
-import { readFile } from 'node:fs/promises';
 import type { Embedder } from '../embedding.ts';
 import type { IdClock } from '../ids.ts';
-import { forgetFile, hostPath, rememberFile, type FileBytes } from './files.ts';
+import type { FileBytes } from './files.ts';
 import { type MemoryGraph, type NodeDraft, type NodePatch, RevisionMismatch } from './graph.ts';
 import { recall } from './recall.ts';
-import type { MemoryStore } from './store.ts';
+import type { MemoryStorage } from './storage.ts';
 import {
     ALL_AGENTS,
     MEMORY_KINDS,
@@ -22,7 +21,8 @@ import {
 // ---------------------------------------------------------------------------
 // The memory, as the engine uses it
 //
-// `MemoryStore` knows how to persist a graph; this knows what the operations
+// A `MemoryStorage` (a local `MemoryStore`, or a host's `RemoteMemoryStore`)
+// knows how to persist a graph; this knows what the operations
 // mean. It owns the two things that must not drift: the vector for a node's
 // text, and the bytes of a remembered file.
 //
@@ -50,7 +50,7 @@ export const INLINE_FILE_BYTES = 32 * 1024;
 export const DUPLICATE_SCORE = 0.97;
 
 export interface MemoryIndexOptions {
-    store: MemoryStore;
+    store: MemoryStorage;
     /** absent ranks by term overlap and stores no vectors */
     embedder?: Embedder;
     /** the project's vocabulary, when it extends the built-in one */
@@ -109,7 +109,7 @@ export interface LoadedNode {
 }
 
 export class MemoryIndex {
-    readonly store: MemoryStore;
+    readonly store: MemoryStorage;
     readonly #embedder?: Embedder;
     readonly #kinds: ReadonlySet<string>;
     readonly #relations: ReadonlySet<string>;
@@ -134,8 +134,8 @@ export class MemoryIndex {
     }
 
     /** Catches up with what other runs committed to the same memory. */
-    refresh(): void {
-        this.store.refresh();
+    async refresh(): Promise<void> {
+        await this.store.refresh();
     }
 
     /**
@@ -151,7 +151,7 @@ export class MemoryIndex {
         opts: { stale?: boolean } = {},
     ): Promise<Recollection> {
         const vector = query.text ? await this.#embed([query.text], 'query') : undefined;
-        this.refresh();
+        await this.refresh();
         return recall({
             graph: this.graph,
             query,
@@ -187,7 +187,7 @@ export class MemoryIndex {
         clock: IdClock,
     ): Promise<LoadedNode[]> {
         const at = clock.now();
-        this.refresh();
+        await this.refresh();
         for (const id of ids) {
             const node = this.graph.get(id);
             // Indistinguishable from "no such node" on purpose: a refusal that
@@ -205,7 +205,7 @@ export class MemoryIndex {
         // read-only recall rewrite the graph every other run is reading.
         const touched = this.store.readOnly
             ? this.graph.untracked(touch)
-            : this.store.write(() => {
+            : await this.store.write(() => {
                   // Forgotten by another run since the check above.
                   const missing = ids.find((id) => !this.graph.has(id));
                   if (missing) {
@@ -221,7 +221,7 @@ export class MemoryIndex {
                 node,
                 content:
                     file && file.bytes <= INLINE_FILE_BYTES
-                        ? await readFile(hostPath(this.store.dir, file), 'utf8')
+                        ? (await this.store.readFile(file)).toString('utf8')
                         : undefined,
             });
         }
@@ -238,7 +238,7 @@ export class MemoryIndex {
         id: string,
         sees: readonly string[],
     ): Promise<{ file: MemoryFile; bytes: Buffer }> {
-        this.refresh();
+        await this.refresh();
         const node = this.graph.get(id);
         if (!node || !visible(node, sees)) {
             throw new MemoryError(
@@ -252,7 +252,7 @@ export class MemoryIndex {
                 'only nodes committed with a `file` have one to copy',
             );
         }
-        return { file: node.file, bytes: await readFile(hostPath(this.store.dir, node.file)) };
+        return { file: node.file, bytes: await this.store.readFile(node.file) };
     }
 
     async commit(tx: MemoryTransaction, opts: CommitOptions): Promise<CommitResult> {
@@ -262,7 +262,7 @@ export class MemoryIndex {
             throw new MemoryError('a commit needs at least one node or edge');
         }
 
-        this.refresh();
+        await this.refresh();
         const plan = this.#plan(nodes, edges, opts);
         const vectors = await this.#embed(
             plan.embed.map((e) => e.text),
@@ -277,12 +277,12 @@ export class MemoryIndex {
         const written: MemoryFile[] = [];
         try {
             for (const item of plan.files) {
-                const file = await rememberFile(this.store.dir, item.file, item.id);
+                const file = await this.store.putFile(item.file, item.id);
                 written.push(file);
                 item.target.file = file;
             }
         } catch (err) {
-            await Promise.all(written.map((f) => forgetFile(this.store.dir, f)));
+            await Promise.all(written.map((f) => this.store.dropFile(f)));
             throw err;
         }
 
@@ -290,11 +290,23 @@ export class MemoryIndex {
         let created = 0;
         let updated = 0;
         let merged = 0;
+        let applied = plan;
         try {
-            this.store.write(() => {
-                this.#recheck(plan);
-                merged = this.#merge(plan, vector, opts.sees);
-                for (const item of plan.nodes) {
+            await this.store.write(() => {
+                // From the plan as made, each time: a storage that lost a race
+                // runs this again, and `#merge` reshapes what it is given.
+                applied = {
+                    ...plan,
+                    ids: { ...plan.ids },
+                    nodes: [...plan.nodes],
+                    edges: [...plan.edges],
+                    embed: [...plan.embed],
+                };
+                created = 0;
+                updated = 0;
+                this.#recheck(applied);
+                merged = this.#merge(applied, vector, opts.sees);
+                for (const item of applied.nodes) {
                     if (item.existing) {
                         this.graph.update(item.id, item.patch, at);
                         updated++;
@@ -303,10 +315,10 @@ export class MemoryIndex {
                         created++;
                     }
                 }
-                for (const edge of plan.edges) {
+                for (const edge of applied.edges) {
                     this.graph.link(edge.source, edge.target, edge.relation, at);
                 }
-                for (const e of plan.embed) {
+                for (const e of applied.embed) {
                     const v = vector.get(e.id);
                     if (v) {
                         this.store.vectors?.set(e.id, v);
@@ -314,15 +326,15 @@ export class MemoryIndex {
                 }
             });
         } catch (err) {
-            await Promise.all(written.map((f) => forgetFile(this.store.dir, f)));
+            await Promise.all(written.map((f) => this.store.dropFile(f)));
             throw err;
         }
 
         return {
-            ids: plan.ids,
+            ids: applied.ids,
             created,
             updated,
-            edges: plan.edges.length,
+            edges: applied.edges.length,
             files: plan.files.length,
             merged,
         };
@@ -430,7 +442,7 @@ export class MemoryIndex {
     }
 
     async forget(ids: readonly string[], sees: readonly string[]): Promise<MemoryNode[]> {
-        this.refresh();
+        await this.refresh();
         const doomed = ids.map((id) => {
             const node = this.graph.get(id);
             if (!node || !visible(node, sees)) {
@@ -439,7 +451,7 @@ export class MemoryIndex {
             return node;
         });
         // Gone already is what was asked for, so another run beating this one to it is fine.
-        const removed = this.store.write(() =>
+        const removed = await this.store.write(() =>
             doomed.filter((node) => {
                 this.store.vectors?.remove(node.id);
                 return this.graph.forget(node.id) !== undefined;
@@ -448,7 +460,7 @@ export class MemoryIndex {
         // Bytes after the graph: a node naming a missing file is worse than a stray file.
         for (const node of removed) {
             if (node.file) {
-                await forgetFile(this.store.dir, node.file);
+                await this.store.dropFile(node.file);
             }
         }
         return doomed;

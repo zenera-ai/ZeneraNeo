@@ -84,6 +84,7 @@ export function isHostOnlyEnv(name: string): boolean {
     return (
         isIdentityEnv(name) ||
         name === 'ZEN_PLUGINS' ||
+        name === 'ZEN_RUN_PLUGIN' ||
         name === 'ZEN_GATEWAY_KEY' ||
         name.startsWith(SANDBOX_SERVICE_ENV_PREFIX) ||
         name.startsWith(MCP_ENV_PREFIX)

@@ -1,6 +1,4 @@
-import { readFile, stat } from 'node:fs/promises';
-import { hostPath } from './files.ts';
-import type { MemoryStore } from './store.ts';
+import type { MemoryStorage } from './storage.ts';
 import type { MemoryEdge, MemoryFile, MemoryNode } from './types.ts';
 
 // ---------------------------------------------------------------------------
@@ -93,7 +91,7 @@ export interface MemorySlice {
  * slice: a node's degree is a fact about the memory, not about the cut.
  */
 export async function buildMemorySlice(
-    store: MemoryStore,
+    store: MemoryStorage,
     ids: readonly string[],
     opts: Pick<MemoryReportOptions, 'maxContentBytes'> = {},
 ): Promise<MemorySlice> {
@@ -113,7 +111,7 @@ export async function buildMemorySlice(
 }
 
 export async function buildMemoryReport(
-    store: MemoryStore,
+    store: MemoryStorage,
     opts: MemoryReportOptions = {},
 ): Promise<MemoryReport> {
     const graph = store.graph;
@@ -126,7 +124,7 @@ export async function buildMemoryReport(
     const vectors = store.vectors;
     return {
         title: opts.title ?? 'Memory',
-        dir: store.dir,
+        dir: store.location,
         generatedAt: (opts.now ?? (() => new Date().toISOString()))(),
         embedding: store.embedding,
         vectors: vectors
@@ -150,7 +148,7 @@ function degrees(edges: readonly MemoryEdge[]): Map<string, number> {
 
 /** Files are read in parallel: one memory can hold hundreds, independently. */
 async function inline(
-    store: MemoryStore,
+    store: MemoryStorage,
     nodes: readonly MemoryNode[],
     degree: Map<string, number>,
     stale: Set<string>,
@@ -161,7 +159,7 @@ async function inline(
             ...plain(n),
             stale: stale.has(n.id),
             degree: degree.get(n.id) ?? 0,
-            ...(n.file ? await body(store.dir, n.file, limit) : {}),
+            ...(n.file ? await body(store, n.file, limit) : {}),
         })),
     );
 }
@@ -190,15 +188,12 @@ function plain(n: MemoryNode): Omit<ReportNode, 'stale' | 'degree'> {
  * the node look contentless.
  */
 async function body(
-    dir: string,
+    store: MemoryStorage,
     file: MemoryFile,
     limit: number,
 ): Promise<Pick<ReportNode, 'content' | 'image' | 'omitted'>> {
-    const path = hostPath(dir, file);
-    let size: number;
-    try {
-        size = (await stat(path)).size;
-    } catch {
+    const size = await store.fileSize(file);
+    if (size === undefined) {
         return { omitted: 'missing' };
     }
     if (size > limit) {
@@ -206,7 +201,7 @@ async function body(
     }
     let buf: Buffer;
     try {
-        buf = await readFile(path);
+        buf = await store.readFile(file);
     } catch {
         return { omitted: 'unreadable' };
     }

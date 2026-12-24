@@ -466,7 +466,7 @@ async function execute(
     try {
         engine = await openEngineFor(
             store.sessionFor(t),
-            memory ? await store.engineMemoryDir(t) : undefined,
+            memory ? () => store.engineMemoryDir(t) : undefined,
             user,
             access,
         );

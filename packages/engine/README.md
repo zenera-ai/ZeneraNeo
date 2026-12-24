@@ -93,6 +93,16 @@ const service: ZenPlugin = {
 The engine's `preflight` still runs; a host that wants the image ready before the first turn calls
 `setup.sandbox.prepare()` there (`allowBuild: false` when images are built elsewhere).
 
+A plugin can keep the memory instead of a directory on this machine: `memory(ctx)` returns a
+`MemoryTransport` — plain JSON rows (snapshot, changes since a sequence number, writes based on one,
+and remembered files) to a host that keeps them — or nothing. The engine reads it into a
+`RemoteMemoryStore` and the agents remember through it as through a local one, so runs on
+different machines share one memory. It is asked only when the host allows it (`memoryPlugins:
+true`) and the project has a memory; at most one plugin may answer. `memorySeed` starts an empty
+one from a local graph, and `localMemoryDir` is called only when no plugin answered. A host that
+cannot be reached when the run starts is read on first use: memory tools fail until it answers,
+and nothing is written locally instead.
+
 A plugin can add text to every agent's system prompt: `instructions(ctx)` is asked once when the
 engine opens, after `tools`, and what it returns is appended after the skill index
 (`RunnerOptions.hostInstructions`), e.g. what the host lets the run reach on the network. Nothing

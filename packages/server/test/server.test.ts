@@ -17,7 +17,13 @@ import {
     type SandboxOptions,
 } from '@zenera/sandbox';
 import { runtimeDir } from '@zenera/engine';
-import { MemoryStore, isMemory, isRequestManifest, type AgentState } from '@zenera/neo';
+import {
+    MemoryStore,
+    isMemory,
+    isRequestManifest,
+    type AgentState,
+    type MemoryTransport,
+} from '@zenera/neo';
 import { spawnSync } from 'node:child_process';
 import { generateKeyPairSync, randomUUID, sign, type KeyObject } from 'node:crypto';
 import { once } from 'node:events';
@@ -37,8 +43,10 @@ import { join } from 'node:path';
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 import {
     createServer,
+    envRunPlugins,
     LAYOUT_VERSION,
     openLayout,
+    runPluginPath,
     SEED_FILE,
     StaleGenerationError,
     stopAllRuns,
@@ -1932,5 +1940,106 @@ describe('user state', () => {
         expect((await turn(url, randomUUID())).status).toBe(200);
         const over = await turn(url, randomUUID());
         expect(over.status).toBe(507);
+    });
+});
+
+describe('a run plugin that keeps the memory', () => {
+    // The same project, its agent remembering.
+    const rememberingDir = join(root, 'remembering');
+    mkdirSync(rememberingDir, { recursive: true });
+    writeFileSync(
+        join(rememberingDir, 'agents.yaml'),
+        readFileSync(join(projectDir, 'agents.yaml'), 'utf8').replace(
+            '      tools: [run_command]\n',
+            '      tools: [run_command]\n      memory: true\n',
+        ),
+    );
+
+    /** A host that keeps an empty memory and counts what it is asked. */
+    function keeper() {
+        const asked: string[] = [];
+        const transport: MemoryTransport = {
+            location: 'the host',
+            snapshot: async () => {
+                asked.push('snapshot');
+                return { seq: 0, nodes: [], edges: [], vectors: [] };
+            },
+            changes: async () => {
+                asked.push('changes');
+                return { seq: 0, forgotten: [], nodes: [], edges: [], vectors: [] };
+            },
+            write: async () => ({ ok: true, seq: 1 }),
+            putFile: async () => undefined,
+            readFile: async () => undefined,
+            dropFile: async () => undefined,
+        };
+        return { asked, transport };
+    }
+
+    it('remembers through the plugin given the run’s token, never in the user’s folder', async () => {
+        const kept = keeper();
+        const tokens: (string | null)[] = [];
+        const { url, serverRoot } = await start({
+            projectDir: rememberingDir,
+            plugins: async ({ mcpToken }) => {
+                tokens.push(mcpToken);
+                return mcpToken ? [{ name: 'host', memory: () => kept.transport }] : [];
+            },
+        });
+        const thread = randomUUID();
+        const res = await call(`${url}/api/sessions/${thread}/runs`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json', 'x-zenera-mcp-token': 'run-token' },
+            body: JSON.stringify({ messages: [{ id: 'm1', role: 'user', content: 'say hello' }] }),
+        });
+        const evs = await events(res);
+        expect(evs.at(-1)?.type).toBe(EventType.RUN_FINISHED);
+        expect(tokens).toEqual(['run-token']);
+        expect(kept.asked[0]).toBe('snapshot');
+        expect(existsSync(join(serverRoot, 'users', ANN, 'memory'))).toBe(false);
+    });
+
+    it('keeps the user’s own graph when no plugin keeps the memory', async () => {
+        const { url, serverRoot } = await start({ projectDir: rememberingDir });
+        await turn(url, randomUUID());
+        expect(existsSync(join(serverRoot, 'users', ANN, 'memory'))).toBe(true);
+    });
+});
+
+describe('the run plugin', () => {
+    it('is ZEN_RUN_PLUGIN, else the mcp.mjs that ZEN_PLUGINS names', () => {
+        expect(
+            runPluginPath({
+                ZEN_RUN_PLUGIN: '/opt/p/zenera.mjs',
+                ZEN_PLUGINS: '/opt/p/mcp.mjs',
+            }),
+        ).toBe('/opt/p/zenera.mjs');
+        expect(runPluginPath({ ZEN_PLUGINS: '/opt/p/other.mjs, /opt/p/mcp.mjs' })).toBe(
+            '/opt/p/mcp.mjs',
+        );
+        expect(runPluginPath({ ZEN_PLUGINS: '/opt/p/other.mjs' })).toBe('');
+    });
+
+    it('makes each run’s instance from `runPlugin`, or `mcpPlugin` in an older module', async () => {
+        const dir = mkdtempSync(join(root, 'run-plugin-'));
+        const made = (exported: string) => {
+            const file = join(dir, `${exported}.mjs`);
+            writeFileSync(
+                file,
+                `export function ${exported}(o) { return { name: '${exported}:' + o.token }; }\n`,
+            );
+            return file;
+        };
+        const fresh = envRunPlugins({
+            ZEN_RUN_PLUGIN: made('runPlugin'),
+            ZEN_MCP_BROKER_URL: 'http://broker',
+        });
+        expect((await fresh({ mcpToken: 't1' })).map((p) => p.name)).toEqual(['runPlugin:t1']);
+        expect(await fresh({ mcpToken: null })).toEqual([]);
+        const older = envRunPlugins({
+            ZEN_RUN_PLUGIN: made('mcpPlugin'),
+            ZEN_MCP_BROKER_URL: 'http://broker',
+        });
+        expect((await older({ mcpToken: 't2' })).map((p) => p.name)).toEqual(['mcpPlugin:t2']);
     });
 });

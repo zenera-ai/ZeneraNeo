@@ -1,10 +1,21 @@
 import { existsSync } from 'node:fs';
-import { cp, mkdir } from 'node:fs/promises';
+import { cp, mkdir, readFile, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { DatabaseSync, type StatementSync } from 'node:sqlite';
+import {
+    FILES_DIR,
+    forgetFile,
+    hostPath,
+    rememberFile,
+    type FileBytes,
+    type RememberOptions,
+} from './files.ts';
 import { MemoryGraph } from './graph.ts';
-import { MemoryError, type MemoryEdgeAttrs, type MemoryNode } from './types.ts';
+import type { MemoryStorage } from './storage.ts';
+import { MemoryError, type MemoryEdgeAttrs, type MemoryFile, type MemoryNode } from './types.ts';
 import { VectorBlock } from './vectors.ts';
+
+export { FILES_DIR } from './files.ts';
 
 // ---------------------------------------------------------------------------
 // What a memory is, on disk
@@ -34,7 +45,6 @@ import { VectorBlock } from './vectors.ts';
 export const MEMORY_VERSION = 2;
 
 export const MEMORY_DB = 'memory.db';
-export const FILES_DIR = 'files';
 /** The version 1 graph; present without a database, it means the memory needs migrating. */
 export const LEGACY_GRAPH_FILE = 'graph.json';
 
@@ -104,7 +114,7 @@ interface VectorRow {
     data: Uint8Array;
 }
 
-export class MemoryStore {
+export class MemoryStore implements MemoryStorage {
     readonly dir: string;
     readonly readOnly: boolean;
     #graph = new MemoryGraph();
@@ -158,6 +168,10 @@ export class MemoryStore {
         return store;
     }
 
+    get location(): string {
+        return this.dir;
+    }
+
     get graph(): MemoryGraph {
         return this.#graph;
     }
@@ -191,6 +205,26 @@ export class MemoryStore {
 
     filePath(name: string): string {
         return join(this.dir, FILES_DIR, name);
+    }
+
+    putFile(file: FileBytes, id: string, opts?: RememberOptions): Promise<MemoryFile> {
+        return rememberFile(this.dir, file, id, opts);
+    }
+
+    async fileSize(file: Pick<MemoryFile, 'path'>): Promise<number | undefined> {
+        try {
+            return (await stat(hostPath(this.dir, file))).size;
+        } catch {
+            return undefined;
+        }
+    }
+
+    readFile(file: Pick<MemoryFile, 'path'>): Promise<Buffer> {
+        return readFile(hostPath(this.dir, file));
+    }
+
+    dropFile(file: Pick<MemoryFile, 'path'>): Promise<void> {
+        return forgetFile(this.dir, file);
     }
 
     /**

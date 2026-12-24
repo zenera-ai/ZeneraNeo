@@ -12,6 +12,7 @@ import {
     isOutOfCredits,
     ProviderError,
     type AgentState,
+    type MemoryTransport,
     type AnyTool,
     type BranchRef,
     type ModelErrorHandler,
@@ -80,6 +81,14 @@ export interface ZenPlugin {
     sandbox?(
         ctx: SandboxContext,
     ): SandboxProvider | undefined | Promise<SandboxProvider | undefined>;
+    /**
+     * Where this run's memory is kept, when not in a directory on this machine: a transport
+     * to the host that keeps it (`RemoteMemoryStore`), so runs on different machines share
+     * one memory. Asked once when the engine opens, only when the host allows it
+     * (`EngineOptions.memoryPlugins`) and the project has a memory; nothing means "not mine
+     * to say". At most one plugin may answer.
+     */
+    memory?(ctx: PluginContext): MemoryTransport | undefined | Promise<MemoryTransport | undefined>;
     /**
      * A model call failed, or the auto-recall embedding just before it: return
      * a `SuspendSpec` to suspend the run at that model call instead of failing
@@ -215,6 +224,40 @@ export async function resolveSandboxProvider(
             );
         }
         found = { provider, plugin };
+    }
+    return found;
+}
+
+/**
+ * The transport the one plugin that keeps the memory answered with, if any. Two
+ * answering is refused, for the same reason two sandbox providers are: which memory
+ * a user's runs remember into must not depend on the order plugins were listed in.
+ */
+export async function resolveMemoryTransport(
+    plugins: readonly ZenPlugin[],
+    ctx: PluginContext,
+): Promise<{ transport: MemoryTransport; plugin: ZenPlugin } | undefined> {
+    let found: { transport: MemoryTransport; plugin: ZenPlugin } | undefined;
+    for (const plugin of plugins) {
+        if (!plugin.memory) {
+            continue;
+        }
+        let transport: MemoryTransport | undefined;
+        try {
+            transport = await plugin.memory(ctx);
+        } catch (err) {
+            throw new Error(`plugin ${plugin.name}: ${message(err)}`);
+        }
+        if (!transport) {
+            continue;
+        }
+        if (found) {
+            throw new Error(
+                `plugins ${found.plugin.name} and ${plugin.name} both keep the memory — ` +
+                    'remove one of them from ZEN_PLUGINS',
+            );
+        }
+        found = { transport, plugin };
     }
     return found;
 }
