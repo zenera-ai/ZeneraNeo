@@ -365,8 +365,9 @@ run history. Ids look like `20260825-143012-a7f3`.
     workspace/          what the agent sees, unless --workspace said otherwise
     runs/<run-id>/      input.md, output.md, graph.mmd, meta.json (report.html on demand)
     .data/
-        state.json      the live, resumable state, rewritten after every run; a
+        state.json      the live, resumable state, rewritten after every step of a run; a
                         run's state is its first meta.json `snapshot.trajectoryLength` nodes
+        inflight.json   the tool call a run is executing, while it is
         session.json    when it was made, and the workspace it is rooted at
         blobs/
         sandbox/home/   /home/agent inside the container

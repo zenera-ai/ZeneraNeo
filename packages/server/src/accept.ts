@@ -42,7 +42,8 @@ export type DigestInput =
           attachments: readonly Pick<Attachment, 'position' | 'sha256' | 'size'>[];
       }
     | { kind: 'resume'; resume: readonly ResumeEntry[] }
-    | { kind: 'retry' };
+    | { kind: 'retry' }
+    | { kind: 'continue' };
 
 /** JSON with object keys sorted at every level and nothing undefined: equal values, equal text. */
 export function canonicalJson(value: unknown): string {
@@ -91,7 +92,9 @@ export function inputDigest(input: DigestInput): string {
                         payload: e.payload,
                     })),
                 }
-              : { v: 1, kind: 'retry', text: '', attachments: [], retry: true };
+              : input.kind === 'retry'
+                ? { v: 1, kind: 'retry', text: '', attachments: [], retry: true }
+                : { v: 1, kind: 'continue', text: '', attachments: [], continue: true };
     return `sha256:${createHash('sha256').update(canonicalJson(body)).digest('hex')}`;
 }
 

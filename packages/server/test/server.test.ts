@@ -28,6 +28,7 @@ import { spawnSync } from 'node:child_process';
 import { createHash, generateKeyPairSync, randomUUID, sign, type KeyObject } from 'node:crypto';
 import { once } from 'node:events';
 import {
+    cpSync,
     existsSync,
     mkdirSync,
     mkdtempSync,
@@ -654,6 +655,104 @@ describe('a turn', () => {
                 ),
             );
             expect(meta.lastFailure).toBeUndefined();
+        });
+    });
+
+    describe('a run whose process went away mid-call', () => {
+        /**
+         * A turn whose command never returns before the server's disk is copied: the copy is
+         * what a new process finds after a crash (the pod's disk survives, the process does not).
+         */
+        async function crashMidCall() {
+            let notify!: () => void;
+            const entered = new Promise<void>((resolve) => {
+                notify = resolve;
+            });
+            let release!: () => void;
+            const gate = new Promise<void>((resolve) => {
+                release = resolve;
+            });
+            const { url, serverRoot } = await start({
+                sandbox: (opts) => ({
+                    ...fakeSandbox(opts),
+                    exec: async (command) => {
+                        commands.push(command);
+                        notify();
+                        await gate;
+                        return { exit_code: 0, stdout: 'hello\n', stderr: '', duration_ms: 1 };
+                    },
+                }),
+            });
+            const thread = randomUUID();
+            commands.length = 0;
+            const response = await call(`${url}/api/sessions/${thread}/runs`, {
+                method: 'POST',
+                headers: { 'content-type': 'application/json' },
+                body: JSON.stringify({
+                    runId: 'r-crash',
+                    messages: [{ id: 'm1', role: 'user', content: 'charge me' }],
+                }),
+            });
+            await entered;
+            const data = join(serverRoot, 'users', ANN, 'sessions', thread, '.data');
+            // Saved at the step before the call, with the call it is making.
+            const saved = JSON.parse(readFileSync(join(data, 'state.json'), 'utf8')) as AgentState;
+            expect(saved.pendingToolCalls).toHaveLength(1);
+            expect(JSON.parse(readFileSync(join(data, 'inflight.json'), 'utf8'))).toMatchObject({
+                callId: saved.pendingToolCalls[0],
+                name: 'run_command',
+            });
+            const disk = mkdtempSync(join(root, 'crashed-'));
+            cpSync(serverRoot, disk, { recursive: true });
+            // The lock names this test's live pid; a crashed process's would be gone.
+            rmSync(join(disk, 'users', ANN, 'sessions', thread, '.lock'), { force: true });
+            release();
+            await events(response);
+            const restarted = await start({ root: disk });
+            return {
+                url: restarted.url,
+                thread,
+                data: join(disk, 'users', ANN, 'sessions', thread, '.data'),
+            };
+        }
+
+        const post = (url: string, thread: string, body: unknown) =>
+            call(`${url}/api/sessions/${thread}/runs`, {
+                method: 'POST',
+                headers: { 'content-type': 'application/json' },
+                body: JSON.stringify(body),
+            });
+
+        it('continue goes on from the saved step without making the cut-off call again', async () => {
+            const { url, thread, data } = await crashMidCall();
+            const status = await call(`${url}/api/sessions/${thread}/runs/r-crash/status`);
+            expect((await status.json()).state).toBe('interrupted');
+
+            const res = await post(url, thread, { continue: true });
+            expect(res.status).toBe(200);
+            const evs = await events(res);
+            expect(evs.at(-1)?.type).toBe(EventType.RUN_FINISHED);
+            expect(textOf(evs)).toContain('may or may not have taken effect');
+            expect(commands).toEqual(['echo hello']);
+            expect(existsSync(join(data, 'inflight.json'))).toBe(false);
+            for (let i = 0; i < 50 && (await activity(url)); i++) {
+                await new Promise((r) => setTimeout(r, 20));
+            }
+
+            const again = await post(url, thread, { continue: true });
+            expect(again.status).toBe(409);
+            expect(await again.json()).toMatchObject({ code: 'nothing_to_continue' });
+        });
+
+        it('a new message closes the cut-off call instead, then is answered', async () => {
+            const { url, thread } = await crashMidCall();
+            const { status, evs } = await turn(url, thread, ANN, 'never mind');
+            expect(status).toBe(200);
+            expect(evs.at(-1)?.type).toBe(EventType.RUN_FINISHED);
+            // The model is asked the new message, with the cut-off call already answered.
+            expect(lastAsked).toBe('never mind');
+            expect(commands).toEqual(['echo hello']);
+            expect(textOf(evs)).toContain('may or may not have taken effect');
         });
     });
 

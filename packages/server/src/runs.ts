@@ -6,7 +6,10 @@
 //   runsRouter(store)     - POST /:tid/runs (start a run and follow it; with AG-UI `resume`
 //                           entries instead of a message: continue a run that stopped suspended,
 //                           sent only by zenera-app's interrupt service; with `retry: true`: make
-//                           the model call a run stalled at again - RUN_ERROR model_unavailable),
+//                           the model call a run stalled at again - RUN_ERROR model_unavailable;
+//                           with `continue: true`: go on from the last step a run that stopped
+//                           part-way saved - its status `interrupted` - the call it was executing
+//                           getting an error result instead of running again),
 //                           POST /:tid/seen (the user saw the chat's failure: off the list's mark),
 //                           GET /:tid/runs/:runId/events
 //                           (follow a run, or replay it once ended), POST /:tid/runs/:runId/cancel,
@@ -27,8 +30,8 @@
 //                           twice: its status (x-zenera-accept: async, 202) or its events
 //                           (followed or replayed, x-zenera-replay: 1). Refusals carry a `code`:
 //                           run_id_conflict, input_digest_mismatch, chat_busy, owner_busy,
-//                           not_waiting, nothing_to_retry, too_many_runs, draining, stopping,
-//                           upload_gone, attachment_mismatch, claim_failed
+//                           not_waiting, nothing_to_retry, nothing_to_continue, too_many_runs,
+//                           draining, stopping, upload_gone, attachment_mismatch, claim_failed
 //                           GET /:tid/runs/:runId/status (run.status.v1: a run's state by its
 //                           record; 404 unknown_run),
 //   runDebugRouter(store) - GET /:tid/runs, /:tid/runs/:runId, /:tid/runs/:runId/report: the
@@ -59,7 +62,7 @@ import {
     type RunIdentity,
     type UploadedFile,
 } from '@zenera/engine';
-import { turns, type AgentEvent } from '@zenera/neo';
+import { stoppedMidRun, turns, type AgentEvent, type AgentState } from '@zenera/neo';
 import { Router, type Request, type Response } from 'express';
 import { randomUUID } from 'node:crypto';
 import { existsSync, readFileSync, rmSync } from 'node:fs';
@@ -307,7 +310,8 @@ function waitingOn(store: ChatStore, t: ChatThread): Set<string> {
     }
 }
 
-type Turn = { message: UserMessage } | { resume: ResumeEntry[] } | { retry: true };
+type Turn =
+    { message: UserMessage } | { resume: ResumeEntry[] } | { retry: true } | { continue: true };
 
 // Whether a thread's saved state stalled at a model call (`retry` makes it again).
 function stalled(store: ChatStore, t: ChatThread): boolean {
@@ -318,6 +322,21 @@ function stalled(store: ChatStore, t: ChatThread): boolean {
         return Boolean(state.stalled);
     } catch (err) {
         console.warn(`retry ${t.id}: reading its session state failed; nothing to retry`, err);
+        return false;
+    }
+}
+
+// Whether a thread's saved state is a run that stopped part-way (`continue` goes on from it).
+function midRun(store: ChatStore, t: ChatThread): boolean {
+    const session = store.existingSession(t);
+    if (!session || !existsSync(session.state)) return false;
+    try {
+        return stoppedMidRun(JSON.parse(readFileSync(session.state, 'utf8')) as AgentState);
+    } catch (err) {
+        console.warn(
+            `continue ${t.id}: reading its session state failed; nothing to continue`,
+            err,
+        );
         return false;
     }
 }
@@ -376,6 +395,13 @@ type RetryEngine = (
 function retryEngineFn(): RetryEngine {
     const fn = (engineLib as unknown as { retryEngine?: RetryEngine }).retryEngine;
     if (!fn) throw new Error('this zen version cannot retry a failed run; update zen');
+    return fn;
+}
+
+// The same for continue.
+function continueEngineFn(): RetryEngine {
+    const fn = (engineLib as unknown as { continueEngine?: RetryEngine }).continueEngine;
+    if (!fn) throw new Error('this zen version cannot continue an interrupted run; update zen');
     return fn;
 }
 
@@ -459,7 +485,8 @@ async function execute(
         ...('resume' in turn ? { resume: turn.resume } : {}),
         tools: [],
         context: [],
-        forwardedProps: 'retry' in turn ? { retry: true } : {},
+        forwardedProps:
+            'retry' in turn ? { retry: true } : 'continue' in turn ? { continue: true } : {},
     };
     log.append(translator.started(input));
     const maxMinutes = settings().maxRunMinutes;
@@ -516,7 +543,9 @@ async function execute(
                         onEvent,
                         controller.signal,
                     )
-                  : await retryEngineFn()(engine, onEvent, controller.signal);
+                  : 'retry' in turn
+                    ? await retryEngineFn()(engine, onEvent, controller.signal)
+                    : await continueEngineFn()(engine, onEvent, controller.signal);
         recordOutcome(run.record, outcome, before);
         const why = stopped();
         if (why) {
@@ -755,7 +784,9 @@ export function runsRouter(store: ChatStore): Router {
             ? { resume }
             : req.body?.retry === true
               ? { retry: true }
-              : { message: inputOf(req.body, Boolean(store.uploads)) };
+              : req.body?.continue === true
+                ? { continue: true }
+                : { message: inputOf(req.body, Boolean(store.uploads)) };
         // run.accept.v1: a caller that names the run and says what it asks may send it again.
         const digest =
             typeof req.body?.inputDigest === 'string' ? String(req.body.inputDigest) : undefined;
@@ -784,7 +815,9 @@ export function runsRouter(store: ChatStore): Router {
                     ? { kind: 'message', text: turn.message.text, attachments }
                     : 'resume' in turn
                       ? { kind: 'resume', resume: turn.resume }
-                      : { kind: 'retry' },
+                      : 'retry' in turn
+                        ? { kind: 'retry' }
+                        : { kind: 'continue' },
             );
             if (asked !== digest) {
                 throw Object.assign(
@@ -842,6 +875,14 @@ export function runsRouter(store: ChatStore): Router {
             res.status(409).json({
                 error: 'the last answer of this chat did not stop at a failed model call',
                 code: 'nothing_to_retry',
+            });
+            return;
+        }
+        // Continue only a run that stopped part-way, not one that ended or waits on a person.
+        if ('continue' in turn && !midRun(store, t)) {
+            res.status(409).json({
+                error: 'the last answer of this chat did not stop part-way',
+                code: 'nothing_to_continue',
             });
             return;
         }

@@ -284,6 +284,17 @@ If it is still failing then, the run ends with `RUN_ERROR` code
 `{ "retry": true }` makes the same call again and goes on (409 `nothing_to_retry`
 once a later run went first). A new message is answered from there too.
 
+A run saves the session state after every step (each model call, tool result,
+hand-off and join) and names the tool call it is executing in
+`.data/inflight.json`. A run whose process went away mid-run (its status
+`interrupted`) loses at most that step: `{ "continue": true }` goes on from the
+last step saved (409 `nothing_to_continue` when the last run ended, stalled or
+waits on a person). The call it was executing is not made again: it gets an
+error result saying it may or may not have taken effect, and the agent decides.
+Calls of the same answer it had not reached yet run as usual. A new message
+instead gives every call still pending that error result, then is answered.
+A run stopped between steps (a cancel, the server stopping) continues the same way.
+
 `GET /api/sessions` marks each session whose last run failed (an error, a
 time-out, an interrupted run; not a cancel) with `failed: { at, code, message }`,
 until `POST /api/sessions/:tid/seen` or the next run; otherwise `failed: null`.
@@ -329,8 +340,9 @@ run and says what it asks, so sending it again never runs it twice:
 `inputDigest` is `sha256:` and the hex SHA-256 of the canonical JSON (keys
 sorted, no spaces) of `{ v: 1, kind, text, attachments: [{ position, sha256,
 size }] }` for a message (`text`: its text parts joined by a newline, trimmed),
-with `kind: "resume"` and `resume: [{ interruptId, status, payload }]`, or
-`kind: "retry"` and `retry: true`, for the others (their `text` is `""` and
+with `kind: "resume"` and `resume: [{ interruptId, status, payload }]`,
+`kind: "retry"` and `retry: true`, or `kind: "continue"` and `continue: true`,
+for the others (their `text` is `""` and
 `attachments` `[]`). `inputDigest` from `@zenera/server` computes it. The
 `attachments` list names the message's files in order; it must match the
 message's parts (`422 attachment_mismatch`).
@@ -351,7 +363,8 @@ error, code }`; `state` is `claimed`, `preparing`, `running`, `suspended`,
 `finished`, `failed`, `cancelled`, `interrupted` or `timeout`; `404
 unknown_run` when no claim exists. Refusals carry a `code`: `run_id_conflict`
 (the id was used for another input), `input_digest_mismatch`, `chat_busy`,
-`owner_busy`, `not_waiting`, `nothing_to_retry`, `too_many_runs`, `draining`,
+`owner_busy`, `not_waiting`, `nothing_to_retry`, `nothing_to_continue`,
+`too_many_runs`, `draining`,
 `stopping`, `upload_gone`, `attachment_mismatch`, `claim_failed`.
 
 ### Files a chat names

@@ -95,7 +95,10 @@ it. Being _named_ is the registry's business, and a name the directory already
 has is not worth a file of its own to hold.
 
 One `state.json`, and a snapshot per run. The one under `.data/` is mutable - it
-is what `zen run` resumes from. Its trajectory only grows, so a finished run's
+is what `zen run` resumes from. A run rewrites it after every step, and names the
+tool call it is executing in `inflight.json`, so a process that goes away mid-run
+loses at most that step: the next turn gives that call an error result (it may or
+may not have taken effect) instead of making it again. Its trajectory only grows, so a finished run's
 state is its first `n` nodes: `meta.json` keeps that length, a digest of those
 nodes, and the rest of the state (`RunSnapshot`; `loadRunState` puts them back).
 That is what the report is built from and what makes a run reproducible after

@@ -5,6 +5,8 @@
 // `onModelError` (`site: 'llm'`): resume makes the call again, cancel ends the run, a new message
 // releases it, and nothing suspends once the answer started streaming or inside a fork branch.
 // A refused auto-recall embedding before the call suspends at that call too, and recalls again.
+// A run that stopped part-way (a crash mid-call, `stoppedMidRun`) continues from its saved step:
+// the cut-off call gets an `interrupted` error result instead of running twice.
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -14,8 +16,8 @@ import { isOutOfCredits, ProviderError } from '../src/failure.ts';
 import { MemoryIndex } from '../src/memory/index.ts';
 import { MemoryStore } from '../src/memory/store.ts';
 import type { Model, ModelRequest, ModelResponse } from '../src/model.ts';
-import { AgentRunner, SUPERSEDED_MESSAGE } from '../src/runner.ts';
-import { assertState, type AgentState } from '../src/state.ts';
+import { AgentRunner, INTERRUPTED_MESSAGE, SUPERSEDED_MESSAGE } from '../src/runner.ts';
+import { assertState, stoppedMidRun, type AgentState } from '../src/state.ts';
 import { suspend, tool, zeroUsage, type ToolCall } from '../src/types.ts';
 
 type Rule = (req: ModelRequest) => ModelResponse | undefined;
@@ -518,5 +520,85 @@ describe('suspending when the auto-recall before a model call is refused', () =>
         await expect(declined.runner.run('main', 'hello')).rejects.toThrow(/bad request/);
         expect(declined.world.asked).toEqual(['embed-small']);
         expect(declined.world.calls).toBe(0);
+    });
+});
+
+describe('a run that stopped part-way (a crash mid-call)', () => {
+    /** A tool that never returns the first time: the process goes away while it runs. */
+    function setupCrash() {
+        const world = { runs: 0 };
+        const charge = tool<Record<string, never>>({
+            name: 'charge',
+            description: 'Charges a card',
+            parameters: { type: 'object', properties: {} },
+            execute: () => {
+                world.runs++;
+                return world.runs === 1 ? new Promise(() => undefined) : { ok: true };
+            },
+        });
+        const model = new RuleModel(
+            (req) => {
+                const last = req.messages.at(-1);
+                return last?.role === 'tool' && last.name === 'charge'
+                    ? say(`tool said: ${last.content}`)
+                    : undefined;
+            },
+            (req) => (lastUser(req)?.includes('charge') ? call('charge') : undefined),
+            (req) => say(`you said: ${lastUser(req)}`),
+        );
+        const runner = new AgentRunner({ model });
+        runner.agent({ name: 'main', instructions: 'MAIN', tools: [charge] });
+        return { world, runner };
+    }
+
+    /** The state a host saved at the last step before the process went away, mid-call. */
+    async function crashed(runner: AgentRunner) {
+        const steps = runner.run('main', 'charge me')[Symbol.asyncIterator]();
+        for (let step = await steps.next(); !step.done; step = await steps.next()) {
+            const e = step.value;
+            if (e.type === 'before_tool_call') {
+                // The call starts, and never returns: the process goes away under it.
+                void steps.next();
+                await new Promise((r) => setTimeout(r, 0));
+                return { state: persist(e.state), callId: e.call.callId };
+            }
+        }
+        throw new Error('the call never started');
+    }
+
+    it('is told apart from runs that ended or wait on a person', async () => {
+        const { runner } = setupCrash();
+        const { state } = await crashed(runner);
+        expect(stoppedMidRun(state)).toBe(true);
+        expect(stoppedMidRun((await setup().runner.run('main', 'hi')).state)).toBe(false);
+        expect(stoppedMidRun((await setup().runner.run('main', 'github')).state)).toBe(false);
+    });
+
+    it('continues with the cut-off call answered as interrupted, not made again', async () => {
+        const { runner, world } = setupCrash();
+        const { state, callId } = await crashed(runner);
+        const res = await runner.resume(state, { interrupted: [callId] });
+        expect(res.stopReason).toBe('final');
+        expect(world.runs).toBe(1);
+        expect(res.output).toBe(`tool said: ${INTERRUPTED_MESSAGE}`);
+        expect(stoppedMidRun(res.state)).toBe(false);
+    });
+
+    it('runs a pending call it had not reached yet', async () => {
+        const { runner, world } = setupCrash();
+        const { state } = await crashed(runner);
+        const res = await runner.resume(state);
+        expect(world.runs).toBe(2);
+        expect(res.output).toBe('tool said: {"ok":true}');
+    });
+
+    it('a new message closes the cut-off call first, then is answered', async () => {
+        const { runner, world } = setupCrash();
+        const { state, callId } = await crashed(runner);
+        const res = await runner.send(state, 'never mind', { interrupted: [callId] });
+        expect(world.runs).toBe(1);
+        expect(res.output).toBe('you said: never mind');
+        const result = res.state.trajectory.find((n) => n.type === 'tool_result');
+        expect(result).toMatchObject({ callId, isError: true });
     });
 });

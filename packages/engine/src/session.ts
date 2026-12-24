@@ -32,8 +32,10 @@ export interface SessionPaths {
     /** what the agent can see and write */
     workspace: string;
     data: string;
-    /** the live, resumable state — rewritten after every run */
+    /** the live, resumable state — rewritten after every step of a run */
     state: string;
+    /** the tool call a run is executing now, if any (see `InflightCall`) */
+    inflight: string;
     blobs: string;
     runs: string;
     lock: string;
@@ -59,6 +61,7 @@ export function sessionPathsAt(dir: string): SessionPaths {
         workspace: join(dir, 'workspace'),
         data,
         state: join(data, 'state.json'),
+        inflight: join(data, 'inflight.json'),
         blobs: join(data, 'blobs'),
         runs: join(dir, 'runs'),
         lock: join(dir, '.lock'),

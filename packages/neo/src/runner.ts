@@ -285,11 +285,27 @@ export interface ResumeOptions<T = string, TCtx = unknown> extends RunOptions<T,
      * without an answer stays suspended: the run stops again at once.
      */
     answers?: Record<string, ResumeAnswer>;
+    /** See `SendOptions.interrupted`. */
+    interrupted?: readonly string[];
+}
+
+export interface SendOptions<T = string, TCtx = unknown> extends RunOptions<T, TCtx> {
+    /**
+     * Pending calls of a run that stopped part-way (`stoppedMidRun`) which must
+     * not run again: each gets `INTERRUPTED_MESSAGE` as an error result before
+     * the run goes on. Ids that are not pending, or wait on a person, are ignored.
+     */
+    interrupted?: readonly string[];
 }
 
 /** What a new message says to a call still waiting for a person. */
 export const SUPERSEDED_MESSAGE =
     'cancelled: the user sent a new message instead of answering this; continue without it';
+
+/** The result of a call that a stopped run cut off (`SendOptions.interrupted`). */
+export const INTERRUPTED_MESSAGE =
+    'error: the run stopped (a restart) before this call returned; it may or may not have ' +
+    'taken effect. Check before doing it again.';
 
 /** Internal: what a branch driver needs on top of the caller's options. */
 interface DriveOptions<T, TCtx> extends RunOptions<T, TCtx> {
@@ -410,7 +426,7 @@ export class AgentRunner<TCtx = unknown> {
     send<T = string>(
         state: AgentState,
         input: Input,
-        opts: RunOptions<T, TCtx> = {},
+        opts: SendOptions<T, TCtx> = {},
     ): RunStream<T> {
         return new RunStream<T>(this.#sendAndDrive(state, input, opts));
     }
@@ -424,7 +440,8 @@ export class AgentRunner<TCtx = unknown> {
         const declined = (state.suspended ?? []).some(
             (s) => s.site === 'llm' && opts.answers?.[s.callId]?.status === 'cancelled',
         );
-        const answered = yield* this.#answer(state, opts.answers ?? {}, opts);
+        const closed = yield* this.#interrupt(state, opts.interrupted ?? [], opts);
+        const answered = yield* this.#answer(closed, opts.answers ?? {}, opts);
         if (declined) {
             return yield* this.#finish(answered, undefined, 'aborted');
         }
@@ -434,15 +451,45 @@ export class AgentRunner<TCtx = unknown> {
     async *#sendAndDrive<T>(
         state: AgentState,
         input: Input,
-        opts: RunOptions<T, TCtx>,
+        opts: SendOptions<T, TCtx>,
     ): AsyncGenerator<AgentEvent, RunResult<T>> {
+        const closed = yield* this.#interrupt(state, opts.interrupted ?? [], opts);
         const cancel: Record<string, ResumeAnswer> = {};
-        for (const s of state.suspended ?? []) {
+        for (const s of closed.suspended ?? []) {
             cancel[s.callId] = { status: 'cancelled', message: SUPERSEDED_MESSAGE };
         }
-        const answered = yield* this.#answer(state, cancel, opts);
+        const answered = yield* this.#answer(closed, cancel, opts);
         const next = await Kernel.applyUserInput(answered, input, this.#env(opts));
         return yield* this.#drive(next, opts);
+    }
+
+    /** Gives each cut-off call (`SendOptions.interrupted`) its error result. */
+    async *#interrupt<T>(
+        initial: AgentState,
+        callIds: readonly string[],
+        opts: RunOptions<T, TCtx>,
+    ): AsyncGenerator<AgentEvent, AgentState> {
+        const env = this.#env(opts);
+        const waiting = new Set((initial.suspended ?? []).map((s) => s.callId));
+        let state = initial;
+        for (const callId of callIds) {
+            if (!state.pendingToolCalls.includes(callId) || waiting.has(callId)) {
+                continue;
+            }
+            const was = state;
+            state = await Kernel.applyToolResult(
+                state,
+                callId,
+                { output: INTERRUPTED_MESSAGE, isError: true },
+                env,
+            );
+            const node = appended(was, state).find((n) => n.type === 'tool_result');
+            if (node) {
+                yield tag(state, undefined, { type: 'after_tool_call', state, node });
+                this.#toolResult(node, state, undefined);
+            }
+        }
+        return state;
     }
 
     /** Applies answers to suspended calls; answers to anything else are ignored. */

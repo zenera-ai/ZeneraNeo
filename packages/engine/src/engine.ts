@@ -12,6 +12,7 @@ import {
     fileTools,
     identityFromEnv,
     identityTools,
+    isCheckpoint,
     isMemory,
     lastText,
     loadProject,
@@ -21,6 +22,7 @@ import {
     renderReportHtml,
     sandboxTools,
     seedMemory,
+    stoppedMidRun,
     turns,
     type AgentEvent,
     type AgentProject,
@@ -31,9 +33,10 @@ import {
     type MemoryIndex,
     type RunIdentity,
     type RunResult,
+    type RunStream,
     type SandboxFactory,
 } from '@zenera/neo';
-import { existsSync, mkdirSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -658,7 +661,8 @@ export function envelope(engine: Engine, outcome: RunOutcome): Record<string, un
 /**
  * One turn. The session's state decides whether this starts a run or continues
  * one — which is the whole of what `resume` used to be, and why it is not a
- * command.
+ * command. A run that stopped part-way (a crash) is not taken up again: its
+ * calls still pending get an error result, and the message is answered after.
  */
 export async function runEngine(
     engine: Engine,
@@ -667,16 +671,14 @@ export async function runEngine(
     signal?: AbortSignal,
 ): Promise<RunOutcome> {
     const startedAt = new Date();
-    const stream = engine.state
-        ? engine.runner.send<string>(engine.state, input, { signal })
+    const state = engine.state;
+    const stream = state
+        ? engine.runner.send<string>(state, input, {
+              signal,
+              interrupted: stoppedMidRun(state) ? state.pendingToolCalls : [],
+          })
         : engine.runner.run<string>(engine.project.entry, input, { signal });
-
-    if (onEvent) {
-        for await (const event of stream) {
-            onEvent(event);
-        }
-    }
-    const result = await stream.final();
+    const result = await drive(engine, stream, onEvent);
     const durationMs = Date.now() - startedAt.getTime();
 
     engine.state = result.state;
@@ -709,7 +711,13 @@ export async function resumeEngine(
     const input = `(resumed: ${Object.entries(answers)
         .map(([id, a]) => `${id} ${a.status}`)
         .join(', ')})`;
-    return continueEngine(engine, engine.state, input, { answers, signal }, onEvent);
+    return goOn(
+        engine,
+        engine.state,
+        input,
+        { answers, interrupted: inflightCalls(engine.session), signal },
+        onEvent,
+    );
 }
 
 /**
@@ -726,24 +734,46 @@ export async function retryEngine(
     if (!engine.state || !stall) {
         throw usageError('the last run of this session did not stop at a failed model call');
     }
-    return continueEngine(engine, engine.state, `(retried: ${stall.callId})`, { signal }, onEvent);
+    return goOn(engine, engine.state, `(retried: ${stall.callId})`, { signal }, onEvent);
 }
 
-async function continueEngine(
+/**
+ * Continues a session whose last run stopped part-way (`stoppedMidRun`: the
+ * process went away, or it was stopped or cancelled between steps) from the
+ * last step it saved. The tool call it was executing then is not made again: it
+ * gets an error result saying it may or may not have taken effect. Calls of the
+ * same answer it had not reached yet run as usual. Recorded like any other turn.
+ */
+export async function continueEngine(
+    engine: Engine,
+    onEvent?: (event: AgentEvent) => void,
+    signal?: AbortSignal,
+): Promise<RunOutcome> {
+    if (!engine.state || !stoppedMidRun(engine.state)) {
+        throw usageError('the last run of this session did not stop part-way');
+    }
+    return goOn(
+        engine,
+        engine.state,
+        '(continued)',
+        { interrupted: inflightCalls(engine.session), signal },
+        onEvent,
+    );
+}
+
+async function goOn(
     engine: Engine,
     state: AgentState,
     input: string,
-    opts: { answers?: Record<string, ResumeAnswer>; signal?: AbortSignal },
+    opts: {
+        answers?: Record<string, ResumeAnswer>;
+        interrupted?: readonly string[];
+        signal?: AbortSignal;
+    },
     onEvent?: (event: AgentEvent) => void,
 ): Promise<RunOutcome> {
     const startedAt = new Date();
-    const stream = engine.runner.resume<string>(state, opts);
-    if (onEvent) {
-        for await (const event of stream) {
-            onEvent(event);
-        }
-    }
-    const result = await stream.final();
+    const result = await drive(engine, engine.runner.resume<string>(state, opts), onEvent);
     const durationMs = Date.now() - startedAt.getTime();
     engine.state = result.state;
     const outcome = await record(engine, input, result, startedAt, durationMs);
@@ -755,6 +785,88 @@ async function continueEngine(
         );
     }
     return outcome;
+}
+
+/** The tool call a run was executing when it last saved (`SessionPaths.inflight`). */
+export interface InflightCall {
+    callId: string;
+    name: string;
+    startedAt: string;
+}
+
+/** The call a run that went away was executing, if it was executing one. */
+export function readInflight(session: SessionPaths): InflightCall | undefined {
+    let text: string;
+    try {
+        text = readFileSync(session.inflight, 'utf8');
+    } catch (err) {
+        // No marker: the run was between calls, or ended and removed it.
+        if ((err as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
+        throw err;
+    }
+    try {
+        const call = JSON.parse(text) as Partial<InflightCall>;
+        return typeof call.callId === 'string' ? (call as InflightCall) : undefined;
+    } catch (err) {
+        console.warn(`session ${session.id}: ${session.inflight} is unreadable; ignored`, err);
+        return undefined;
+    }
+}
+
+function inflightCalls(session: SessionPaths): string[] {
+    const call = readInflight(session);
+    return call ? [call.callId] : [];
+}
+
+/**
+ * Takes a run to its end, saving it as it goes: the state after every step of
+ * the trunk (a branch's work reaches the trunk at its join), and the tool call
+ * being executed, so a process that goes away mid-run loses at most that step.
+ */
+async function drive(
+    engine: Engine,
+    stream: RunStream<string>,
+    onEvent?: (event: AgentEvent) => void,
+): Promise<RunResult<string>> {
+    const { session } = engine;
+    let saved: AgentState | undefined;
+    const save = (event: AgentEvent): void => {
+        if (!isCheckpoint(event) || event.branch) return;
+        if (
+            event.type === 'run_finished' ||
+            event.type === 'branch_started' ||
+            event.type === 'branch_finished'
+        ) {
+            return;
+        }
+        // Every step makes a new state object: the same one is already on disk.
+        if (event.state !== saved) {
+            writeJson(session.state, event.state, 0o644);
+            saved = event.state;
+        }
+        if (event.type === 'before_tool_call') {
+            const call: InflightCall = {
+                callId: event.call.callId,
+                name: event.call.name,
+                startedAt: new Date().toISOString(),
+            };
+            writeJson(session.inflight, call, 0o644);
+        } else if (event.type === 'after_tool_call') {
+            rmSync(session.inflight, { force: true });
+        }
+    };
+    for await (const event of stream) {
+        try {
+            save(event);
+        } catch (err) {
+            console.warn(
+                `run ${session.id}: saving its ${event.type} step failed; the run goes on`,
+                err,
+            );
+        }
+        onEvent?.(event);
+    }
+    return stream.final();
 }
 
 /**
@@ -771,6 +883,7 @@ async function record(
 ): Promise<RunOutcome> {
     const { session } = engine;
     writeJson(session.state, result.state, 0o644);
+    rmSync(session.inflight, { force: true });
 
     const meta = await readSessionMeta(session);
     meta.lastRunAt = new Date().toISOString();

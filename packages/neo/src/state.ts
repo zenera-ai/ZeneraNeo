@@ -137,6 +137,28 @@ export function turns(state: AgentState): number {
     return state.trajectory.filter((n) => n.type === 'llm_call').length;
 }
 
+/**
+ * Whether a saved state is a run that stopped part-way: a crash, a stop or a
+ * cancel between steps. Not one that ended (done, failed), stalled at a model
+ * call (`resume` retries it) or waits on a person (only its answers go on).
+ * `runner.resume` continues it from its last step.
+ */
+export function stoppedMidRun(state: AgentState): boolean {
+    if (state.phase === 'done' || state.phase === 'failed' || state.stalled) {
+        return false;
+    }
+    const suspended = state.suspended ?? [];
+    if (suspended.some((s) => s.site === 'llm')) {
+        return false;
+    }
+    const waiting = new Set(suspended.map((s) => s.callId));
+    const waitsOnly =
+        waiting.size > 0 &&
+        state.pendingToolCalls.every((id) => waiting.has(id)) &&
+        !state.pendingFork?.branches.length;
+    return !waitsOnly;
+}
+
 export function usageOf(state: AgentState): TokenUsage {
     return totalUsage(state.trajectory);
 }
