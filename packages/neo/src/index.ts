@@ -1,4 +1,7 @@
+/** @zenera/neo public entry point. SDK, engine and server consumers import the runner,
+ * Kernel state transitions, tools and portable contract helpers from here. */
 export * from './agent.ts';
+export * from './contract.ts';
 export * from './architecture.ts';
 export * from './embedding.ts';
 export * from './embeddings/index.ts';

@@ -1,4 +1,4 @@
-// Run acceptance (run.accept.v1, attachments.manifest.v1; ZeneraLite
+// @zenera/server run acceptance (run.accept.v1, attachments.manifest.v1, contract.output.v1; ZeneraLite
 // doc/plans/agent-runtime-contract.md section 3): what lets a caller send the same turn again
 // without it running twice. The caller names the run (`runId`), says what it asks with a digest
 // of the input (`inputDigest`), and lists the message's files in order (`attachments`); the
@@ -11,6 +11,7 @@
 //   attachmentsOf     - the request's file list, checked against the message's parts
 //   DigestInput, Attachment
 import type { ResumeEntry } from '@ag-ui/core';
+import type { OutputContract } from '@zenera/neo';
 import { createHash } from 'node:crypto';
 import { HttpError } from './http.ts';
 
@@ -38,6 +39,7 @@ export interface Attachment {
 export type DigestInput =
     | {
           kind: 'message';
+          contract?: OutputContract;
           text: string;
           attachments: readonly Pick<Attachment, 'position' | 'sha256' | 'size'>[];
       }
@@ -73,6 +75,7 @@ export function inputDigest(input: DigestInput): string {
             ? {
                   v: 1,
                   kind: 'message',
+                  contract: input.contract,
                   text: input.text,
                   attachments: input.attachments.map((a) => ({
                       position: a.position,

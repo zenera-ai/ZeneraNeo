@@ -1,3 +1,7 @@
+/**
+ * Memory-backed filesystem for @zenera/sandbox, used by hosts and workspace tests.
+ * InMemoryFs implements the file driver with POSIX paths and no disk access.
+ */
 import { posix } from 'node:path';
 import { fsError, type FsDriver, type FsEntry, type FsStat } from './fs.ts';
 
@@ -57,9 +61,14 @@ export class InMemoryFs implements FsDriver {
         return (await this.readFile(at)).subarray(0, bytes);
     }
 
-    async writeFile(at: string, data: string | Uint8Array): Promise<void> {
+    async writeFile(
+        at: string,
+        data: string | Uint8Array,
+        opts?: { exclusive?: boolean },
+    ): Promise<void> {
         const abs = this.#abs(at);
         this.#parent(abs, 'open');
+        if (opts?.exclusive && this.#nodes.has(abs)) throw fsError('EEXIST', 'open', at);
         if (this.#nodes.get(abs)?.kind === 'dir') {
             throw fsError('EISDIR', 'open', at);
         }

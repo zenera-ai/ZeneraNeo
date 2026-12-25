@@ -1,3 +1,7 @@
+/**
+ * Contained disk driver for @zenera/sandbox, used by agent workspaces and file routes.
+ * RootedFs translates mount paths, checks access, and performs filesystem operations.
+ */
 import { realpathSync } from 'node:fs';
 import { cp, mkdir, open, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
 import path, { posix } from 'node:path';
@@ -99,9 +103,13 @@ export class RootedFs implements FsDriver {
         });
     }
 
-    async writeFile(at: string, data: string | Uint8Array): Promise<void> {
+    async writeFile(
+        at: string,
+        data: string | Uint8Array,
+        opts?: { exclusive?: boolean },
+    ): Promise<void> {
         const host = this.hostPath(at, { write: true });
-        await guard(at, () => writeFile(host, data));
+        await guard(at, () => writeFile(host, data, { flag: opts?.exclusive ? 'wx' : 'w' }));
     }
 
     async mkdirp(at: string): Promise<void> {

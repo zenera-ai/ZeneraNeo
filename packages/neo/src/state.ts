@@ -1,3 +1,6 @@
+/** @zenera/neo run state shared by the kernel, runner and engine. assertState reads
+ * checkpoints, stoppedMidRun identifies continuations and turns/lastText report results. */
+import type { OutputContract, WorkOutcome } from './contract.ts';
 import type { PayloadResolver } from './payload.ts';
 import { lastOfType, totalUsage, type TrajectoryNode } from './trajectory.ts';
 import type { JsonSchema, Suspension, TokenUsage } from './types.ts';
@@ -25,7 +28,8 @@ export type RunPhase =
  */
 export interface RunSpec {
     startAgent: string;
-    /** JSON Schema projection of the caller's Zod schema */
+    contract?: OutputContract;
+    /** Tool parameters for a Zod or portable output. */
     outputSchema?: JsonSchema;
     /** sha256 of `outputSchema`, for cheap mismatch detection on resume */
     outputSchemaHash?: string;
@@ -50,6 +54,7 @@ export interface AgentState {
     version: 1;
     runId: string;
     spec: RunSpec;
+    work?: { repairs: number; modelCalls: number; outcome?: WorkOutcome };
     /** active agent — changes on handoff */
     agentName: string;
     phase: RunPhase;

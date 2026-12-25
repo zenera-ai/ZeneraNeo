@@ -1,5 +1,5 @@
 /**
- * Vitest end-to-end coverage for the multi-user HTTP runtime and standalone-chat API.
+ * Vitest end-to-end coverage for @zenera/server's multi-user HTTP runtime, worker file transport and standalone-chat API.
  * start creates test servers; signed/call create per-request JWT requests, and
  * events/turn consume AG-UI runs against a scripted local model and fake sandbox.
  * The server suite checks authentication, private state, sessions, run lifecycle,
@@ -90,6 +90,7 @@ const model = createHttpServer(async (req, res) => {
     }
     const body = JSON.parse(Buffer.concat(chunks).toString()) as {
         messages: { role: string; content?: unknown }[];
+        tools?: { function: { name: string } }[];
         stream?: boolean;
     };
     const asked = body.messages.findLast((m) => m.role === 'user')?.content;
@@ -97,23 +98,42 @@ const model = createHttpServer(async (req, res) => {
         ? asked.map((p: { text?: string }) => p.text ?? '').join('\n')
         : String(asked ?? '');
     const tool = body.messages.findLast((m) => m.role === 'tool');
-    const delta = tool
-        ? { role: 'assistant', content: `done: ${String(tool.content).slice(0, 200)}` }
-        : {
+    const work = body.tools?.some((t) => t.function.name === 'final_output');
+    const delta = work
+        ? {
               role: 'assistant',
               tool_calls: [
                   {
                       index: 0,
-                      id: 'call_1',
+                      id: 'final_1',
                       type: 'function',
                       function: {
-                          name: 'run_command',
-                          arguments: JSON.stringify({ command: script }),
+                          name: 'final_output',
+                          arguments: JSON.stringify({
+                              kind: 'result',
+                              value: { answer: lastAsked },
+                          }),
                       },
                   },
               ],
-          };
-    const finish = tool ? 'stop' : 'tool_calls';
+          }
+        : tool
+          ? { role: 'assistant', content: `done: ${String(tool.content).slice(0, 200)}` }
+          : {
+                role: 'assistant',
+                tool_calls: [
+                    {
+                        index: 0,
+                        id: 'call_1',
+                        type: 'function',
+                        function: {
+                            name: 'run_command',
+                            arguments: JSON.stringify({ command: script }),
+                        },
+                    },
+                ],
+            };
+    const finish = tool && !work ? 'stop' : 'tool_calls';
     const usage = { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 };
     if (body.stream) {
         res.writeHead(200, { 'content-type': 'text/event-stream' });
@@ -2199,7 +2219,7 @@ describe('run acceptance (run.accept.v1)', () => {
     const ended = (url: string, thread: string, runId: string) =>
         until(
             async () =>
-                ['finished', 'failed'].includes(
+                ['finished', 'failed', 'suspended'].includes(
                     String((await status(url, thread, runId)).body.state),
                 ) && !(await activity(url)),
             `run ${runId} to end`,
@@ -2215,6 +2235,244 @@ describe('run acceptance (run.accept.v1)', () => {
         expect(up.sha256).toBe(sha(body));
         return { id: up.id, name, body };
     }
+
+    it.each(['initial', 'resume', 'retry', 'upload failure'])(
+        'transfers worker files through the broker on %s',
+        async (mode) => {
+            const { url } = await start({
+                modelRetry: { windowMs: 1, initialMs: 100, maxMs: 100 },
+                plugins: async () =>
+                    mode === 'resume'
+                        ? [
+                              {
+                                  name: 'wait',
+                                  tools: () => [],
+                                  modelError: () => ({
+                                      reason: 'credit',
+                                      data: { interruptId: 'credit-1' },
+                                  }),
+                              },
+                          ]
+                        : [],
+            });
+            const thread = randomUUID();
+            const id = randomUUID();
+            const outputId = randomUUID();
+            const path = `inputs/item/${id}/data.txt`;
+            const schema = {
+                type: 'object',
+                additionalProperties: false,
+                properties: { answer: { type: 'string' } },
+                required: ['answer'],
+            };
+            const contract = {
+                version: 1 as const,
+                itemId: 'item',
+                attemptId: 'attempt',
+                fresh: true,
+                maxModelCalls: 3,
+                maxRepairs: 1,
+                allowSkip: false,
+                schema,
+                files: {
+                    inputs: [{ id, name: 'data.txt', path }],
+                    outputSchema: {
+                        ...schema,
+                        properties: {
+                            answer: { type: 'file', accept: ['text/plain'], maxSize: 5 },
+                        },
+                    },
+                },
+            };
+            const transfers: unknown[] = [];
+            const broker = createHttpServer(async (req, res) => {
+                const chunks: Buffer[] = [];
+                for await (const c of req) chunks.push(c as Buffer);
+                transfers.push([
+                    req.method,
+                    req.url,
+                    req.headers.authorization,
+                    Buffer.concat(chunks).toString(),
+                ]);
+                if (req.method === 'GET') res.end('hello');
+                else if (mode === 'upload failure') {
+                    res.writeHead(307, { location: '/unexpected' });
+                    res.end('private broker details');
+                } else {
+                    res.writeHead(201);
+                    res.end(JSON.stringify({ file_id: outputId }));
+                }
+            });
+            broker.listen(0, '127.0.0.1');
+            await once(broker, 'listening');
+            vi.stubEnv(
+                'ZEN_MCP_BROKER_URL',
+                `http://127.0.0.1:${(broker.address() as AddressInfo).port}`,
+            );
+            const send = async (body: { runId: string }, token: string) => {
+                const reply = await call(`${url}/api/sessions/${thread}/runs`, {
+                    method: 'POST',
+                    headers: { 'content-type': 'application/json', 'x-zenera-mcp-token': token },
+                    body: JSON.stringify(body),
+                });
+                const stream = await events(reply);
+                await ended(url, thread, body.runId);
+                return stream.at(-1)?.type;
+            };
+            try {
+                const body = {
+                    ...messageBody(randomUUID(), path),
+                    contract,
+                    inputDigest: inputDigest({
+                        kind: 'message',
+                        text: path,
+                        attachments: [],
+                        contract,
+                    }),
+                };
+                const continuing = mode === 'resume' || mode === 'retry';
+                if (continuing) modelDown = 1;
+                let end = await send(body, 'initial-token');
+                let runId = body.runId;
+                if (continuing) {
+                    expect(readFileSync(join(roots.at(-1)!, path), 'utf8')).toBe('hello');
+                    writeFileSync(join(roots.at(-1)!, path), 'next');
+                    const resume = [{ interruptId: 'credit-1', status: 'resolved' as const }];
+                    runId = randomUUID();
+                    const continuation =
+                        mode === 'resume'
+                            ? {
+                                  runId,
+                                  resume,
+                                  inputDigest: inputDigest({ kind: 'resume', resume }),
+                              }
+                            : { runId, retry: true, inputDigest: inputDigest({ kind: 'retry' }) };
+                    end = await send(continuation, 'next-token');
+                }
+                const final = (await status(url, thread, runId)).body;
+                expect(transfers).toEqual([
+                    ['GET', `/internal/channels/files/${id}`, 'Bearer initial-token', ''],
+                    [
+                        'PUT',
+                        '/internal/channels/files?name=data.txt&type=text%2Fplain',
+                        continuing ? 'Bearer next-token' : 'Bearer initial-token',
+                        continuing ? 'next' : 'hello',
+                    ],
+                ]);
+                expect(JSON.stringify(final)).not.toMatch(
+                    /initial-token|next-token|private broker details/,
+                );
+                if (mode === 'upload failure') {
+                    expect(end).toBe(EventType.RUN_ERROR);
+                    expect(final.state).toBe('failed');
+                    expect(final.outcome).toBeUndefined();
+                } else {
+                    expect(end).toBe(EventType.RUN_FINISHED);
+                    expect(final).toMatchObject({
+                        state: 'finished',
+                        outcome: {
+                            kind: 'result',
+                            value: { answer: { $file: outputId } },
+                            files: [outputId],
+                        },
+                    });
+                }
+            } finally {
+                modelDown = 0;
+                vi.unstubAllEnvs();
+                broker.close();
+            }
+        },
+    );
+
+    it.each(['resume', 'retry'])(
+        'binds a work contract to its digest and returns its validated outcome after %s',
+        async (mode) => {
+            const { url } = await start({
+                modelRetry: { windowMs: 1, initialMs: 100, maxMs: 100 },
+                plugins: async () =>
+                    mode === 'resume'
+                        ? [
+                              {
+                                  name: 'wait',
+                                  tools: () => [],
+                                  modelError: () => ({
+                                      reason: 'credit',
+                                      data: { interruptId: 'credit-1' },
+                                  }),
+                              },
+                          ]
+                        : [],
+            });
+            const thread = randomUUID();
+            const contract = {
+                version: 1 as const,
+                itemId: 'item',
+                attemptId: 'attempt',
+                fresh: true,
+                schema: {
+                    type: 'object',
+                    properties: { answer: { type: 'string' } },
+                    required: ['answer'],
+                    additionalProperties: false,
+                },
+                maxModelCalls: 3,
+                maxRepairs: 1,
+                allowSkip: false,
+            };
+            const text = 'work';
+            const msg = messageBody(randomUUID(), text);
+            expect((await post(url, thread, { ...msg, contract })).status).toBe(422);
+            expect(
+                (
+                    await post(url, thread, {
+                        ...msg,
+                        contract: { ...contract, schema: { $ref: '#' } },
+                    })
+                ).status,
+            ).toBe(400);
+            const body = {
+                ...msg,
+                contract,
+                inputDigest: inputDigest({ kind: 'message', text, attachments: [], contract }),
+            };
+            modelDown = 1;
+            const first = await post(url, thread, body);
+            expect(await first.json()).toMatchObject({ state: 'running', contract });
+            await ended(url, thread, msg.runId);
+            expect((await status(url, thread, msg.runId)).body).toMatchObject({
+                state: mode === 'resume' ? 'suspended' : 'failed',
+                contract,
+            });
+            expect((await post(url, thread, messageBody(randomUUID(), 'bypass'))).status).toBe(409);
+            const resume = [{ interruptId: 'credit-1', status: 'resolved' as const }];
+            const retry =
+                mode === 'resume'
+                    ? {
+                          resume,
+                          runId: randomUUID(),
+                          inputDigest: inputDigest({ kind: 'resume', resume }),
+                      }
+                    : {
+                          retry: true,
+                          runId: randomUUID(),
+                          inputDigest: inputDigest({ kind: 'retry' }),
+                      };
+            expect((await post(url, thread, { ...retry, contract })).status).toBe(400);
+            expect(await (await post(url, thread, retry)).json()).toMatchObject({
+                state: 'running',
+                contract,
+            });
+            await ended(url, thread, retry.runId);
+            const expected = {
+                state: 'finished',
+                contract,
+                outcome: { kind: 'result', value: { answer: text } },
+            };
+            expect((await status(url, thread, retry.runId)).body).toMatchObject(expected);
+            expect(await (await post(url, thread, retry)).json()).toMatchObject(expected);
+        },
+    );
 
     it('accepts a run once: a resend gets its status or its events, never a second run', async () => {
         const { url } = await start();

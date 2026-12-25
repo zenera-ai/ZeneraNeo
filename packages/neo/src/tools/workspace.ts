@@ -1,3 +1,7 @@
+/**
+ * Workspace permissions for @zenera/neo, used by file tools, memory, and server worker transfers.
+ * Workspace resolves mounted paths and provides authorized AgentFiles reads and writes.
+ */
 import { posix } from 'node:path';
 import { RootedFs, type FsDriver, type MountSource } from '@zenera/sandbox';
 
@@ -317,7 +321,7 @@ export class Workspace implements AgentFiles {
             throw new Error(`${this.show(at)} already exists — pass overwrite to replace it`);
         }
         await this.fs.mkdirp(this.fs.path.dirname(at));
-        await this.fs.writeFile(at, data);
+        await this.fs.writeFile(at, data, { exclusive: !opts.overwrite });
         return this.show(at);
     }
 

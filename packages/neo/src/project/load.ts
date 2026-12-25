@@ -1140,7 +1140,8 @@ function validate<TCtx>(
 }
 
 /** Explicit `default:` wins, then an agent that claims it, then the first declared. */
-function entrypoint(config: ProjectConfig): string {
+/** The agent a chat starts with: `default:`, else the one marked `default: true`, else the first. */
+export function entrypoint(config: ProjectConfig): string {
     if (config.default) {
         const named = config.agents.find((a) => a.name === config.default);
         if (!named) {

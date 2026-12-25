@@ -1,3 +1,6 @@
+/** @zenera/engine session execution for CLI and server. openEngine configures services;
+ * runEngine starts chat or work turns, resumeEngine/retryEngine/continueEngine restore
+ * checkpoints and envelope presents recorded outcomes. */
 import {
     AgentRunner,
     FilePayloadStore,
@@ -18,6 +21,8 @@ import {
     loadProject,
     memoryDir,
     readProjectConfig,
+    entrypoint,
+    type ProjectConfig,
     RemoteMemoryStore,
     renderReportHtml,
     sandboxTools,
@@ -28,6 +33,8 @@ import {
     type AgentProject,
     type AgentState,
     type ModelRetryPolicy,
+    type OutputContract,
+    type WorkOutcome,
     type Input,
     type ResumeAnswer,
     type MemoryIndex,
@@ -59,6 +66,7 @@ import {
     resolveMemoryTransport,
     resolveSandboxProvider,
     type LoadedPlugins,
+    type PluginAgent,
     type ZenPlugin,
 } from './plugins.ts';
 import { projectMounts, type Project } from './projects.ts';
@@ -386,7 +394,13 @@ export async function openEngine(opts: EngineOptions): Promise<Engine> {
         const always = identityTools(user);
         plugins = await loadPlugins(
             hostPlugins,
-            { user, project: opts.project, session: opts.session, logger },
+            {
+                user,
+                project: opts.project,
+                session: opts.session,
+                agents: pluginAgents(config),
+                logger,
+            },
             [...builtins, ...always],
         );
         project = await loadProject(opts.project.dir, {
@@ -620,6 +634,8 @@ export function mounts(engine: Engine): Mount[] {
 }
 
 export interface RunOutcome {
+    contract?: OutputContract;
+    outcome?: WorkOutcome;
     run: RunPaths;
     result: RunResult<string>;
     text: string;
@@ -655,6 +671,7 @@ export function envelope(engine: Engine, outcome: RunOutcome): Record<string, un
         durationMs: outcome.durationMs,
         usage: outcome.result.usage,
         output: outcome.text,
+        ...(outcome.contract ? { contract: outcome.contract, outcome: outcome.outcome } : {}),
     };
 }
 
@@ -669,15 +686,22 @@ export async function runEngine(
     input: Input,
     onEvent?: (event: AgentEvent) => void,
     signal?: AbortSignal,
+    contract?: OutputContract,
+    agent?: string,
 ): Promise<RunOutcome> {
     const startedAt = new Date();
     const state = engine.state;
+    // `agent` only chooses who a new chat starts with; a chat keeps its agent in its state.
+    if (!state && agent !== undefined && !engine.project.agents.some((a) => a.name === agent)) {
+        throw new EngineError(`unknown agent "${agent}"`, EXIT.invalid);
+    }
     const stream = state
         ? engine.runner.send<string>(state, input, {
               signal,
+              contract,
               interrupted: stoppedMidRun(state) ? state.pendingToolCalls : [],
           })
-        : engine.runner.run<string>(engine.project.entry, input, { signal });
+        : engine.runner.run<string>(agent ?? engine.project.entry, input, { signal, contract });
     const result = await drive(engine, stream, onEvent);
     const durationMs = Date.now() - startedAt.getTime();
 
@@ -859,6 +883,9 @@ async function drive(
         try {
             save(event);
         } catch (err) {
+            if (isCheckpoint(event) && event.state.work) {
+                throw new Error(`checkpoint work item ${session.id} ${event.type}`, { cause: err });
+            }
             console.warn(
                 `run ${session.id}: saving its ${event.type} step failed; the run goes on`,
                 err,
@@ -891,7 +918,9 @@ async function record(
     writeSessionMeta(session, meta);
 
     const run = createRun(session);
-    const text = await lastText(result.state, engine.runner.services.payloads);
+    const text = result.state.work
+        ? result.output
+        : await lastText(result.state, engine.runner.services.payloads);
 
     await writeFile(run.input, `${asText(input)}\n`, 'utf8');
     await writeFile(run.output, `${text}\n`, 'utf8');
@@ -965,7 +994,17 @@ async function record(
         snapshot: runSnapshot(result.state),
     });
 
-    return { run, result, text, durationMs, report, graph };
+    const contract = result.state.spec.contract;
+    const outcome = result.stopReason === 'final' ? result.state.work?.outcome : undefined;
+    return {
+        run,
+        result,
+        text,
+        durationMs,
+        report,
+        graph,
+        ...(contract ? { contract, outcome } : {}),
+    };
 }
 
 function asText(input: Input): string {
@@ -991,4 +1030,16 @@ function asText(input: Input): string {
 function title(input: Input): string {
     const text = asText(input).replace(/\s+/g, ' ').trim();
     return text.length > 60 ? `${text.slice(0, 57)}…` : text;
+}
+
+/** The agents a plugin may offer, the one a new chat starts with first. */
+function pluginAgents(config: ProjectConfig): PluginAgent[] {
+    const first = entrypoint(config);
+    return [...config.agents]
+        .sort((a, b) => Number(b.name === first) - Number(a.name === first))
+        .map((a) => ({
+            name: a.name,
+            ...(a.description ? { description: a.description } : {}),
+            default: a.name === first,
+        }));
 }

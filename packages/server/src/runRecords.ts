@@ -1,3 +1,5 @@
+/** @zenera/server durable turn records used by runsRouter. claimRecord and startRecord
+ * reserve identities, recordOutcome captures engine results, runStatus serves recovery. */
 import {
     isStamp,
     renderRunReport,
@@ -8,7 +10,7 @@ import {
     type RunPaths,
     type SessionPaths,
 } from '@zenera/engine';
-import { turns, type TokenUsage } from '@zenera/neo';
+import { turns, type TokenUsage, type OutputContract, type WorkOutcome } from '@zenera/neo';
 import {
     existsSync,
     mkdirSync,
@@ -26,6 +28,8 @@ import { threadRunLogs } from './runLog.ts';
 const ID = /^[\w-]{1,80}$/;
 
 export interface RunRecord {
+    contract?: OutputContract;
+    outcome?: WorkOutcome;
     runId: string;
     startedAt: string;
     finishedAt?: string;
@@ -59,6 +63,8 @@ export interface RunRecord {
 
 /** What GET …/runs/:runId/status answers (run.status.v1). */
 export interface RunStatus {
+    contract?: OutputContract;
+    outcome?: WorkOutcome;
     runId: string;
     state:
         | 'claimed'
@@ -107,7 +113,13 @@ export function runLogExists(dir: string, runId: string): boolean {
  */
 export function claimRecord(
     dir: string,
-    claim: { runId: string; inputDigest: string; expected: number; generation?: number },
+    claim: {
+        runId: string;
+        inputDigest: string;
+        expected: number;
+        generation?: number;
+        contract?: OutputContract;
+    },
 ): RunRecord {
     const file = recordFile(dir, claim.runId);
     mkdirSync(dir, { recursive: true });
@@ -121,6 +133,7 @@ export function claimRecord(
         startedAt: new Date().toISOString(),
         status: 'running',
         inputDigest: claim.inputDigest,
+        contract: claim.contract,
         phase: 'claimed',
         attachments: { expected: claim.expected, materialized: 0 },
         ...(claim.generation !== undefined ? { generation: claim.generation } : {}),
@@ -157,6 +170,8 @@ export function runStatus(record: RunRecord, active: boolean): RunStatus {
     return {
         runId: record.runId,
         state,
+        ...(record.contract ? { contract: record.contract } : {}),
+        ...(state === 'finished' && record.outcome ? { outcome: record.outcome } : {}),
         inputDigest: record.inputDigest ?? null,
         startedAt: record.startedAt,
         finishedAt: record.finishedAt ?? null,
@@ -183,6 +198,7 @@ export function recordOutcome(
 ): void {
     const usage = outcome.result.usage;
     Object.assign(record, {
+        ...(outcome.contract ? { contract: outcome.contract, outcome: outcome.outcome } : {}),
         engineRunId: outcome.run.id,
         durationMs: outcome.durationMs,
         agent: outcome.result.agent,
@@ -218,13 +234,18 @@ function recordFile(dir: string, runId: string): string {
     return join(dir, `${runId}.json`);
 }
 
-export function startRecord(dir: string, runId: string): RunRecord {
+export function startRecord(dir: string, runId: string, contract?: OutputContract): RunRecord {
     const file = recordFile(dir, runId);
     mkdirSync(dir, { recursive: true });
     if (readdirSync(dir).some((name) => new RegExp(`^\\d+-${runId}\\.ndjson$`).test(name))) {
         throw new HttpError(409, 'this run id has already been used');
     }
-    const record: RunRecord = { runId, startedAt: new Date().toISOString(), status: 'running' };
+    const record: RunRecord = {
+        runId,
+        contract,
+        startedAt: new Date().toISOString(),
+        status: 'running',
+    };
     try {
         writeFileSync(file, JSON.stringify(record), { flag: 'wx' });
     } catch (err) {

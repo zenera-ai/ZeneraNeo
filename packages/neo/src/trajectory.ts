@@ -1,3 +1,5 @@
+/** @zenera/neo append-only trajectory for the runner, replay and reports. projected and
+ * projectMessages isolate the model's view; totalUsage includes archived work. */
 import type { MemoryEdge, MemoryQuery } from './memory/types.ts';
 import type { Payload, PayloadResolver } from './payload.ts';
 import type { PromptSource } from './prompt.ts';
@@ -32,6 +34,7 @@ export type PayloadPart =
 
 export interface UserInputNode extends NodeBase {
     type: 'user_input';
+    fresh?: boolean;
     content: PayloadPart[];
     /** produced by the runtime (e.g. a "call final_output" nudge), not the user */
     synthetic?: boolean;
@@ -238,6 +241,8 @@ export function coveredIds(nodes: TrajectoryNode[]): Set<string> {
  * trajectory is append-only, and audit and replay always see the full history.
  */
 export function projected(nodes: TrajectoryNode[]): TrajectoryNode[] {
+    const start = nodes.findLastIndex((n) => n.type === 'user_input' && n.fresh);
+    if (start > 0) nodes = nodes.slice(start);
     const covered = coveredIds(nodes);
     return covered.size ? nodes.filter((n) => !covered.has(n.id)) : nodes;
 }

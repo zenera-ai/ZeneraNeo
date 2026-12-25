@@ -367,6 +367,68 @@ unknown_run` when no claim exists. Refusals carry a `code`: `run_id_conflict`
 `too_many_runs`, `draining`,
 `stopping`, `upload_gone`, `attachment_mismatch`, `claim_failed`.
 
+### Work items (`contract.output.v1`, `turn.work_item.v1`)
+
+On the first message of each item add a top-level `contract`:
+
+```json
+{
+    "version": 1,
+    "itemId": "item-7",
+    "attemptId": "attempt-1",
+    "fresh": true,
+    "maxRepairs": 3,
+    "maxModelCalls": 50,
+    "allowSkip": false,
+    "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": { "answer": { "type": "string" } },
+        "required": ["answer"]
+    }
+}
+```
+
+Keep `kind: "message"` and include `contract` in the digest only when present.
+IDs are nonblank strings of at most 128 characters. The schema (16 KiB, at
+most eight nested levels below the root) supports only closed objects with
+`properties` and optional `required`, arrays with `items`, strings, finite
+numbers, safe integers and booleans. Prototype-related property names are
+reserved. `fresh` hides earlier items from the model and starts at the entry
+agent without deleting history, workspace or usage. Otherwise context carries
+over. A work session refuses plain messages and new items during unfinished
+work. Resume, retry and continue omit `contract` and keep the original item,
+schema and counters.
+
+`final_output` must be called alone with `{"kind":"result","value":...}` or,
+if allowed, `{"kind":"skip","reason":"..."}` (nonblank, up to 1000 characters).
+Prose and invalid outcomes consume the repair budget (0–10). The runner limits
+model attempts (1–100), including runner retries; fork and handoff summarization
+are disabled for work items. Other tools do not finish the item. Status returns
+the original `contract`, including on continuations, and a separate `outcome`
+only on successful completion. Read it by run ID, not from streamed text.
+
+#### Worker files (`turn.files.v1`)
+
+An optional `contract.files` holds `inputs` and/or `outputSchema`. Each input
+`{id, name, path}` has a channel file UUID and a workspace-relative path
+`inputs/<itemId>/<id>/<sanitized-name>` (replace characters outside `[a-zA-Z0-9._-]`
+with `_`, strip leading dots, default to `file`). Inputs are fetched before the
+initial model call, never on resume, retry or continue. Existing files must
+match byte for byte. Include the paths in the message for the model.
+
+`outputSchema` is the original schema, with `{"type":"file"}` leaves anywhere
+in objects or arrays. Optional `accept` lists exact MIME types and `maxSize`
+limits bytes. Replace each file leaf with `{"type":"string"}` in `contract.schema`;
+the model supplies workspace paths. Successful results contain `{"$file":"<uuid>"}`
+instead of each path, with the uploaded IDs in `outcome.files`. Only workspace
+files are allowed, not URLs, other mounts or symbolic links.
+
+The server uses `ZEN_MCP_BROKER_URL` and the current `x-zenera-mcp-token` for
+`GET /internal/channels/files/:id` and raw `PUT /internal/channels/files?name=&type=`.
+Each direction allows up to ten files of at most 20 MiB each. Transfer errors
+fail the turn without a result; replaying its run ID does not transfer files again.
+
 ### Files a chat names
 
 An answer names files the way the sandbox sees them: `file:///workspace/chart.png`,

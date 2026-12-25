@@ -1,4 +1,13 @@
+/** @zenera/neo deterministic transitions for AgentRunner and replay. createState initializes
+ * a run, nextAction selects a step, and apply* records its result, including validated outcomes. */
 import { z } from 'zod';
+import {
+    outputParameters,
+    parseContract,
+    validateOutcome,
+    type OutputContract,
+    type WorkOutcome,
+} from './contract.ts';
 import { Agent, AgentRegistry, handoffTarget, handoffTool } from './agent.ts';
 import type { PendingToolCall } from './events.ts';
 import { FORK_DESCRIPTION, forkParameters } from './fork.ts';
@@ -151,6 +160,7 @@ async function toPayloadParts(env: KernelEnv, input: Input): Promise<PayloadPart
 // ---------------------------------------------------------------------------
 
 export interface CreateStateOptions<T = string, TCtx = unknown> {
+    contract?: OutputContract;
     /** default: a fresh ulid */
     runId?: string;
     /** starting agent name */
@@ -186,7 +196,7 @@ export async function createState<T = string, TCtx = unknown>(
         spec.outputWrapped = wrapped;
     }
 
-    const state: AgentState = {
+    let state: AgentState = {
         version: 1,
         runId: opts.runId ?? clock.newId(),
         spec,
@@ -198,6 +208,10 @@ export async function createState<T = string, TCtx = unknown>(
         context: opts.context,
     };
 
+    if (opts.contract) {
+        if (opts.output) throw new Error('choose one output schema');
+        state = startWork(state, opts.contract);
+    }
     const b = begin(state, env);
     if (opts.systemPrompt !== undefined) {
         b.add<SystemPromptNode>({
@@ -211,7 +225,26 @@ export async function createState<T = string, TCtx = unknown>(
             content: await toPayloadParts(env, opts.input),
         });
     }
+
     return b.commit({ phase: opts.input === undefined ? 'created' : 'awaiting_llm' });
+}
+
+function startWork(state: AgentState, input: OutputContract): AgentState {
+    const contract = parseContract(input);
+    const outputSchema = outputParameters(contract);
+    return {
+        ...state,
+        agentName: contract.fresh ? state.spec.startAgent : state.agentName,
+        spec: {
+            ...state.spec,
+            contract,
+            outputSchema,
+            outputWrapped: false,
+            outputSchemaHash: hash(JSON.stringify(outputSchema)),
+        },
+        work: { repairs: 0, modelCalls: 0 },
+        error: undefined,
+    };
 }
 
 /**
@@ -252,6 +285,26 @@ function outputJsonSchema(schema: z.ZodType): { schema: JsonSchema; wrapped: boo
 
 /** A persisted run must not silently change its contract on resume. */
 export function checkOutputSchema(state: AgentState, env: KernelEnv): void {
+    if (state.spec.contract || state.work) {
+        const contract = parseContract(state.spec.contract);
+        const expected = hash(JSON.stringify(outputParameters(contract)));
+        if (
+            env.output ||
+            !state.work ||
+            !Number.isInteger(state.work.modelCalls) ||
+            state.work.modelCalls < 0 ||
+            state.work.modelCalls > contract.maxModelCalls ||
+            !Number.isInteger(state.work.repairs) ||
+            state.work.repairs < 0 ||
+            state.work.repairs > contract.maxRepairs ||
+            expected !== state.spec.outputSchemaHash ||
+            !state.spec.outputSchema ||
+            expected !== hash(JSON.stringify(state.spec.outputSchema))
+        ) {
+            throw new Error('output schema or budget mismatch on work-item continuation');
+        }
+        return;
+    }
     if (!env.output) {
         return;
     }
@@ -347,7 +400,7 @@ function forkAgents<TCtx>(state: AgentState, reg: AgentRegistry<TCtx>): string[]
  * only be confused by.
  */
 function canFork<TCtx>(agent: Agent<TCtx>, state: AgentState): boolean {
-    return Boolean(agent.fork) && state.spec.forkDepth < state.spec.maxForkDepth;
+    return !state.work && Boolean(agent.fork) && state.spec.forkDepth < state.spec.maxForkDepth;
 }
 
 /**
@@ -460,6 +513,12 @@ async function derivedPrompt<TCtx>(
     out.push(...(env.hostInstructions ?? []));
     if (state.spec.outputSchema) {
         out.push(FINAL_OUTPUT_INSTRUCTIONS);
+        if (state.spec.contract) {
+            out.push(
+                'Call final_output alone with {"kind":"result","value":<your result>}' +
+                    (state.spec.contract.allowSkip ? ' or {"kind":"skip","reason":"why"}.' : '.'),
+            );
+        }
     }
     return out;
 }
@@ -520,12 +579,20 @@ export async function applyUserInput(
     input: Input,
     env: KernelEnv,
     synthetic = false,
+    contract?: OutputContract,
 ): Promise<AgentState> {
+    if (contract) {
+        if (state.phase !== 'done' && state.phase !== 'failed') throw new Error('unfinished turn');
+        state = startWork(state, contract);
+    } else if (state.work && !synthetic) {
+        throw new Error('work-item sessions require a contract for each new message');
+    }
     const b = begin(state, env);
     b.add<UserInputNode>({
         type: 'user_input',
         content: await toPayloadParts(env, input),
         synthetic: synthetic || undefined,
+        fresh: contract?.fresh,
     });
     return b.commit({ phase: 'awaiting_llm' });
 }
@@ -681,6 +748,14 @@ export async function applyLlmResponse<TCtx>(
         stopReason: res.stopReason ?? (res.toolCalls.length ? 'tool_calls' : 'stop'),
     });
 
+    const repair = (): AgentState => {
+        const next = b.commit({ phase: 'awaiting_llm', pendingToolCalls: [] });
+        if (!state.work || !state.spec.contract) return next;
+        if (state.work.repairs >= state.spec.contract.maxRepairs) {
+            return applyFailure(next, 'output contract repair budget exhausted');
+        }
+        return { ...next, work: { ...state.work, repairs: state.work.repairs + 1 } };
+    };
     // --- no tool calls: either the run is over, or the model owes us a call ---
     if (!res.toolCalls.length) {
         if (!state.spec.outputSchema) {
@@ -700,7 +775,24 @@ export async function applyLlmResponse<TCtx>(
             ],
             synthetic: true,
         });
-        return b.commit({ phase: 'awaiting_llm', pendingToolCalls: [] });
+        return repair();
+    }
+
+    if (
+        state.work &&
+        res.toolCalls.length > 1 &&
+        res.toolCalls.some((c) => c.name === FINAL_OUTPUT_TOOL)
+    ) {
+        for (const call of res.toolCalls) {
+            b.add<ToolResultNode>({
+                type: 'tool_result',
+                callId: call.id,
+                name: call.name,
+                isError: true,
+                result: await put(env, 'error: call final_output alone; no calls were executed'),
+            });
+        }
+        return repair();
     }
 
     const pending: string[] = [];
@@ -719,6 +811,13 @@ export async function applyLlmResponse<TCtx>(
                     output: await put(env, stringifyOutput(parsed.value)),
                     parsed: parsed.value,
                 });
+                if (state.work && parsed.outcome) {
+                    return b.commit({
+                        phase: 'done',
+                        pendingToolCalls: [],
+                        work: { ...state.work, outcome: parsed.outcome },
+                    });
+                }
                 done = true;
             } else {
                 // Repairable: the model sees its own mistake and tries again.
@@ -729,6 +828,7 @@ export async function applyLlmResponse<TCtx>(
                     result: await put(env, parsed.message),
                     isError: true,
                 });
+                if (state.work) return repair();
             }
             continue;
         }
@@ -790,6 +890,7 @@ function forkProblem<TCtx>(
     args: ForkArgs,
     reg?: AgentRegistry<TCtx>,
 ): string | undefined {
+    if (state.work) return 'fork is unavailable for bounded work items';
     const agent = reg?.find(state.agentName);
     if (agent && !agent.fork) {
         return 'this agent cannot fork';
@@ -826,7 +927,7 @@ function validateOutput(
     state: AgentState,
     env: KernelEnv,
     raw: string,
-): { ok: true; value: unknown } | { ok: false; message: string } {
+): { ok: true; value: unknown; outcome?: WorkOutcome } | { ok: false; message: string } {
     let args: unknown;
     try {
         args = JSON.parse(raw || '{}');
@@ -834,6 +935,15 @@ function validateOutput(
         return { ok: false, message: `error: arguments are not valid JSON: ${String(e)}` };
     }
     const payload = state.spec.outputWrapped ? (args as Record<string, unknown>)?.value : args;
+
+    if (state.spec.contract) {
+        return validateOutcome(state.spec.contract, args)
+            ? { ok: true, value: args, outcome: args }
+            : {
+                  ok: false,
+                  message: 'error: expected one allowed outcome matching the final_output schema',
+              };
+    }
 
     if (env.output) {
         const parsed = env.output.safeParse(payload);
@@ -865,7 +975,8 @@ export async function applyToolResult(
     outcome: ToolOutcome,
     env: KernelEnv,
 ): Promise<AgentState> {
-    const call = state.trajectory.find(
+    // A fresh model context may reuse a call ID from an archived item.
+    const call = state.trajectory.findLast(
         (n): n is ToolCallNode => n.type === 'tool_call' && n.callId === callId,
     );
     if (!call) {

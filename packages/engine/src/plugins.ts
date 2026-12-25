@@ -58,7 +58,17 @@ export interface PluginContext {
     project: { dir: string; name: string };
     /** the session the run belongs to; absent when tools are only listed (`zen check`) */
     session?: SessionPaths;
+    /** the project's agents, the one a new chat starts with first; absent when only checked */
+    agents?: readonly PluginAgent[];
     logger: Logger;
+}
+
+/** An agent of the project, as a plugin may offer it (e.g. a tool that starts a chat with one). */
+export interface PluginAgent {
+    name: string;
+    description?: string;
+    /** the agent a chat starts with when none is named */
+    default: boolean;
 }
 
 export interface ZenPlugin {

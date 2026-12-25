@@ -382,3 +382,72 @@ describe('plugin hooks through openEngine', () => {
         }
     });
 });
+
+describe('the agent a chat starts with', () => {
+    const yaml =
+        'default: main\nagents:\n  - name: qualifier\n    description: Scores a lead\n  - name: main\n';
+
+    async function scripted(p: ReturnType<typeof project>, plugins: ZenPlugin[] = []) {
+        const engine = await open(p, { plugins });
+        for (const name of ['main', 'qualifier']) {
+            const model: Model = {
+                id: 'scripted',
+                async generate() {
+                    return { text: name, toolCalls: [], stopReason: 'stop', usage: zeroUsage() };
+                },
+            };
+            engine.runner.registry.agents.delete(name);
+            engine.runner.agent({ name, instructions: name, model });
+        }
+        return engine;
+    }
+
+    it('tells plugins the agents, the default first', async () => {
+        let agents: unknown;
+        const seen: ZenPlugin = {
+            name: 'seen',
+            tools: (ctx) => {
+                agents = ctx.agents;
+                return [];
+            },
+        };
+        const engine = await open(project(yaml), { plugins: [seen] });
+        await engine.close();
+        expect(agents).toEqual([
+            { name: 'main', default: true },
+            { name: 'qualifier', description: 'Scores a lead', default: false },
+        ]);
+    });
+
+    it('is the named agent, kept by the chat on later turns', async () => {
+        const engine = await scripted(project(yaml));
+        try {
+            const first = await runEngine(
+                engine,
+                'go',
+                undefined,
+                undefined,
+                undefined,
+                'qualifier',
+            );
+            expect(first.text).toBe('qualifier');
+            // A later turn naming another agent does not switch the chat.
+            const next = await runEngine(engine, 'again', undefined, undefined, undefined, 'main');
+            expect(next.text).toBe('qualifier');
+        } finally {
+            await engine.close();
+        }
+    });
+
+    it('is the default agent when none is named, and an unknown one is refused', async () => {
+        const engine = await scripted(project(yaml));
+        try {
+            await expect(
+                runEngine(engine, 'go', undefined, undefined, undefined, 'nobody'),
+            ).rejects.toThrow('unknown agent "nobody"');
+            expect((await runEngine(engine, 'go')).text).toBe('main');
+        } finally {
+            await engine.close();
+        }
+    });
+});

@@ -1,4 +1,7 @@
+/** @zenera/neo execution driver for SDK and engine. AgentRunner.run and send start
+ * turns, resume continues saved work, and modelSummarizer compresses handoffs. */
 import type { z } from 'zod';
+import type { OutputContract } from './contract.ts';
 import { Agent, AgentRegistry, type AgentOptions } from './agent.ts';
 import { describeArchitecture, type Architecture } from './architecture.ts';
 import { classify, retryAfterMs, statusOf } from './embeddings/rate-limit.ts';
@@ -272,6 +275,8 @@ export const GUARD_FAILED_MESSAGE =
     'error: the guardrail check for this call failed, so it did not run; try again later';
 
 export interface RunOptions<T = string, TCtx = unknown> {
+    /** New work items only. The validated envelope is in state.work.outcome. */
+    contract?: OutputContract;
     context?: TCtx;
     /** typed result: the schema drives both validation and `RunResult<T>` */
     output?: z.ZodType<T>;
@@ -321,8 +326,7 @@ interface DriveOptions<T, TCtx> extends RunOptions<T, TCtx> {
  * advance the state. Every checkpoint event carries a complete snapshot, so a
  * consumer can persist it and later `resume()` from exactly that point.
  *
- * There is no turn budget. A run ends on a final answer, an abort or an
- * unrecoverable error.
+ * Only work items have a model-call and output-repair budget.
  */
 export class AgentRunner<TCtx = unknown> {
     readonly registry = new AgentRegistry<TCtx>();
@@ -435,6 +439,8 @@ export class AgentRunner<TCtx = unknown> {
         state: AgentState,
         opts: ResumeOptions<T, TCtx>,
     ): AsyncGenerator<AgentEvent, RunResult<T>> {
+        if (opts.contract !== undefined) throw new Error('cannot replace a contract on resume');
+        if (state.work || state.spec.contract) Kernel.checkOutputSchema(state, this.#env(opts));
         // Declining to wait for the model ends the run: there is no call result
         // to hand the model, and the next message continues the conversation.
         const declined = (state.suspended ?? []).some(
@@ -453,13 +459,29 @@ export class AgentRunner<TCtx = unknown> {
         input: Input,
         opts: SendOptions<T, TCtx>,
     ): AsyncGenerator<AgentEvent, RunResult<T>> {
+        if (state.work || opts.contract) {
+            if (
+                !opts.contract ||
+                opts.output ||
+                (state.phase !== 'done' && state.phase !== 'failed')
+            ) {
+                throw new Error('a work item requires a new contract and a finished prior turn');
+            }
+        }
         const closed = yield* this.#interrupt(state, opts.interrupted ?? [], opts);
         const cancel: Record<string, ResumeAnswer> = {};
         for (const s of closed.suspended ?? []) {
             cancel[s.callId] = { status: 'cancelled', message: SUPERSEDED_MESSAGE };
         }
         const answered = yield* this.#answer(closed, cancel, opts);
-        const next = await Kernel.applyUserInput(answered, input, this.#env(opts));
+        const next = await Kernel.applyUserInput(
+            answered,
+            input,
+            this.#env(opts),
+            false,
+            opts.contract,
+        );
+        if (opts.contract) yield tag(next, undefined, { type: 'run_created', state: next });
         return yield* this.#drive(next, opts);
     }
 
@@ -619,6 +641,7 @@ export class AgentRunner<TCtx = unknown> {
                 input,
                 context: (opts.context ?? this.#context) as TCtx,
                 output: opts.output,
+                contract: opts.contract,
                 maxForkDepth: opts.maxForkDepth,
             },
             this.#env(opts),
@@ -647,6 +670,8 @@ export class AgentRunner<TCtx = unknown> {
             if (signal?.aborted) {
                 return yield* this.#finish(state, branch, 'aborted');
             }
+            if (state.work && state.phase === 'failed')
+                return yield* this.#finish(state, branch, 'failed');
             const action = Kernel.nextAction(state);
 
             switch (action.kind) {
@@ -685,7 +710,7 @@ export class AgentRunner<TCtx = unknown> {
                         );
                         return yield* this.#finish(state, branch, 'suspended');
                     }
-                    yield tag(state, branch, { type: 'before_llm_call', state });
+                    if (!state.work) yield tag(state, branch, { type: 'before_llm_call', state });
 
                     const req = await Kernel.buildRequest(state, this.registry, env);
                     const digest = Kernel.requestDigest(req);
@@ -695,6 +720,24 @@ export class AgentRunner<TCtx = unknown> {
                     let attempt = 1;
                     let res: ModelResponse | undefined;
                     while (!res) {
+                        // Reserve every provider attempt before I/O, including automatic retries.
+                        if (state.work && state.spec.contract) {
+                            if (state.work.modelCalls >= state.spec.contract.maxModelCalls) {
+                                return yield* this.#finish(
+                                    Kernel.applyFailure(
+                                        state,
+                                        'output contract model-call budget exhausted',
+                                    ),
+                                    branch,
+                                    'failed',
+                                );
+                            }
+                            state = {
+                                ...state,
+                                work: { ...state.work, modelCalls: state.work.modelCalls + 1 },
+                            };
+                            yield tag(state, branch, { type: 'before_llm_call', state });
+                        }
                         const deltas = new EventQueue<AgentEvent>();
                         let streamed = 0;
                         const call = (
@@ -852,7 +895,8 @@ export class AgentRunner<TCtx = unknown> {
                         }
                         const handoff = added.find((n) => n.type === 'handoff');
                         if (handoff) {
-                            state = await this.#compactHandoff(state, handoff, env);
+                            if (!state.work)
+                                state = await this.#compactHandoff(state, handoff, env);
                             yield tag(state, branch, {
                                 type: 'handoff',
                                 state,
@@ -1183,9 +1227,13 @@ export class AgentRunner<TCtx = unknown> {
     ): AsyncGenerator<AgentEvent, RunResult<T>> {
         const final = lastOfType(state.trajectory, 'final_output');
         const output = (
-            state.spec.outputSchema && final && 'parsed' in final
-                ? final.parsed
-                : await lastText(state, this.services.payloads)
+            state.work
+                ? state.work.outcome
+                    ? await lastText(state, this.services.payloads)
+                    : ''
+                : state.spec.outputSchema && final && 'parsed' in final
+                  ? final.parsed
+                  : await lastText(state, this.services.payloads)
         ) as T;
         const result: RunResult<T> = {
             output,

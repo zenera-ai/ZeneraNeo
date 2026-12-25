@@ -14,6 +14,7 @@ export {
 export {
     AgentProject,
     assetsDir,
+    entrypoint,
     GUARDRAIL_LEVELS,
     type Guardrail,
     loadProject,

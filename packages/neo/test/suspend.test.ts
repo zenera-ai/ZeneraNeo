@@ -1,3 +1,5 @@
+/** @zenera/neo runner integration tests for Vitest. RuleModel scripts tool and model
+ * suspensions; setup constructs a runner and persist round-trips its checkpoints. */
 // Tests for suspending a run on a tool call and resuming it (runner.ts, kernel.ts, types.ts suspend):
 // a run stops `suspended` with the call pending and saved in `state.suspended`; resume re-runs the
 // call, hands it an answer, or cancels it; a new message cancels what is still suspended; a state
@@ -11,6 +13,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
+import { parseContract, type OutputContract } from '../src/contract.ts';
 import type { Embedder } from '../src/embedding.ts';
 import { isOutOfCredits, ProviderError } from '../src/failure.ts';
 import { MemoryIndex } from '../src/memory/index.ts';
@@ -90,6 +93,160 @@ function setup() {
 
 /** As a host persists and reloads it. */
 const persist = (state: AgentState) => assertState(JSON.parse(JSON.stringify(state)));
+
+describe('portable work items', () => {
+    const contract: OutputContract = {
+        version: 1,
+        itemId: 'one',
+        attemptId: 'a',
+        fresh: true,
+        maxModelCalls: 4,
+        maxRepairs: 2,
+        allowSkip: false,
+        schema: {
+            type: 'object',
+            additionalProperties: false,
+            required: ['scores'],
+            properties: { scores: { type: 'array', items: { type: 'integer' } } },
+        },
+    };
+    const good = { kind: 'result', value: { scores: [2, 3] } };
+    const skip = { kind: 'skip', reason: 'irrelevant' };
+
+    it('binds file paths and nested typed leaves to the compiled contract', () => {
+        const id = 'aeacdbeb-e6a3-40b9-b7f9-da100139852c';
+        const input = { id, name: '..my file.txt', path: `inputs/one/${id}/my_file.txt` };
+        const typed = (items: object) => ({
+            ...contract.schema,
+            properties: { scores: { type: 'array', items } },
+        });
+        const files = {
+            inputs: [input],
+            outputSchema: typed({ type: 'file', accept: ['text/plain'], maxSize: 256 }),
+        };
+        const valid = { ...contract, schema: typed({ type: 'string' }), files };
+        expect(parseContract(valid)).toEqual(valid);
+        expect(() => parseContract({ ...contract, files })).toThrow();
+        for (const invalid of [
+            { inputs: [{ ...input, path: `inputs/one/${id}/different` }] },
+            { inputs: [{ ...input, path: '../escape' }] },
+            { inputs: [input, input] },
+            { inputs: [{ ...input, url: 'https://example.com' }] },
+            { outputSchema: typed({ type: 'file', maxSize: 21 * 1024 * 1024 }) },
+            { outputSchema: typed({ type: 'file', accept: ['not a MIME type'] }) },
+        ]) {
+            expect(() => parseContract({ ...valid, files: invalid })).toThrow();
+        }
+    });
+
+    it('repairs prose and invalid nested output across a suspended call and archives fresh context', async () => {
+        const requests: ModelRequest[] = [];
+        const replies = [
+            say('old prose'),
+            call('ask'),
+            call('final_output', { kind: 'result', value: { scores: [1.1] } }),
+            call('final_output', good),
+            call('final_output', skip),
+            call('final_output', good),
+        ];
+        const model = new RuleModel((req) => {
+            requests.push(req);
+            return replies.shift();
+        });
+        const runner = new AgentRunner({ model });
+        runner.agent({
+            name: 'main',
+            instructions: 'MAIN',
+            tools: [
+                tool({
+                    name: 'ask',
+                    description: 'Get input',
+                    parameters: { type: 'object' },
+                    execute: () => suspend({ reason: 'human', message: 'answer me' }),
+                }),
+            ],
+        });
+        const first = await runner.run('main', 'private item', { contract });
+        expect(first.stopReason).toBe('suspended');
+        expect(first.state.work).toEqual({ repairs: 1, modelCalls: 2 });
+        const state = persist(first.state);
+        await expect(runner.send(state, 'bypass').final()).rejects.toThrow(/contract/);
+        await expect(runner.send(state, 'replace', { contract }).final()).rejects.toThrow(
+            /contract/,
+        );
+        await expect(runner.resume(state, { contract }).final()).rejects.toThrow(/replace/);
+        const bad = persist(state);
+        bad.spec.contract!.schema = { type: 'boolean' };
+        await expect(runner.resume(bad).final()).rejects.toThrow(/mismatch/);
+        const second = await runner.resume(state, {
+            answers: { [state.pendingToolCalls[0]]: { status: 'resolved', payload: 'yes' } },
+        });
+        expect(second.state.work).toEqual({ repairs: 2, modelCalls: 4, outcome: good });
+        expect(JSON.stringify(requests[3].messages)).toContain('private item');
+        const third = await runner.send(persist(second.state), 'next', {
+            contract: { ...contract, itemId: 'two', allowSkip: true },
+        });
+        expect(third.state.work).toEqual({ repairs: 0, modelCalls: 1, outcome: skip });
+        expect(requests[4].system).toContain('MAIN');
+        expect(JSON.stringify(requests[4].messages)).not.toContain('private item');
+        expect(third.state.trajectory.slice(0, second.state.trajectory.length)).toEqual(
+            persist(second.state).trajectory,
+        );
+        await runner.send(third.state, 'last', {
+            contract: { ...contract, itemId: 'three', fresh: false },
+        });
+        expect(JSON.stringify(requests[5].messages)).toContain('next');
+        expect(JSON.stringify(requests[5].messages)).not.toContain('private item');
+    });
+
+    it('bounds repairs for forbidden skips, unknown fields and duplicate outcomes', async () => {
+        const replies = [
+            call('final_output', skip),
+            call('final_output', { kind: 'result', value: { scores: [], other: true } }),
+            {
+                text: '',
+                toolCalls: [
+                    ...call('final_output', good).toolCalls,
+                    ...call('final_output', good).toolCalls,
+                ],
+            },
+        ];
+        const model = new RuleModel(() => replies.shift());
+        const runner = new AgentRunner({ model });
+        runner.agent({ name: 'main', instructions: 'MAIN' });
+        const result = await runner.run('main', 'item', { contract });
+        expect(result.stopReason).toBe('failed');
+        expect(result.state.error).toMatch(/repair budget/);
+        expect(result.state.work?.outcome).toBeUndefined();
+        expect(model.calls).toBe(3);
+    });
+
+    it('bounds non-final calls independently of repairs', async () => {
+        const model = new RuleModel(() => call('unknown'));
+        const runner = new AgentRunner({ model });
+        runner.agent({ name: 'main', instructions: 'MAIN' });
+        const result = await runner.run('main', 'item', {
+            contract: { ...contract, maxModelCalls: 2 },
+        });
+        expect(result.stopReason).toBe('failed');
+        expect(result.state.error).toMatch(/model-call budget/);
+        expect(model.calls).toBe(2);
+    });
+
+    it('rejects unsupported and unbounded schemas', () => {
+        for (const schema of [
+            { type: 'string', pattern: 'a' },
+            { type: 'array', items: { $ref: '#' } },
+            { ...contract.schema, required: ['missing'] },
+            { ...contract.schema, additionalProperties: true },
+            { ...contract.schema, properties: { constructor: { type: 'number' } } },
+            Array.from({ length: 9 }).reduce<object>((items) => ({ type: 'array', items }), {
+                type: 'number',
+            }),
+        ])
+            expect(() => parseContract({ ...contract, schema })).toThrow(/schema/);
+    });
+});
 
 describe('suspend and resume', () => {
     it('stops suspended with the call pending and the pause described', async () => {

@@ -1,4 +1,4 @@
-// What the server can say about itself without being asked anything: `/api/status`, and the
+// What @zenera/server can say about itself without being asked anything: `/api/status`, and the
 // checks `zen server start` makes before it listens (`zen server check` prints them).
 //   serverStatus  - versions, auth, sandbox, image identity, where users' things and the seed are
 //   startupErrors - the reasons not to start: nowhere to run commands, the wrong image, a root
@@ -24,6 +24,7 @@ import { userStates } from './userState.ts';
  * runtime from an older one without parsing version numbers.
  *   plugin.run.v1     - ZEN_RUN_PLUGIN names the per-run plugin, exporting `runPlugin`
  *   memory.plugin.v1  - a run plugin may keep users' memory (`ZenPlugin.memory`, MemoryTransport)
+ *   turn.agent.v1     - a message may name the agent a new chat starts with (`agent`)
  */
 export const SERVER_CAPABILITIES = [
     'plugin.run.v1',
@@ -31,6 +32,10 @@ export const SERVER_CAPABILITIES = [
     'run.accept.v1',
     'run.status.v1',
     'attachments.manifest.v1',
+    'contract.output.v1',
+    'turn.work_item.v1',
+    'turn.files.v1',
+    'turn.agent.v1',
 ] as const;
 
 export interface ServerStatus {

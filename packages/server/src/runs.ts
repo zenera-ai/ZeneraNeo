@@ -1,4 +1,4 @@
-// Chat turns (runs). A run belongs to the process, not to the request that started it: it goes on
+// @zenera/server chat and contracted work-item turns. A run belongs to the process, not to the request that started it: it goes on
 // when the browser leaves, writes every AG-UI event to its run log, and can be followed again at
 // any time, also long after it ended. Only a cancel, the run time cap or the pod stopping end it early.
 // The same code serves private chats (runtime) and Test-tab chats (manager): a ChatStore
@@ -62,7 +62,14 @@ import {
     type RunIdentity,
     type UploadedFile,
 } from '@zenera/engine';
-import { stoppedMidRun, turns, type AgentEvent, type AgentState } from '@zenera/neo';
+import {
+    parseContract,
+    stoppedMidRun,
+    turns,
+    type AgentEvent,
+    type AgentState,
+    type OutputContract,
+} from '@zenera/neo';
 import { Router, type Request, type Response } from 'express';
 import { randomUUID } from 'node:crypto';
 import { existsSync, readFileSync, rmSync } from 'node:fs';
@@ -70,6 +77,7 @@ import {
     ACCEPT_HEADER,
     acceptsAsync,
     attachmentsOf,
+    canonicalJson,
     inputDigest,
     REPLAY_HEADER,
     type Attachment,
@@ -104,9 +112,12 @@ import {
     type ChatThread,
 } from './store.ts';
 import { contentOf, uploadHttpError, uploadIdOf, uploadsRouter } from './uploads.ts';
+import { prepareInputs, snapshotResult } from './workerFiles.ts';
 
 const MAX_INPUT_CHARS = 100_000;
 const ID = /^[\w-]{1,80}$/;
+// An agent's name as agents.yaml spells it (neo's config NAME), not checked against the project here.
+const AGENT_NAME = /^[a-z0-9][a-z0-9_-]{0,63}$/;
 
 // Why a run was stopped: a cancel ends it as cancelled, the others as a RUN_ERROR saying why.
 class RunStop extends Error {
@@ -310,8 +321,25 @@ function waitingOn(store: ChatStore, t: ChatThread): Set<string> {
     }
 }
 
-type Turn =
-    { message: UserMessage } | { resume: ResumeEntry[] } | { retry: true } | { continue: true };
+type Turn = (
+    { message: UserMessage } | { resume: ResumeEntry[] } | { retry: true } | { continue: true }
+) & { contract?: OutputContract; agent?: string };
+
+function bindContract(store: ChatStore, t: ChatThread, turn: Turn): void {
+    const session = store.existingSession(t);
+    if (!session || !existsSync(session.state)) return;
+    const state = JSON.parse(readFileSync(session.state, 'utf8')) as AgentState;
+    if (!('message' in turn)) {
+        turn.contract = state.spec?.contract && parseContract(state.spec.contract);
+        return;
+    }
+    if (state.spec?.contract && !turn.contract) {
+        throw coded(409, 'work-item sessions require a contract', 'contract_required');
+    }
+    if (turn.contract && state.phase !== 'done' && state.phase !== 'failed') {
+        throw coded(409, 'the previous turn has not finished', 'unfinished_turn');
+    }
+}
 
 // Whether a thread's saved state stalled at a model call (`retry` makes it again).
 function stalled(store: ChatStore, t: ChatThread): boolean {
@@ -502,7 +530,8 @@ async function execute(
 
     // runEngine calls back synchronously; translating may await payloads, so keep the order here.
     let chain = Promise.resolve();
-    const onEvent = (ev: AgentEvent) => {
+    let pendingEnd: AgentEvent | undefined;
+    const appendEvent = (ev: AgentEvent) => {
         chain = chain
             .then(async () => {
                 const why = stopped();
@@ -515,6 +544,12 @@ async function execute(
             })
             .catch((err) => console.error(`run ${runId}: translating ${ev.type}:`, err));
     };
+    const onEvent = (ev: AgentEvent) => {
+        // An engine result is not a successful turn until its files have been published.
+        if (turn.contract?.files?.outputSchema && ev.type === 'run_finished' && !ev.branch)
+            pendingEnd = ev;
+        else appendEvent(ev);
+    };
 
     try {
         engine = await openEngineFor(
@@ -523,6 +558,13 @@ async function execute(
             user,
             access,
         );
+        const transfer = {
+            workspace: engine.files,
+            token: access.mcpToken,
+            signal: controller.signal,
+        };
+        const files = turn.contract?.files;
+        if ('message' in turn && files?.inputs) await prepareInputs(transfer, files.inputs);
         const before = {
             usage: engine.state?.usage,
             modelCalls: engine.state ? turns(engine.state) : 0,
@@ -535,6 +577,8 @@ async function execute(
                       await engineInput(engine, turn.message),
                       onEvent,
                       controller.signal,
+                      turn.contract,
+                      turn.agent,
                   )
                 : 'resume' in turn
                   ? await resumeEngineFn()(
@@ -546,18 +590,26 @@ async function execute(
                   : 'retry' in turn
                     ? await retryEngineFn()(engine, onEvent, controller.signal)
                     : await continueEngineFn()(engine, onEvent, controller.signal);
+        if (!stopped() && files && outcome.outcome?.kind === 'result') {
+            outcome.outcome = files.outputSchema
+                ? await snapshotResult(transfer, files.outputSchema, outcome.outcome)
+                : { ...outcome.outcome, files: [] };
+        }
         recordOutcome(run.record, outcome, before);
         const why = stopped();
         if (why) {
             run.record.status = why.code;
             run.record.error = why.message;
+            delete run.record.outcome;
         }
         saveRecord(store.runsDir(t), run.record);
+        if (pendingEnd) appendEvent(pendingEnd);
     } catch (err) {
         await chain;
         const why = stopped();
         if (!why) console.error(`run ${runId}:`, err);
         run.record.status = why?.code ?? 'error';
+        delete run.record.outcome;
         run.record.error = why?.message ?? errorMessage(err);
         log.append(
             translator.fail(why ?? new Error(errorMessage(err)), why?.code ?? errorCode(err)),
@@ -690,6 +742,7 @@ async function acceptClaim(
         claimRecord(dir, {
             runId,
             inputDigest: claim.digest,
+            contract: turn.contract,
             expected: claim.attachments.length,
             generation: store.generation?.(req),
         });
@@ -787,6 +840,26 @@ export function runsRouter(store: ChatStore): Router {
               : req.body?.continue === true
                 ? { continue: true }
                 : { message: inputOf(req.body, Boolean(store.uploads)) };
+        if (req.body?.contract !== undefined) {
+            if (!('message' in turn))
+                throw new HttpError(400, 'cannot replace a contract on continuation');
+            try {
+                turn.contract = parseContract(req.body.contract);
+            } catch (err) {
+                // Unsupported schemas are client input, not a server failure.
+                if (err instanceof TypeError) throw new HttpError(400, err.message);
+                throw err;
+            }
+        }
+        // Who a new chat starts with; ignored once the chat has state (it keeps its agent).
+        if (req.body?.agent !== undefined) {
+            const agent = req.body.agent;
+            if (!('message' in turn)) throw new HttpError(400, 'only a message can name an agent');
+            if (typeof agent !== 'string' || !AGENT_NAME.test(agent)) {
+                throw new HttpError(400, 'agent must be an agent name');
+            }
+            turn.agent = agent;
+        }
         // run.accept.v1: a caller that names the run and says what it asks may send it again.
         const digest =
             typeof req.body?.inputDigest === 'string' ? String(req.body.inputDigest) : undefined;
@@ -812,7 +885,12 @@ export function runsRouter(store: ChatStore): Router {
                 'message' in turn ? attachmentsOf(req.body, turn.message.uploads) : [];
             const asked = inputDigest(
                 'message' in turn
-                    ? { kind: 'message', text: turn.message.text, attachments }
+                    ? {
+                          kind: 'message',
+                          text: turn.message.text,
+                          attachments,
+                          contract: turn.contract,
+                      }
                     : 'resume' in turn
                       ? { kind: 'resume', resume: turn.resume }
                       : 'retry' in turn
@@ -870,6 +948,14 @@ export function runsRouter(store: ChatStore): Router {
             });
             return;
         }
+        bindContract(store, t, turn);
+        if (
+            claim?.record &&
+            !('message' in turn) &&
+            canonicalJson(claim.record.contract ?? null) !== canonicalJson(turn.contract ?? null)
+        ) {
+            throw runIdConflict();
+        }
         // A retry after a new message (or another retry) went first: nothing stalled to retry.
         if ('retry' in turn && !stalled(store, t)) {
             res.status(409).json({
@@ -923,7 +1009,7 @@ export function runsRouter(store: ChatStore): Router {
         }
 
         // Nothing awaited from the checks above to here: the thread's slot is taken at once.
-        const record = startRecord(dir, runId);
+        const record = startRecord(dir, runId, turn.contract);
         const run: ActiveRun = {
             runId,
             owner: t.owner,

@@ -1,3 +1,7 @@
+/**
+ * Portable file driver for @zenera/sandbox, used by Neo workspaces and sandbox providers.
+ * FsDriver defines filesystem operations; localFs implements them on disk; fsError builds path errors.
+ */
 import { cp, mkdir, open, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
 import path, { type PlatformPath } from 'node:path';
 
@@ -35,7 +39,12 @@ export interface FsDriver {
     readFile(path: string): Promise<Buffer>;
     /** at most the first `bytes` bytes, for sniffing a file too large to read whole */
     readHead(path: string, bytes: number): Promise<Buffer>;
-    writeFile(path: string, data: string | Uint8Array): Promise<void>;
+    /** Exclusive creates must not replace an existing path, including a dangling link. */
+    writeFile(
+        path: string,
+        data: string | Uint8Array,
+        opts?: { exclusive?: boolean },
+    ): Promise<void>;
     /** with parents, and no complaint when it already exists */
     mkdirp(path: string): Promise<void>;
     rm(path: string, opts?: { recursive?: boolean; force?: boolean }): Promise<void>;
@@ -59,7 +68,7 @@ export const localFs: FsDriver = {
             await handle.close();
         }
     },
-    writeFile: (p, data) => writeFile(p, data),
+    writeFile: (p, data, opts) => writeFile(p, data, { flag: opts?.exclusive ? 'wx' : 'w' }),
     mkdirp: async (p) => void (await mkdir(p, { recursive: true })),
     rm: (p, opts) => rm(p, opts),
     rename: (from, to) => rename(from, to),
