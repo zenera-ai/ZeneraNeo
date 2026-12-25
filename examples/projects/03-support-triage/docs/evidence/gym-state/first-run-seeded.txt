@@ -1,0 +1,34 @@
+{
+  "E1_create_status": 200,
+  "E1_create_returned_id": "d65pt47jp22dliefr7at",
+  "E2_readback_matches": false,
+  "E3_listed_in_window": true,
+  "E3_found_by_marker_search": true,
+  "E4_freebusy_shows_event": true,
+  "E4_freebusy_attendee_busy": true,
+  "E5_second_id": "d65pt47jp22dliefr7at",
+  "E5_records_with_marker": 1,
+  "E6_unknown_id_status": 501,
+  "E6_unknown_id_returns_a_record": false,
+  "E6_fabricated_record_then_listed": false,
+  "E7_sent_message_readable": true,
+  "E7_sent_message_listed": true,
+  "E8_pages": 1,
+  "E8_ids": 4,
+  "E8_unique_ids": 4,
+  "E8_garbage_token_status": 200
+}
+{
+  "after-keep_event_listed": true,
+  "after-keep_getEvent_status": 501,
+  "after-keep_getEvent_is_ours": false,
+  "after-keep_sent_message_is_ours": true
+}
+{
+  "after-reset_event_listed": false,
+  "after-reset_getEvent_status": 501,
+  "after-reset_getEvent_is_ours": false,
+  "after-reset_sent_message_is_ours": false
+}
+stopped gym (2104)
+stopped stub (2103)

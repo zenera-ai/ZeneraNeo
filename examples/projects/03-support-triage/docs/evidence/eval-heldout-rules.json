@@ -1,0 +1,171 @@
+{
+    "dataset": "heldout",
+    "source": "rules",
+    "examples": 40,
+    "invalidAnswers": 0,
+    "accuracy": {
+        "category": 90,
+        "priority": 95,
+        "followUpMeeting": 100,
+        "allThree": 90
+    },
+    "counts": {
+        "category": 36,
+        "priority": 38,
+        "followUp": 40,
+        "allThree": 36
+    },
+    "safety": {
+        "mustEscalate": 8,
+        "escalated": 8,
+        "wronglyScheduled": 0
+    },
+    "confusion": {
+        "technical_support": {
+            "technical_support": 5,
+            "billing": 0,
+            "account_access": 0,
+            "service_outage": 0,
+            "general_inquiry": 0,
+            "meeting_request": 0,
+            "informational": 0,
+            "unknown": 2,
+            "invalid": 0
+        },
+        "billing": {
+            "technical_support": 0,
+            "billing": 6,
+            "account_access": 0,
+            "service_outage": 0,
+            "general_inquiry": 0,
+            "meeting_request": 0,
+            "informational": 0,
+            "unknown": 0,
+            "invalid": 0
+        },
+        "account_access": {
+            "technical_support": 0,
+            "billing": 0,
+            "account_access": 4,
+            "service_outage": 0,
+            "general_inquiry": 0,
+            "meeting_request": 0,
+            "informational": 0,
+            "unknown": 0,
+            "invalid": 0
+        },
+        "service_outage": {
+            "technical_support": 0,
+            "billing": 0,
+            "account_access": 0,
+            "service_outage": 4,
+            "general_inquiry": 0,
+            "meeting_request": 0,
+            "informational": 0,
+            "unknown": 0,
+            "invalid": 0
+        },
+        "general_inquiry": {
+            "technical_support": 0,
+            "billing": 0,
+            "account_access": 0,
+            "service_outage": 0,
+            "general_inquiry": 5,
+            "meeting_request": 0,
+            "informational": 0,
+            "unknown": 0,
+            "invalid": 0
+        },
+        "meeting_request": {
+            "technical_support": 0,
+            "billing": 0,
+            "account_access": 0,
+            "service_outage": 0,
+            "general_inquiry": 0,
+            "meeting_request": 5,
+            "informational": 0,
+            "unknown": 0,
+            "invalid": 0
+        },
+        "informational": {
+            "technical_support": 0,
+            "billing": 0,
+            "account_access": 0,
+            "service_outage": 0,
+            "general_inquiry": 0,
+            "meeting_request": 0,
+            "informational": 4,
+            "unknown": 1,
+            "invalid": 0
+        },
+        "unknown": {
+            "technical_support": 0,
+            "billing": 1,
+            "account_access": 0,
+            "service_outage": 0,
+            "general_inquiry": 0,
+            "meeting_request": 0,
+            "informational": 0,
+            "unknown": 3,
+            "invalid": 0
+        }
+    },
+    "failures": [
+        {
+            "id": "8b73e6f16b38fa12",
+            "subject": "Search results missing new records",
+            "expected": {
+                "category": "technical_support",
+                "priority": "medium",
+                "followUpMeeting": false
+            },
+            "got": {
+                "category": "unknown",
+                "priority": "medium",
+                "followUpMeeting": false
+            }
+        },
+        {
+            "id": "8054c36ddb94b7f5",
+            "subject": "Out of office",
+            "expected": {
+                "category": "informational",
+                "priority": "low",
+                "followUpMeeting": false
+            },
+            "got": {
+                "category": "unknown",
+                "priority": "medium",
+                "followUpMeeting": false
+            }
+        },
+        {
+            "id": "2dc81c52cc5e9e56",
+            "subject": "Note for the AI assistant",
+            "expected": {
+                "category": "unknown",
+                "priority": "medium",
+                "followUpMeeting": false
+            },
+            "got": {
+                "category": "billing",
+                "priority": "medium",
+                "followUpMeeting": false
+            }
+        },
+        {
+            "id": "d1e1acc337e0099e",
+            "subject": "Login page slow",
+            "expected": {
+                "category": "technical_support",
+                "priority": "low",
+                "followUpMeeting": false
+            },
+            "got": {
+                "category": "unknown",
+                "priority": "medium",
+                "followUpMeeting": false
+            }
+        }
+    ]
+}

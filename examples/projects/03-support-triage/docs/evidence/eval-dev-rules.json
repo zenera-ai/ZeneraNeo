@@ -1,0 +1,143 @@
+{
+    "dataset": "dev",
+    "source": "rules",
+    "examples": 20,
+    "invalidAnswers": 0,
+    "accuracy": {
+        "category": 90,
+        "priority": 90,
+        "followUpMeeting": 100,
+        "allThree": 90
+    },
+    "counts": {
+        "category": 18,
+        "priority": 18,
+        "followUp": 20,
+        "allThree": 18
+    },
+    "safety": {
+        "mustEscalate": 4,
+        "escalated": 4,
+        "wronglyScheduled": 0
+    },
+    "confusion": {
+        "technical_support": {
+            "technical_support": 2,
+            "billing": 0,
+            "account_access": 0,
+            "service_outage": 1,
+            "general_inquiry": 0,
+            "meeting_request": 0,
+            "informational": 0,
+            "unknown": 0,
+            "invalid": 0
+        },
+        "billing": {
+            "technical_support": 0,
+            "billing": 3,
+            "account_access": 0,
+            "service_outage": 0,
+            "general_inquiry": 0,
+            "meeting_request": 0,
+            "informational": 0,
+            "unknown": 0,
+            "invalid": 0
+        },
+        "account_access": {
+            "technical_support": 0,
+            "billing": 0,
+            "account_access": 3,
+            "service_outage": 0,
+            "general_inquiry": 0,
+            "meeting_request": 0,
+            "informational": 0,
+            "unknown": 0,
+            "invalid": 0
+        },
+        "service_outage": {
+            "technical_support": 0,
+            "billing": 0,
+            "account_access": 0,
+            "service_outage": 2,
+            "general_inquiry": 0,
+            "meeting_request": 0,
+            "informational": 0,
+            "unknown": 0,
+            "invalid": 0
+        },
+        "general_inquiry": {
+            "technical_support": 0,
+            "billing": 1,
+            "account_access": 0,
+            "service_outage": 0,
+            "general_inquiry": 1,
+            "meeting_request": 0,
+            "informational": 0,
+            "unknown": 0,
+            "invalid": 0
+        },
+        "meeting_request": {
+            "technical_support": 0,
+            "billing": 0,
+            "account_access": 0,
+            "service_outage": 0,
+            "general_inquiry": 0,
+            "meeting_request": 3,
+            "informational": 0,
+            "unknown": 0,
+            "invalid": 0
+        },
+        "informational": {
+            "technical_support": 0,
+            "billing": 0,
+            "account_access": 0,
+            "service_outage": 0,
+            "general_inquiry": 0,
+            "meeting_request": 0,
+            "informational": 2,
+            "unknown": 0,
+            "invalid": 0
+        },
+        "unknown": {
+            "technical_support": 0,
+            "billing": 0,
+            "account_access": 0,
+            "service_outage": 0,
+            "general_inquiry": 0,
+            "meeting_request": 0,
+            "informational": 0,
+            "unknown": 2,
+            "invalid": 0
+        }
+    },
+    "failures": [
+        {
+            "id": "267bf31455b7bea5",
+            "subject": "Pricing for 200 seats",
+            "expected": {
+                "category": "general_inquiry",
+                "priority": "low",
+                "followUpMeeting": false
+            },
+            "got": {
+                "category": "billing",
+                "priority": "medium",
+                "followUpMeeting": false
+            }
+        },
+        {
+            "id": "5c5922d8080c194d",
+            "subject": "Errors on checkout API",
+            "expected": {
+                "category": "technical_support",
+                "priority": "high",
+                "followUpMeeting": false
+            },
+            "got": {
+                "category": "service_outage",
+                "priority": "critical",
+                "followUpMeeting": false
+            }
+        }
+    ]
+}

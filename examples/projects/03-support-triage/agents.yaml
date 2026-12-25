@@ -1,0 +1,69 @@
+# Who exists, and what they may reach for.
+#
+# This implements the Models, Agents, Tools and boundaries, and Environment
+# sections of SPECIFICATION.md. Change what the system does there first, then
+# bring this file to match it.
+#
+# The shape, in one line: three agents decide, one gateway on the host acts.
+# Only `coordinator` has tools, and its only way to the mail and calendar is
+# the support-desk gateway (scripts/gateway.ts), which enforces every rule
+# that matters — approval, idempotency, verification — in code. `triage` and
+# `scheduler` have no tools at all: they read text and answer with JSON.
+version: 1
+
+models:
+    # One model for all three agents: the work is short classification and
+    # extraction over short emails, where a small, fast model is enough and
+    # every answer is validated by code before it counts. See SPECIFICATION.md,
+    # Models, for the reasoning and for what would change it.
+    main:
+        provider: openai
+        model: gpt-5.4-mini
+        api: responses
+        reasoningEffort: low
+
+model: main
+
+# The coordinator's commands run here. The image is zen's base (Node 24 for
+# the desk client); the project adds nothing to it.
+sandbox:
+    persist: true
+    build:
+        dockerfile: sandbox/Dockerfile
+    # The sandbox needs no model or service credentials: the gateway holds
+    # nothing secret either, and an email cannot talk the agent into reading a
+    # key that is not there.
+    keys: false
+    # Where the desk client finds the gateway (defaults to
+    # http://host.containers.internal:8790).
+    env: [DESK_GATEWAY_URL]
+    timeout: 180
+
+agents:
+    - name: coordinator
+      default: true
+      description: Runs the support desk workflow end to end through the gateway, and reports what was decided, done and verified.
+      # Files: to hand the other agents' JSON to the desk client. No deleting
+      # or moving. Shell: one command at a time, to run the desk client.
+      tools:
+          - files:read_file
+          - files:write_file
+          - files:list_dir
+          - sandbox:run_command
+      fork:
+          agents: [triage, scheduler]
+          maxBranches: 4
+      skills:
+          preload: [support-desk]
+
+    - name: triage
+      description: Classifies support emails into category, priority and whether a meeting is wanted, quoting the email as evidence. Answers JSON only.
+      tools: []
+      skills:
+          allow: []
+
+    - name: scheduler
+      description: Extracts the meeting details an email actually states — attendees, duration, date, time, time zone — and leaves out what it does not. Answers JSON only.
+      tools: []
+      skills:
+          allow: []

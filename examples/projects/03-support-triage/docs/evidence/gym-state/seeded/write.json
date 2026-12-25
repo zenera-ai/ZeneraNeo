@@ -1,0 +1,603 @@
+{
+    "findings": {
+        "E1_create_status": 200,
+        "E1_create_returned_id": "d65pt47jp22dliefr7at",
+        "E2_readback_matches": false,
+        "E3_listed_in_window": true,
+        "E3_found_by_marker_search": true,
+        "E4_freebusy_shows_event": true,
+        "E4_freebusy_attendee_busy": true,
+        "E5_second_id": "d65pt47jp22dliefr7at",
+        "E5_records_with_marker": 1,
+        "E6_unknown_id_status": 501,
+        "E6_unknown_id_returns_a_record": false,
+        "E6_fabricated_record_then_listed": false,
+        "E7_sent_message_readable": true,
+        "E7_sent_message_listed": true,
+        "E8_pages": 4,
+        "E8_ids": 16,
+        "E8_unique_ids": 16,
+        "E8_reused_token_same_page": false,
+        "E8_garbage_token_status": 200
+    },
+    "log": [
+        {
+            "step": "E1 insertEvent",
+            "request": {
+                "method": "POST",
+                "path": "/calendars/primary/events",
+                "body": {
+                    "summary": "Experiment exp-mxlrktpc",
+                    "description": "[op:exp-mxlrktpc] state experiment",
+                    "start": {
+                        "dateTime": "2027-01-02T13:00:00.000Z",
+                        "timeZone": "UTC"
+                    },
+                    "end": {
+                        "dateTime": "2027-01-02T13:30:00.000Z",
+                        "timeZone": "UTC"
+                    },
+                    "attendees": [
+                        {
+                            "email": "probe@example.org",
+                            "responseStatus": "needsAction"
+                        }
+                    ]
+                }
+            },
+            "status": 200,
+            "response": {
+                "id": "d65pt47jp22dliefr7at",
+                "status": "confirmed",
+                "summary": "Experiment exp-mxlrktpc",
+                "description": "[op:exp-mxlrktpc] state experiment",
+                "start": {
+                    "dateTime": "2027-01-02T13:00:00.000Z",
+                    "timeZone": "UTC"
+                },
+                "end": {
+                    "dateTime": "2027-01-02T13:30:00.000Z",
+                    "timeZone": "UTC"
+                },
+                "organizer": {
+                    "email": "support@helio.example.com",
+                    "displayName": "Helio Support"
+                },
+                "attendees": [
+                    {
+                        "email": "probe@example.org",
+                        "responseStatus": "needsAction"
+                    }
+                ],
+                "created": "2026-12-13T11:32:18.341Z",
+                "updated": "2026-12-13T11:32:18.341Z"
+            },
+            "ms": 206
+        },
+        {
+            "step": "E2 getEvent(created id)",
+            "request": {
+                "method": "GET",
+                "path": "/calendars/primary/events/d65pt47jp22dliefr7at"
+            },
+            "status": 501,
+            "response": {
+                "error": "no handler for getEvent",
+                "detail": "could not write a handler for GET /calendars/{calendarId}/events/{eventId}: - request {\"pathParams\":{\"calendarId\":\"ada\",\"eventId\":\"ada\"},\"query\":{}}: the answer does not match the response schema — /id must match pattern \"^[a-v0-9]{5,1024}$\". It answered: {\"id\":\"ada\",\"status\":\"confirmed\",\"summary\":\"hotel alpha\",\"description\":\"delta hotel\",\"start\":{\"dateTime\":\"2026-01-05T05:01:47Z\"},\"end\":{\"dateTime\":\"2026-05-28T18:49:03Z\",\"timeZone\":\"delta echo\"},\"organizer\":{\"email\":\"hotel@example.com\"},\"recurrence\":[\"foxtrot alpha\",\"echo delta\"],\"created\":\"2026-01-03T23:55:53Z\",\"updated\":\"2026-07-02T00:41:31Z\"}",
+                "diagnostics": [
+                    "- request {\"pathParams\":{\"calendarId\":\"ada\",\"eventId\":\"ada\"},\"query\":{}}: the answer does not match the response schema — /id must match pattern \"^[a-v0-9]{5,1024}$\". It answered: {\"id\":\"ada\",\"status\":\"confirmed\",\"summary\":\"hotel alpha\",\"description\":\"delta hotel\",\"start\":{\"dateTime\":\"2026-01-05T05:01:47Z\"},\"end\":{\"dateTime\":\"2026-05-28T18:49:03Z\",\"timeZone\":\"delta echo\"},\"organizer\":{\"email\":\"hotel@example.com\"},\"recurrence\":[\"foxtrot alpha\",\"echo delta\"],\"created\":\"2026-01-03T23:55:53Z\",\"updated\":\"2026-07-02T00:41:31Z\"}"
+                ],
+                "report": "/workspace/zeneraneo/examples/projects/03-support-triage/.tmp/gym-cache-scripted/builds/2026-12-13T11-32-18-383Z-build-GET-calendars__calendarId__events__eventId.md",
+                "agentRun": "/workspace/zeneraneo/examples/projects/03-support-triage/.tmp/gym-cache-scripted/reports/2026-12-13T11-32-18-425Z-builder-getEvent.html"
+            },
+            "ms": 80
+        },
+        {
+            "step": "E3 listEvents(window)",
+            "request": {
+                "method": "GET",
+                "path": "/calendars/primary/events?timeMin=2027-01-02T12%3A00%3A00.000Z&timeMax=2027-01-02T14%3A00%3A00.000Z"
+            },
+            "status": 200,
+            "response": {
+                "items": [
+                    {
+                        "id": "d65pt47jp22dliefr7at",
+                        "status": "confirmed",
+                        "summary": "Experiment exp-mxlrktpc",
+                        "description": "[op:exp-mxlrktpc] state experiment",
+                        "start": {
+                            "dateTime": "2027-01-02T13:00:00.000Z",
+                            "timeZone": "UTC"
+                        },
+                        "end": {
+                            "dateTime": "2027-01-02T13:30:00.000Z",
+                            "timeZone": "UTC"
+                        },
+                        "organizer": {
+                            "email": "support@helio.example.com",
+                            "displayName": "Helio Support"
+                        },
+                        "attendees": [
+                            {
+                                "email": "probe@example.org",
+                                "responseStatus": "needsAction"
+                            }
+                        ],
+                        "created": "2026-12-13T11:32:18.341Z",
+                        "updated": "2026-12-13T11:32:18.341Z"
+                    }
+                ],
+                "timeZone": "Europe/London"
+            },
+            "ms": 35
+        },
+        {
+            "step": "E3 listEvents(q=marker)",
+            "request": {
+                "method": "GET",
+                "path": "/calendars/primary/events?q=exp-mxlrktpc"
+            },
+            "status": 200,
+            "response": {
+                "items": [
+                    {
+                        "id": "d65pt47jp22dliefr7at",
+                        "status": "confirmed",
+                        "summary": "Experiment exp-mxlrktpc",
+                        "description": "[op:exp-mxlrktpc] state experiment",
+                        "start": {
+                            "dateTime": "2027-01-02T13:00:00.000Z",
+                            "timeZone": "UTC"
+                        },
+                        "end": {
+                            "dateTime": "2027-01-02T13:30:00.000Z",
+                            "timeZone": "UTC"
+                        },
+                        "organizer": {
+                            "email": "support@helio.example.com",
+                            "displayName": "Helio Support"
+                        },
+                        "attendees": [
+                            {
+                                "email": "probe@example.org",
+                                "responseStatus": "needsAction"
+                            }
+                        ],
+                        "created": "2026-12-13T11:32:18.341Z",
+                        "updated": "2026-12-13T11:32:18.341Z"
+                    }
+                ],
+                "timeZone": "Europe/London"
+            },
+            "ms": 4
+        },
+        {
+            "step": "E4 queryFreeBusy",
+            "request": {
+                "method": "POST",
+                "path": "/freeBusy",
+                "body": {
+                    "timeMin": "2027-01-02T12:00:00.000Z",
+                    "timeMax": "2027-01-02T14:00:00.000Z",
+                    "items": [
+                        {
+                            "id": "primary"
+                        },
+                        {
+                            "id": "probe@example.org"
+                        }
+                    ]
+                }
+            },
+            "status": 200,
+            "response": {
+                "timeMin": "2027-01-02T12:00:00.000Z",
+                "timeMax": "2027-01-02T14:00:00.000Z",
+                "calendars": {
+                    "primary": {
+                        "busy": [
+                            {
+                                "start": "2027-01-02T13:00:00.000Z",
+                                "end": "2027-01-02T13:30:00.000Z"
+                            }
+                        ]
+                    },
+                    "probe@example.org": {
+                        "busy": [
+                            {
+                                "start": "2027-01-02T13:00:00.000Z",
+                                "end": "2027-01-02T13:30:00.000Z"
+                            }
+                        ]
+                    }
+                }
+            },
+            "ms": 13
+        },
+        {
+            "step": "E5 insertEvent (identical body)",
+            "request": {
+                "method": "POST",
+                "path": "/calendars/primary/events",
+                "body": {
+                    "summary": "Experiment exp-mxlrktpc",
+                    "description": "[op:exp-mxlrktpc] state experiment",
+                    "start": {
+                        "dateTime": "2027-01-02T13:00:00.000Z",
+                        "timeZone": "UTC"
+                    },
+                    "end": {
+                        "dateTime": "2027-01-02T13:30:00.000Z",
+                        "timeZone": "UTC"
+                    },
+                    "attendees": [
+                        {
+                            "email": "probe@example.org",
+                            "responseStatus": "needsAction"
+                        }
+                    ]
+                }
+            },
+            "status": 200,
+            "response": {
+                "id": "d65pt47jp22dliefr7at",
+                "status": "confirmed",
+                "summary": "Experiment exp-mxlrktpc",
+                "description": "[op:exp-mxlrktpc] state experiment",
+                "start": {
+                    "dateTime": "2027-01-02T13:00:00.000Z",
+                    "timeZone": "UTC"
+                },
+                "end": {
+                    "dateTime": "2027-01-02T13:30:00.000Z",
+                    "timeZone": "UTC"
+                },
+                "organizer": {
+                    "email": "support@helio.example.com",
+                    "displayName": "Helio Support"
+                },
+                "attendees": [
+                    {
+                        "email": "probe@example.org",
+                        "responseStatus": "needsAction"
+                    }
+                ],
+                "created": "2026-12-13T11:32:18.484Z",
+                "updated": "2026-12-13T11:32:18.484Z"
+            },
+            "ms": 4
+        },
+        {
+            "step": "E5 listEvents(q=marker) after duplicate",
+            "request": {
+                "method": "GET",
+                "path": "/calendars/primary/events?q=exp-mxlrktpc"
+            },
+            "status": 200,
+            "response": {
+                "items": [
+                    {
+                        "id": "d65pt47jp22dliefr7at",
+                        "status": "confirmed",
+                        "summary": "Experiment exp-mxlrktpc",
+                        "description": "[op:exp-mxlrktpc] state experiment",
+                        "start": {
+                            "dateTime": "2027-01-02T13:00:00.000Z",
+                            "timeZone": "UTC"
+                        },
+                        "end": {
+                            "dateTime": "2027-01-02T13:30:00.000Z",
+                            "timeZone": "UTC"
+                        },
+                        "organizer": {
+                            "email": "support@helio.example.com",
+                            "displayName": "Helio Support"
+                        },
+                        "attendees": [
+                            {
+                                "email": "probe@example.org",
+                                "responseStatus": "needsAction"
+                            }
+                        ],
+                        "created": "2026-12-13T11:32:18.484Z",
+                        "updated": "2026-12-13T11:32:18.484Z"
+                    }
+                ],
+                "timeZone": "Europe/London"
+            },
+            "ms": 3
+        },
+        {
+            "step": "E6 getEvent(never created)",
+            "request": {
+                "method": "GET",
+                "path": "/calendars/primary/events/vvvvvv1k9nipktp"
+            },
+            "status": 501,
+            "response": {
+                "error": "no handler for getEvent",
+                "detail": "could not write a handler for GET /calendars/{calendarId}/events/{eventId}: - request {\"pathParams\":{\"calendarId\":\"ada\",\"eventId\":\"ada\"},\"query\":{}}: the answer does not match the response schema — /id must match pattern \"^[a-v0-9]{5,1024}$\". It answered: {\"id\":\"ada\",\"status\":\"confirmed\",\"summary\":\"hotel alpha\",\"description\":\"delta hotel\",\"start\":{\"dateTime\":\"2026-01-05T05:01:47Z\"},\"end\":{\"dateTime\":\"2026-05-28T18:49:03Z\",\"timeZone\":\"delta echo\"},\"organizer\":{\"email\":\"hotel@example.com\"},\"recurrence\":[\"foxtrot alpha\",\"echo delta\"],\"created\":\"2026-01-03T23:55:53Z\",\"updated\":\"2026-07-02T00:41:31Z\"}",
+                "diagnostics": [
+                    "- request {\"pathParams\":{\"calendarId\":\"ada\",\"eventId\":\"ada\"},\"query\":{}}: the answer does not match the response schema — /id must match pattern \"^[a-v0-9]{5,1024}$\". It answered: {\"id\":\"ada\",\"status\":\"confirmed\",\"summary\":\"hotel alpha\",\"description\":\"delta hotel\",\"start\":{\"dateTime\":\"2026-01-05T05:01:47Z\"},\"end\":{\"dateTime\":\"2026-05-28T18:49:03Z\",\"timeZone\":\"delta echo\"},\"organizer\":{\"email\":\"hotel@example.com\"},\"recurrence\":[\"foxtrot alpha\",\"echo delta\"],\"created\":\"2026-01-03T23:55:53Z\",\"updated\":\"2026-07-02T00:41:31Z\"}"
+                ],
+                "report": "/workspace/zeneraneo/examples/projects/03-support-triage/.tmp/gym-cache-scripted/builds/2026-12-13T11-32-18-383Z-build-GET-calendars__calendarId__events__eventId.md",
+                "agentRun": "/workspace/zeneraneo/examples/projects/03-support-triage/.tmp/gym-cache-scripted/reports/2026-12-13T11-32-18-425Z-builder-getEvent.html"
+            },
+            "ms": 2
+        },
+        {
+            "step": "E6 listEvents after ghost read",
+            "request": {
+                "method": "GET",
+                "path": "/calendars/primary/events?q=Team%20meeting"
+            },
+            "status": 200,
+            "response": {
+                "items": [],
+                "timeZone": "Europe/London"
+            },
+            "ms": 4
+        },
+        {
+            "step": "E7 sendMessage",
+            "request": {
+                "method": "POST",
+                "path": "/users/me/messages/send",
+                "body": {
+                    "to": ["probe@example.org"],
+                    "subject": "Experiment exp-mxlrktpc",
+                    "body": "[op:exp-mxlrktpc] mail experiment"
+                }
+            },
+            "status": 200,
+            "response": {
+                "id": "504b0c98ef6d55e4",
+                "threadId": "504b0c98ef6d55e4",
+                "labelIds": ["SENT"],
+                "snippet": "[op:exp-mxlrktpc] mail experiment",
+                "internalDate": "1797161538510",
+                "from": "Helio Support <support@helio.example.com>",
+                "to": ["probe@example.org"],
+                "subject": "Experiment exp-mxlrktpc",
+                "unread": false
+            },
+            "ms": 18
+        },
+        {
+            "step": "E7 getMessage(sent id)",
+            "request": {
+                "method": "GET",
+                "path": "/users/me/messages/504b0c98ef6d55e4"
+            },
+            "status": 200,
+            "response": {
+                "id": "504b0c98ef6d55e4",
+                "threadId": "504b0c98ef6d55e4",
+                "labelIds": ["SENT"],
+                "snippet": "[op:exp-mxlrktpc] mail experiment",
+                "internalDate": "1797161538510",
+                "from": "Helio Support <support@helio.example.com>",
+                "to": ["probe@example.org"],
+                "subject": "Experiment exp-mxlrktpc",
+                "unread": false
+            },
+            "ms": 8
+        },
+        {
+            "step": "E7 listMessages(q=marker)",
+            "request": {
+                "method": "GET",
+                "path": "/users/me/messages?q=exp-mxlrktpc"
+            },
+            "status": 200,
+            "response": {
+                "messages": [
+                    {
+                        "id": "504b0c98ef6d55e4",
+                        "threadId": "504b0c98ef6d55e4"
+                    }
+                ],
+                "resultSizeEstimate": 1
+            },
+            "ms": 24
+        },
+        {
+            "step": "E7 events organizer vs mail owner",
+            "request": {
+                "method": "GET",
+                "path": "/calendars/primary/events/d65pt47jp22dliefr7at"
+            },
+            "status": 501,
+            "response": {
+                "error": "no handler for getEvent",
+                "detail": "could not write a handler for GET /calendars/{calendarId}/events/{eventId}: - request {\"pathParams\":{\"calendarId\":\"ada\",\"eventId\":\"ada\"},\"query\":{}}: the answer does not match the response schema — /id must match pattern \"^[a-v0-9]{5,1024}$\". It answered: {\"id\":\"ada\",\"status\":\"confirmed\",\"summary\":\"hotel alpha\",\"description\":\"delta hotel\",\"start\":{\"dateTime\":\"2026-01-05T05:01:47Z\"},\"end\":{\"dateTime\":\"2026-05-28T18:49:03Z\",\"timeZone\":\"delta echo\"},\"organizer\":{\"email\":\"hotel@example.com\"},\"recurrence\":[\"foxtrot alpha\",\"echo delta\"],\"created\":\"2026-01-03T23:55:53Z\",\"updated\":\"2026-07-02T00:41:31Z\"}",
+                "diagnostics": [
+                    "- request {\"pathParams\":{\"calendarId\":\"ada\",\"eventId\":\"ada\"},\"query\":{}}: the answer does not match the response schema — /id must match pattern \"^[a-v0-9]{5,1024}$\". It answered: {\"id\":\"ada\",\"status\":\"confirmed\",\"summary\":\"hotel alpha\",\"description\":\"delta hotel\",\"start\":{\"dateTime\":\"2026-01-05T05:01:47Z\"},\"end\":{\"dateTime\":\"2026-05-28T18:49:03Z\",\"timeZone\":\"delta echo\"},\"organizer\":{\"email\":\"hotel@example.com\"},\"recurrence\":[\"foxtrot alpha\",\"echo delta\"],\"created\":\"2026-01-03T23:55:53Z\",\"updated\":\"2026-07-02T00:41:31Z\"}"
+                ],
+                "report": "/workspace/zeneraneo/examples/projects/03-support-triage/.tmp/gym-cache-scripted/builds/2026-12-13T11-32-18-383Z-build-GET-calendars__calendarId__events__eventId.md",
+                "agentRun": "/workspace/zeneraneo/examples/projects/03-support-triage/.tmp/gym-cache-scripted/reports/2026-12-13T11-32-18-425Z-builder-getEvent.html"
+            },
+            "ms": 2
+        },
+        {
+            "step": "E8 walk listMessages page 1",
+            "request": {
+                "method": "GET",
+                "path": "/users/me/messages?maxResults=4"
+            },
+            "status": 200,
+            "response": {
+                "messages": [
+                    {
+                        "id": "504b0c98ef6d55e4",
+                        "threadId": "504b0c98ef6d55e4"
+                    },
+                    {
+                        "id": "7eac5efd02c11e49",
+                        "threadId": "7eac5efd02c11e49"
+                    },
+                    {
+                        "id": "b788ef21486ed8e4",
+                        "threadId": "b788ef21486ed8e4"
+                    },
+                    {
+                        "id": "f3f486bc9b994d72",
+                        "threadId": "f3f486bc9b994d72"
+                    }
+                ],
+                "nextPageToken": "eyJvIjo0fQ",
+                "resultSizeEstimate": 16
+            },
+            "ms": 3
+        },
+        {
+            "step": "E8 walk listMessages page 2",
+            "request": {
+                "method": "GET",
+                "path": "/users/me/messages?maxResults=4&pageToken=eyJvIjo0fQ"
+            },
+            "status": 200,
+            "response": {
+                "messages": [
+                    {
+                        "id": "69d641abf541becd",
+                        "threadId": "69d641abf541becd"
+                    },
+                    {
+                        "id": "6584e9fd76be8a2b",
+                        "threadId": "6584e9fd76be8a2b"
+                    },
+                    {
+                        "id": "c14ddc65e457d6f8",
+                        "threadId": "c14ddc65e457d6f8"
+                    },
+                    {
+                        "id": "0267b55cbc8c6948",
+                        "threadId": "0267b55cbc8c6948"
+                    }
+                ],
+                "nextPageToken": "eyJvIjo4fQ",
+                "resultSizeEstimate": 16
+            },
+            "ms": 3
+        },
+        {
+            "step": "E8 walk listMessages page 3",
+            "request": {
+                "method": "GET",
+                "path": "/users/me/messages?maxResults=4&pageToken=eyJvIjo4fQ"
+            },
+            "status": 200,
+            "response": {
+                "messages": [
+                    {
+                        "id": "d3878247720201ef",
+                        "threadId": "d3878247720201ef"
+                    },
+                    {
+                        "id": "9263ddbaf9bf739c",
+                        "threadId": "9263ddbaf9bf739c"
+                    },
+                    {
+                        "id": "da099bf4fac9d2f8",
+                        "threadId": "da099bf4fac9d2f8"
+                    },
+                    {
+                        "id": "5b8cf8d6ab84300f",
+                        "threadId": "5b8cf8d6ab84300f"
+                    }
+                ],
+                "nextPageToken": "eyJvIjoxMn0",
+                "resultSizeEstimate": 16
+            },
+            "ms": 2
+        },
+        {
+            "step": "E8 walk listMessages page 4",
+            "request": {
+                "method": "GET",
+                "path": "/users/me/messages?maxResults=4&pageToken=eyJvIjoxMn0"
+            },
+            "status": 200,
+            "response": {
+                "messages": [
+                    {
+                        "id": "dae18aefd9ff8d08",
+                        "threadId": "dae18aefd9ff8d08"
+                    },
+                    {
+                        "id": "fbb5522e53a50ae8",
+                        "threadId": "fbb5522e53a50ae8"
+                    },
+                    {
+                        "id": "9af9ed025601c567",
+                        "threadId": "9af9ed025601c567"
+                    },
+                    {
+                        "id": "5484f3e32248c1e8",
+                        "threadId": "5484f3e32248c1e8"
+                    }
+                ],
+                "resultSizeEstimate": 16
+            },
+            "ms": 2
+        },
+        {
+            "step": "E8 reuse token #1 (a)",
+            "request": {
+                "method": "GET",
+                "path": "/users/me/messages?maxResults=4&pageToken=eyJvIjo0fQ"
+            },
+            "status": 200,
+            "response": {
+                "messages": [
+                    {
+                        "id": "69d641abf541becd",
+                        "threadId": "69d641abf541becd"
+                    },
+                    {
+                        "id": "6584e9fd76be8a2b",
+                        "threadId": "6584e9fd76be8a2b"
+                    },
+                    {
+                        "id": "c14ddc65e457d6f8",
+                        "threadId": "c14ddc65e457d6f8"
+                    },
+                    {
+                        "id": "0267b55cbc8c6948",
+                        "threadId": "0267b55cbc8c6948"
+                    }
+                ],
+                "resultSizeEstimate": 16
+            },
+            "ms": 2
+        },
+        {
+            "step": "E8 reuse token #1 (b)",
+            "request": {
+                "method": "GET",
+                "path": "/users/me/messages?maxResults=4&pageToken=eyJvIjo0fQ"
+            },
+            "status": 200,
+            "response": {
+                "messages": [],
+                "resultSizeEstimate": 16
+            },
+            "ms": 2
+        },
+        {
+            "step": "E8 garbage pageToken",
+            "request": {
+                "method": "GET",
+                "path": "/users/me/messages?maxResults=4&pageToken=not-a-token"
+            },
+            "status": 200,
+            "response": {
+                "messages": [],
+                "resultSizeEstimate": 16
+            },
+            "ms": 3
+        }
+    ]
+}
