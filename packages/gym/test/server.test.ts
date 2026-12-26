@@ -1,6 +1,7 @@
 import { Cache as Store } from '@zenera/cli/lib';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { stripVTControlCharacters } from 'node:util';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { GYM_KIND } from '../src/cache.ts';
 import { Router } from '../src/router.ts';
@@ -238,6 +239,19 @@ export default (req: any, ctx: any) => {
         expect(res.status).toBe(200);
         expect(b.model.builder).toHaveLength(0);
         expect(b.log.join('\n')).not.toContain('[REGENERATING]');
+    });
+
+    it('logs unknown introspection paths as 404 and health checks as successful', async () => {
+        b = await boot('petstore.yaml', PETSTORE);
+        const missing = await fetch(`${b.base}/__gym/missing`);
+        expect(missing.status).toBe(404);
+        expect(stripVTControlCharacters(b.log.at(-1)!)).toContain('/__gym/missing 404');
+        expect(b.log.at(-1)).toContain('[CLIENT_ERROR: NOT_FOUND]');
+
+        const health = await fetch(`${b.base}/__gym/health`);
+        expect(health.status).toBe(200);
+        expect(stripVTControlCharacters(b.log.at(-1)!)).toContain('/__gym/health 200');
+        expect(b.log.at(-1)).toContain('[SUCCESS]');
     });
 
     it('lists what it serves, and is healthy', async () => {
