@@ -239,6 +239,23 @@ describe('routing', () => {
         expect(() => new Router(ops)).toThrow(/declared twice/);
     });
 
+    it('rejects routes that differ only in path parameter names in either order', async () => {
+        const [user] = await loadSpec(spec('petstore.yaml'));
+        const byId = { ...user, path: '/users/{id}' };
+        const bySlug = { ...user, path: '/users/{slug}', source: 'other.yaml' };
+        expect(() => new Router([byId, bySlug])).toThrow(/declared twice/);
+        expect(() => new Router([bySlug, byId])).toThrow(/declared twice/);
+    });
+
+    it('keeps encoded literal braces distinct from a path parameter', async () => {
+        const [user] = await loadSpec(spec('petstore.yaml'));
+        const literal = { ...user, path: '/users/%7Bid%7D' };
+        const parameter = { ...user, path: '/users/{id}' };
+        const router = new Router([parameter, literal]);
+        expect(router.match('get', '/users/%7Bid%7D')?.operation).toBe(literal);
+        expect(router.match('get', '/users/42')?.pathParams).toEqual({ id: '42' });
+    });
+
     it('tells two operations on one path and method apart by their query value', async () => {
         const router = new Router(await loadSpec(spec('action.yaml')));
         const at = (search: string): string | undefined =>
