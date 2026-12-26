@@ -101,10 +101,11 @@ then the model, story, docs (and how they are searched) and the world file.
 
 Response headers:
 
-| Header            | Meaning                                               |
-| ----------------- | ----------------------------------------------------- |
-| `x-gym-operation` | The `operationId` that answered                       |
-| `x-gym-cache`     | `hit`, `miss` or `regenerated` - the handler's origin |
+| Header             | Meaning                                                                                                         |
+| ------------------ | --------------------------------------------------------------------------------------------------------------- |
+| `x-gym-operation`  | The `operationId` that answered                                                                                 |
+| `x-gym-cache`      | `hit`, `miss` or `regenerated` - the handler's origin                                                           |
+| `x-gym-request-id` | Id of this request, also on errors; shown in the log line and at the end of the `--requests-dir` dump file name |
 
 Gym provides simulation, not task scoring, rewards, or a training loop.
 
