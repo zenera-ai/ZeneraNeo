@@ -85,8 +85,7 @@ flowchart TD
         V2{"More packages?"}
         W2["Create GitHub Release using gh release create"]
         X2["Generate release notes"]
-        Y2([Publish job completes])
-
+PUB_DONE([Publish job completes])
         A2 --> B2 --> C2 --> D2 --> E2 --> F2 --> G2
         G2 -->|No| H2
         G2 -->|Yes| I2 --> J2
@@ -95,7 +94,7 @@ flowchart TD
         S2 -->|Yes| T2 --> V2
         S2 -->|No| U2 --> V2
         V2 -->|Yes| Q2
-        V2 -->|No| W2 --> X2 --> Y
+V2 -->|No| W2 --> X2 --> PUB_DONE
     end
 
     PUSH --> TRIGGER{"Matching tag pushed or workflow manually triggered?"}
@@ -152,8 +151,7 @@ flowchart TD
         U3 -->|No| W3 --> X3 --> Y3
     end
 
-    Y --> A3
-
+PUB_DONE --> A3
     %% FINAL OUTCOMES
     Y3 --> DONE([Release processing complete])
 
@@ -176,5 +174,5 @@ flowchart TD
 
     class M,Q,T,W,H2,K2,O3 error
 
-    class START,AC,Y,Y3,DONE,FAILURE,IMAGEFAIL,WAIT terminal
+    class START,AC,PUB_DONE,Y3,DONE,FAILURE,IMAGEFAIL,WAIT terminal
 ```
