@@ -373,6 +373,198 @@ export default (req: any) => {
 });
 
 // ---------------------------------------------------------------------------
+// Long lists
+//
+// A serve-time page budget stretches one operation's handler list by cycling
+// its items through ctx.page. It is host configuration: the handler is the
+// ordinary one, the cache key is unchanged, and the limiter enforces the same
+// budget as the stream's cap.
+// ---------------------------------------------------------------------------
+
+const PAGED_MACHINES = `
+export default function handle(req: any, ctx: any) {
+    const all = [
+        { id: 'm1', name: 'Alpha' },
+        { id: 'm2', name: 'Bravo' },
+        { id: 'm3', name: 'Charlie' },
+    ];
+    const p = ctx.page(all, { token: req.query.cursor, size: req.query.page_size });
+    return { results: p.items, cursor: p.nextToken, has_more: p.hasMore };
+}`;
+
+interface PageBody {
+    results: { id: string; name?: string }[];
+    cursor: string | null;
+    has_more: boolean;
+}
+
+async function pagedMachines(base: string, cursor?: string): Promise<PageBody> {
+    const url = new URL(`${base}/machines`);
+    url.searchParams.set('page_size', '2');
+    if (cursor) {
+        url.searchParams.set('cursor', cursor);
+    }
+    const res = await fetch(url);
+    expect(res.status).toBe(200);
+    return (await res.json()) as PageBody;
+}
+
+describe('a long paged list', () => {
+    let b: Booted | undefined;
+    afterEach(async () => {
+        await b?.live.close();
+        await b?.r.close();
+        b = undefined;
+    });
+
+    it('serves exactly the configured 200 pages, with unique advancing tokens and a clean end', async () => {
+        b = await boot(
+            'paged.yaml',
+            { listMachines: PAGED_MACHINES },
+            { server: { pageBudgets: { listMachines: 200 } } },
+        );
+        const pages: PageBody[] = [];
+        let cursor: string | undefined;
+        for (let n = 1; n <= 205; n++) {
+            const body = await pagedMachines(b.base, cursor);
+            pages.push(body);
+            if (!body.cursor) {
+                expect(body.has_more).toBe(false);
+                break;
+            }
+            expect(body.has_more).toBe(true);
+            cursor = body.cursor;
+        }
+        expect(pages).toHaveLength(200);
+
+        const tokens = pages.slice(0, -1).map((page) => page.cursor!);
+        expect(tokens).toHaveLength(199);
+        expect(new Set(tokens).size).toBe(199);
+        const offsets = tokens.map((token) => {
+            const decoded = JSON.parse(Buffer.from(token, 'base64url').toString('utf8')) as {
+                o: number;
+            };
+            return decoded.o;
+        });
+        expect(offsets).toEqual(Array.from({ length: 199 }, (_, i) => (i + 1) * 2));
+
+        expect(pages[0]!.results.map((m) => m.id)).toEqual(['m1', 'm2']);
+        // Cycling three items over 200 pages: offset 398 lands on m3, 399 on m1.
+        expect(pages.at(-1)!.results.map((m) => m.id)).toEqual(['m3', 'm1']);
+        expect(pages.at(-1)).toMatchObject({ cursor: null, has_more: false });
+        expect(b.log.some((line) => line.includes('cut pagination'))).toBe(false);
+    });
+
+    it('does not narrate a natural last page as a cut, and still stops its token being replayed', async () => {
+        b = await boot(
+            'paged.yaml',
+            { listMachines: PAGED_MACHINES },
+            { server: { pageBudgets: { listMachines: 3 } } },
+        );
+        const first = await pagedMachines(b.base);
+        const second = await pagedMachines(b.base, first.cursor!);
+        const last = await pagedMachines(b.base, second.cursor!);
+        expect(last.cursor).toBeNull();
+        expect(last.has_more).toBe(false);
+        expect(b.log.some((line) => line.includes('cut pagination'))).toBe(false);
+
+        // The token that fetched the last page is remembered as finished.
+        const again = await pagedMachines(b.base, second.cursor!);
+        expect(again).toEqual({ results: [], cursor: null, has_more: false });
+        expect(b.log.at(-1)).toContain('cut pagination at max pages (3)');
+    });
+
+    it('still cuts an echoed token and a cycling token under a raised budget', async () => {
+        const echo = `export default () => ({ results: [{ id: 'm1' }], cursor: 'same', has_more: true });`;
+        b = await boot(
+            'paged.yaml',
+            { listMachines: echo },
+            { server: { pageBudgets: { listMachines: 200 } } },
+        );
+        const looped = await fetch(`${b.base}/machines?cursor=same`);
+        expect(await looped.json()).toEqual({
+            results: [{ id: 'm1' }],
+            cursor: null,
+            has_more: false,
+        });
+        expect(b.log.at(-1)).toContain('cut a looping page token');
+
+        await b.live.close();
+        await b.r.close();
+        b = undefined;
+
+        const cycling = `
+export default (req: any) => {
+    const next = req.query.cursor === 'A' ? 'B' : 'A';
+    return { results: [{ id: 'm1' }], cursor: next, has_more: true };
+}`;
+        b = await boot(
+            'paged.yaml',
+            { listMachines: cycling },
+            { server: { pageBudgets: { listMachines: 200 } } },
+        );
+        expect(await (await fetch(`${b.base}/machines`)).json()).toMatchObject({ cursor: 'A' });
+        expect(await (await fetch(`${b.base}/machines?cursor=A`)).json()).toMatchObject({
+            cursor: 'B',
+        });
+        const cycled = await fetch(`${b.base}/machines?cursor=B`);
+        expect(await cycled.json()).toEqual({
+            results: [{ id: 'm1' }],
+            cursor: null,
+            has_more: false,
+        });
+        expect(b.log.at(-1)).toContain('cut a cycling page token');
+    });
+
+    it('keeps an unconfigured operation on the default 1-10 page cap', async () => {
+        const alarms = `
+export default (req: any) => {
+    const raw = typeof req.query.cursor === 'string' ? req.query.cursor.replace(/^t/, '') : '';
+    const n = Number(raw) || 0;
+    return { results: ['a'], cursor: 't' + (n + 1) };
+}`;
+        b = await boot(
+            'paged.yaml',
+            { listMachines: PAGED_MACHINES, listAlarms: alarms },
+            { server: { pageBudgets: { listMachines: 5 } } },
+        );
+        // The configured operation serves all five pages and ends cleanly.
+        let cursor: string | undefined;
+        let pages = 0;
+        for (let n = 1; n <= 6; n++) {
+            const body = await pagedMachines(b.base, cursor);
+            pages++;
+            if (!body.cursor) {
+                expect(body.has_more).toBe(false);
+                break;
+            }
+            cursor = body.cursor;
+        }
+        expect(pages).toBe(5);
+        expect(b.log.some((line) => line.includes('cut pagination'))).toBe(false);
+
+        // The unconfigured looping operation is still cut within 1-10 pages.
+        let alarmCursor = 'seed';
+        let cutAt = 0;
+        for (let n = 1; n <= 10; n++) {
+            const url = new URL(`${b.base}/alarms`);
+            if (alarmCursor) {
+                url.searchParams.set('cursor', alarmCursor);
+            }
+            const body = (await (await fetch(url)).json()) as { cursor: string | null };
+            if (body.cursor === null) {
+                cutAt = n;
+                break;
+            }
+            alarmCursor = body.cursor;
+        }
+        expect(cutAt).toBeGreaterThan(0);
+        expect(cutAt).toBeLessThanOrEqual(10);
+        expect(b.log.at(-1)).toContain('cut pagination at max pages (');
+    });
+});
+
+// ---------------------------------------------------------------------------
 // Logging, dumps and regeneration
 // ---------------------------------------------------------------------------
 

@@ -411,7 +411,8 @@ interface ActiveToken {
  * Tracks active pagination streams to bound iterations and prevent infinite loops.
  *
  * Randomly bounds pagination to 1-10 pages by default, intercepts cycle loops and
- * echoed tokens, and empties responses when clients loop past the end.
+ * echoed tokens, and empties responses when clients loop past the end. State is
+ * kept per operation and stream, never per token string alone.
  */
 export class PaginationLimiter {
     readonly #tokens = new Map<string, ActiveToken>();
@@ -429,13 +430,22 @@ export class PaginationLimiter {
         sent: string | undefined,
         value: unknown,
         paging: Paging,
+        pageBudget?: number,
     ): PaginationCutResult | undefined {
         this.#prune();
         const nextToken = tokenOf(value, paging);
+        // No next token and no has-more flag claiming one: the list ended.
+        const naturalEnd = nextToken === undefined && !claimsMore(value, paging);
+        // A configured serve-time budget replaces the default 1-10 cap for
+        // this stream only.
+        const cap =
+            pageBudget !== undefined && Number.isSafeInteger(pageBudget) && pageBudget >= 1
+                ? pageBudget
+                : undefined;
 
         // Case 1: First page (no cursor sent)
         if (sent === undefined) {
-            const maxPages = Math.max(1, this.#maxPagesFactory());
+            const maxPages = Math.max(1, cap ?? this.#maxPagesFactory());
             if (maxPages === 1) {
                 if (nextToken !== undefined) {
                     cutPaging(value, paging);
@@ -444,7 +454,7 @@ export class PaginationLimiter {
                 return undefined;
             }
             if (nextToken !== undefined) {
-                this.#tokens.set(nextToken, {
+                this.#tokens.set(streamTokenKey(operationKey, streamKey, nextToken), {
                     operationKey,
                     page: 2,
                     maxPages,
@@ -457,7 +467,10 @@ export class PaginationLimiter {
         }
 
         // Case 2: Cursor was sent
-        const state = this.#tokens.get(sent);
+        // Tokens are looked up per operation and stream. `ctx.page` tokens are
+        // just offsets, so the same string turns up in unrelated lists, and one
+        // list ending must not stop another.
+        const state = this.#tokens.get(streamTokenKey(operationKey, streamKey, sent));
 
         // Subcase 2A: Re-requesting an already-terminated token
         if (state?.terminated) {
@@ -488,13 +501,20 @@ export class PaginationLimiter {
             return { cut: true, reason: 'cut a cycling page token' };
         }
 
-        // Subcase 2D: Tracked stream reached maxPages
+        // Subcase 2D: Tracked stream
         if (state) {
+            // The handler's page ended the list on its own. That is an end,
+            // not a cut, even when it lands on the stream's last allowed page.
+            // Remember the stream is done so asking again with this token stops.
+            if (naturalEnd) {
+                state.terminated = true;
+                return undefined;
+            }
             if (state.page >= state.maxPages) {
                 cutPaging(value, paging);
                 state.terminated = true;
                 if (nextToken !== undefined) {
-                    this.#tokens.set(nextToken, {
+                    this.#tokens.set(streamTokenKey(operationKey, streamKey, nextToken), {
                         operationKey,
                         page: state.page + 1,
                         maxPages: state.maxPages,
@@ -513,7 +533,7 @@ export class PaginationLimiter {
             // Not yet at maxPages: advance to next page
             if (nextToken !== undefined) {
                 state.seenTokens.add(nextToken);
-                this.#tokens.set(nextToken, {
+                this.#tokens.set(streamTokenKey(operationKey, streamKey, nextToken), {
                     operationKey,
                     page: state.page + 1,
                     maxPages: state.maxPages,
@@ -528,7 +548,19 @@ export class PaginationLimiter {
         // Subcase 2E: Untracked token (first time seen)
         const decodedPage = parsePageFromToken(sent, paging.style);
         if (decodedPage !== undefined) {
-            const maxPages = Math.max(decodedPage, this.#maxPagesFactory());
+            const maxPages = Math.max(decodedPage, cap ?? this.#maxPagesFactory());
+            if (naturalEnd) {
+                this.#tokens.set(streamTokenKey(operationKey, streamKey, sent), {
+                    operationKey,
+                    page: decodedPage,
+                    maxPages,
+                    seenTokens: new Set([sent]),
+                    streamKey,
+                    terminated: true,
+                    createdAt: Date.now(),
+                });
+                return undefined;
+            }
             if (decodedPage >= maxPages) {
                 cutPaging(value, paging);
                 return {
@@ -537,7 +569,7 @@ export class PaginationLimiter {
                 };
             }
             if (nextToken !== undefined) {
-                this.#tokens.set(nextToken, {
+                this.#tokens.set(streamTokenKey(operationKey, streamKey, nextToken), {
                     operationKey,
                     page: decodedPage + 1,
                     maxPages,
@@ -549,10 +581,29 @@ export class PaginationLimiter {
             return undefined;
         }
 
-        // Untracked arbitrary string token (e.g. 'page-1' in server.test.ts)
-        const maxPages = Math.max(2, this.#maxPagesFactory());
+        // Untracked arbitrary string token (e.g. 'page-1' in server.test.ts).
+        // Its position is unknown, so it starts a new stream at page 1. The
+        // random default allows it at least one more page; a configured budget
+        // is the operation's chosen count and is honoured as given.
+        const maxPages = cap ?? Math.max(2, this.#maxPagesFactory());
+        if (naturalEnd) {
+            this.#tokens.set(streamTokenKey(operationKey, streamKey, sent), {
+                operationKey,
+                page: 1,
+                maxPages,
+                seenTokens: new Set([sent]),
+                streamKey,
+                terminated: true,
+                createdAt: Date.now(),
+            });
+            return undefined;
+        }
+        if (maxPages === 1 && nextToken !== undefined) {
+            cutPaging(value, paging);
+            return { cut: true, reason: 'cut pagination at max pages (1)' };
+        }
         if (nextToken !== undefined) {
-            this.#tokens.set(nextToken, {
+            this.#tokens.set(streamTokenKey(operationKey, streamKey, nextToken), {
                 operationKey,
                 page: 2,
                 maxPages,
@@ -580,6 +631,11 @@ export class PaginationLimiter {
             }
         }
     }
+}
+
+/** The limiter's map key: a token as seen by one operation's stream. */
+function streamTokenKey(operationKey: string, streamKey: string, token: string): string {
+    return `${operationKey}\u0000${streamKey}\u0000${token}`;
 }
 
 /** The nearest object carrying `name`; a real body nests its envelope. */
@@ -623,6 +679,14 @@ const numeric = (schema: Schema): boolean =>
     types(schema).some((t) => t === 'integer' || t === 'number');
 
 const boolish = (schema: Schema): boolean => types(schema).includes('boolean');
+
+/** Whether a response's has-more flag still claims another page exists. */
+function claimsMore(value: unknown, paging: Paging): boolean {
+    if (!paging.more) {
+        return false;
+    }
+    return Boolean(holderOf(value, paging.more)?.[paging.more]);
+}
 
 const listish = (schema: Schema): boolean =>
     types(schema).includes('array') || schema.items !== undefined;

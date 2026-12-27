@@ -59,7 +59,14 @@ import { listWorlds, removeWorld, worldPath, worldsDir } from './store.ts';
 
 const USAGE = 'zen gym <serve|build|cache|world|model> [spec...]';
 const SERVE_USAGE =
-    'zen gym serve [spec...] [--schema <path>]... [--story <path>]... [--docs <path>]... [--world <name|file>]';
+    'zen gym serve [spec...] [--schema <path>]... [--story <path>]... [--docs <path>]... [--world <name|file>] [--pages <operationId>=<count>]...';
+const BUILD_USAGE = SERVE_USAGE.replace('serve', 'build').replace(
+    ' [--pages <operationId>=<count>]...',
+    '',
+);
+
+/** Upper bound on one operation's serve-time page budget. */
+export const MAX_PAGE_BUDGET = 10_000;
 
 interface Flags {
     port?: string;
@@ -78,6 +85,7 @@ interface Flags {
     'max-body'?: string;
     'regen-limit'?: string;
     'requests-dir'?: string;
+    pages?: string[];
     rebuild?: boolean;
     reset?: boolean;
     'no-cache'?: boolean;
@@ -104,6 +112,7 @@ const OPTIONS = {
     'max-body': { type: 'string' },
     'regen-limit': { type: 'string' },
     'requests-dir': { type: 'string' },
+    pages: { type: 'string', multiple: true },
     rebuild: { type: 'boolean' },
     reset: { type: 'boolean' },
     'no-cache': { type: 'boolean' },
@@ -155,6 +164,10 @@ export const command: Command = {
             ['  --max-body <n>', dim('Largest request body accepted, in bytes.')],
             ['  --regen-limit <n>', dim('Maximum regenerations per URL on error. Default 3.')],
             ['  --requests-dir <dir>', dim('Where to save request/response .md files.')],
+            [
+                '  --pages <operationId>=<count>',
+                dim('Make one paged operation serve count pages. Repeatable; serve only.'),
+            ],
             ['  --rebuild', dim('Ignore what is cached and write it again.')],
             ['  --no-cache', dim('Do not record what is written.')],
             [
@@ -202,7 +215,14 @@ export const command: Command = {
 
 async function serve(args: readonly string[], ctx: Context): Promise<void> {
     const { values, positionals } = parse<Flags>(args, OPTIONS, SERVE_USAGE);
+    const pageBudgets = parsePageBudgets(values.pages, SERVE_USAGE);
     const setup = await start(values, positionals, ctx, 'serve');
+    try {
+        assertPageBudgetOperations(pageBudgets, setup.router.operations);
+    } catch (err) {
+        await setup.close();
+        throw err;
+    }
 
     const host = values.host ?? '127.0.0.1';
     const requestsDir = values['requests-dir']
@@ -218,6 +238,7 @@ async function serve(args: readonly string[], ctx: Context): Promise<void> {
             maxBody: number(values['max-body'], 'max-body'),
             requestsDir,
             regenLimit: number(values['regen-limit'], 'regen-limit'),
+            pageBudgets,
             onRequest: values.quiet ? undefined : (line) => note(line),
         },
         host,
@@ -235,6 +256,10 @@ async function serve(args: readonly string[], ctx: Context): Promise<void> {
         note(dim(`handlers: ${setup.root}/${HANDLERS}`));
         note(dim(`request logs: ${requestsDir ?? `${setup.root}/requests`}`));
         note(dim(`agent runs: ${setup.root}/reports  failed builds: ${setup.root}/builds`));
+        const budgets = Object.entries(pageBudgets);
+        if (budgets.length > 0) {
+            note(dim(`page budgets: ${budgets.map(([id, n]) => `${id}=${n}`).join(', ')}`));
+        }
     }
     // The address is the answer; the rest was narration.
     write(`http://${host}:${listener.port}`);
@@ -267,11 +292,10 @@ function until(signals: readonly NodeJS.Signals[]): Promise<void> {
 // ---------------------------------------------------------------------------
 
 async function warm(args: readonly string[], ctx: Context): Promise<void> {
-    const { values, positionals } = parse<Flags>(
-        args,
-        OPTIONS,
-        SERVE_USAGE.replace('serve', 'build'),
-    );
+    const { values, positionals } = parse<Flags>(args, OPTIONS, BUILD_USAGE);
+    if (values.pages?.length) {
+        throw usageError('--pages only applies to serve', BUILD_USAGE);
+    }
     const loud = !values.quiet && !ctx.json;
     const setup = await start(values, positionals, ctx, 'build');
 
@@ -738,6 +762,64 @@ async function start(
         printInputs(setup);
     }
     return setup;
+}
+
+/**
+ * Parses repeatable `--pages <operationId>=<count>` flags. The operation ID is
+ * checked against the loaded router once it is open, in `assertPageBudgetOperations`.
+ */
+export function parsePageBudgets(
+    raw: readonly string[] | undefined,
+    usage: string = SERVE_USAGE,
+): Record<string, number> {
+    const out = new Map<string, number>();
+    for (const entry of raw ?? []) {
+        const cut = entry.indexOf('=');
+        if (cut <= 0 || cut === entry.length - 1) {
+            throw usageError(`--pages expects <operationId>=<count>, got "${entry}"`, usage);
+        }
+        const operationId = entry.slice(0, cut).trim();
+        const text = entry.slice(cut + 1).trim();
+        if (!operationId) {
+            throw usageError(`--pages expects an operationId before "=", got "${entry}"`, usage);
+        }
+        if (!/^\d+$/.test(text)) {
+            throw usageError(
+                `--pages ${operationId}: count must be a positive whole number, got "${text}"`,
+                usage,
+            );
+        }
+        const count = Number(text);
+        if (!Number.isSafeInteger(count) || count < 1) {
+            throw usageError(
+                `--pages ${operationId}: count must be a positive whole number, got "${text}"`,
+                usage,
+            );
+        }
+        if (count > MAX_PAGE_BUDGET) {
+            throw usageError(
+                `--pages ${operationId}: count must be at most ${MAX_PAGE_BUDGET}`,
+                usage,
+            );
+        }
+        if (out.has(operationId)) {
+            throw usageError(`--pages names ${operationId} more than once`, usage);
+        }
+        out.set(operationId, count);
+    }
+    return Object.fromEntries(out);
+}
+
+export function assertPageBudgetOperations(
+    budgets: Readonly<Record<string, number>>,
+    operations: readonly { operationId: string }[],
+): void {
+    const known = new Set(operations.map((o) => o.operationId));
+    for (const operationId of Object.keys(budgets)) {
+        if (!known.has(operationId)) {
+            throw usageError(`--pages names unknown operation "${operationId}"`, SERVE_USAGE);
+        }
+    }
 }
 
 function number(raw: string | undefined, what: string): number | undefined {

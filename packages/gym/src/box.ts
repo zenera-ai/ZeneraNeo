@@ -48,6 +48,8 @@ export interface RunOptions {
     probe?: boolean;
     /** bindings to run with instead of the current ones */
     bindings?: Bindings;
+    /** serve-time page budget for this operation's `ctx.page`, if configured */
+    pageBudget?: number;
 }
 
 /**
@@ -145,6 +147,7 @@ export class Box {
             db: opts.db ?? this.db,
             input,
             bindings: opts.bindings ?? this.#bindings(),
+            pageBudget: opts.pageBudget,
         };
         return new Promise<Outcome>((settle) => {
             const call: Call = {
