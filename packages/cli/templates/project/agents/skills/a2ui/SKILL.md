@@ -2,7 +2,7 @@
 name: a2ui
 description: How to answer with an A2UI v1.0 surface (forms, cards, tables, layouts, images) - message format, components, data binding and actions. Load before writing any A2UI.
 tags: [ui, a2ui]
-version: 1.3.1
+version: 1.4.0
 ---
 
 # A2UI surfaces
@@ -142,6 +142,21 @@ Pick the input by the value you need:
 - When the form has inputs such as `ChoicePicker`, end with one `primary`
   `Button` whose label names the outcome, such as "Book flight". Use
   `default` or `borderless` for secondary actions.
+
+### Layout
+
+The chat sizes the inputs and fits them to its width; you only say what belongs
+together. Never design for a particular screen.
+
+- Stack the form's fields in one `Column`.
+- Put 2–3 short related fields side by side in a `Row` (name and email, start
+  and end date); they wrap and stack when there is no room. Keep a `longText`
+  field, a `ChoicePicker` with many options and a `Slider` on their own line.
+- Set `weight` only when one field of a `Row` should be wider than the others.
+- Put the submit button and its secondary actions together in one `Row` at the
+  end.
+- A title is a `Text` such as `"### Request a meeting"`; do not put each field
+  in its own `Card`.
 
 ## Quick replies
 
