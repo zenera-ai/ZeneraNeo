@@ -134,6 +134,7 @@ cache.ensure(op) ── miss ──▶ lease build:<key> (machine-wide; another 
                                  ▼
           snapshot the world → scratch copy; run probes there (probe: true → fake.ts content)
           judge: runs? a body, not ctx.fail? response schema? echo rule? page walk?
+          page walk: ends? page size kept? flag and token agree? every record once?
           placement: every (collection, type, idField) the runs touched —
               untyped collection → refused; unknown type → refused;
               disagrees with a binding → refused; two ways in one handler → refused

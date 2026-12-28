@@ -204,7 +204,9 @@ A list endpoint is the one place a mock can hang a real client. Where an
 operation has a paging parameter (`cursor`, `page`, `offset`, `page_token`, …) and
 a response property that carries the next one (`next`, `next_cursor`,
 `has_more`, …), the handler is told to page with `ctx.page`, whose token always
-advances and is absent on the last page; it is walked before it is kept; and at
+advances and is absent on the last page. It is walked before it is kept, two
+records at a time: the pages must end, hold no more than was asked for, agree with
+their has-more flag, and between them hand out every record once. At
 request time a repeated or cycling token is cut, and streams are capped to a
 random 1-10 pages. `GET /__gym/routes` reports the shape recognised.
 
