@@ -110,10 +110,16 @@ describe('reading a batch file', () => {
 
     it('names the flag when the file tries to say what a flag says', () => {
         expect(said(at({ memory: './m', batch: [{ input: 'x' }] }))).toMatch(/--memory/);
-        expect(said(at({ workspace: './w', batch: [{ input: 'x' }] }))).toMatch(/--workspace/);
         expect(said(at({ project: 'acme', batch: [{ input: 'x' }] }))).toMatch(/--project/);
         expect(said(at({ batch: [{ input: 'x', memory: './m' }] }))).toMatch(/--memory/);
         expect(said(at({ batch: [{ input: 'x', project: 'acme' }] }))).toMatch(/--project/);
+    });
+
+    it('explains where a workspace belongs in a batch file', () => {
+        const message = said(at({ workspace: './w', batch: [{ input: 'x' }] }));
+        expect(message).toContain('cases.json: "workspace" is not part of a batch file');
+        expect(message).toContain('"workspace" on individual items');
+        expect(message).not.toContain('--workspace');
     });
 
     it('refuses two items that would share a directory', () => {
