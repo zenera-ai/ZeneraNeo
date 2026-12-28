@@ -246,6 +246,41 @@ export function tokenOf(value: unknown, paging: Paging): string | undefined {
 }
 
 /**
+ * The things on a page, or nothing when the body does not say which list they
+ * are. A name such as `items` settles it; otherwise a second list beside the
+ * first — the people in the threads, next to the threads — leaves it open.
+ */
+export function itemsIn(value: unknown, paging: Paging): unknown[] | undefined {
+    if (!paging.items) {
+        return undefined;
+    }
+    const holder = holderOf(value, paging.items, false);
+    const items = holder?.[paging.items];
+    if (!holder || !Array.isArray(items)) {
+        return undefined;
+    }
+    const lists = Object.values(holder).filter(Array.isArray).length;
+    return lists === 1 || ITEMS_PROPS.has(squash(paging.items)) ? items : undefined;
+}
+
+/**
+ * What a body's flag says about there being more, or nothing when it does not
+ * say. `is_last` and its kin mean the opposite of `has_more`, and an envelope
+ * that must always carry a token says "no more" with the flag alone; neither
+ * can be held against the token.
+ */
+export function moreOf(value: unknown, paging: Paging): boolean | undefined {
+    if (!paging.more || squash(paging.more).startsWith('islast')) {
+        return undefined;
+    }
+    if (paging.nextRequired && !paging.nextNullable) {
+        return undefined;
+    }
+    const more = holderOf(value, paging.more, false)?.[paging.more];
+    return typeof more === 'boolean' ? more : undefined;
+}
+
+/**
  * A last line of defence, for the handler that is already on disk: a body
  * offering the very token it was given is cut back to "no more pages".
  *
@@ -582,8 +617,11 @@ export class PaginationLimiter {
     }
 }
 
-/** The nearest object carrying `name`; a real body nests its envelope. */
-function holderOf(value: unknown, name: string): Record<string, unknown> | undefined {
+/**
+ * The nearest object carrying `name`; a real body nests its envelope. With
+ * `lists` off the records are not searched, whose own properties may share the name.
+ */
+function holderOf(value: unknown, name: string, lists = true): Record<string, unknown> | undefined {
     const seen = new Set<object>();
     let level: unknown[] = [value];
 
@@ -595,7 +633,7 @@ function holderOf(value: unknown, name: string): Record<string, unknown> | undef
             }
             seen.add(node);
             if (Array.isArray(node)) {
-                next.push(...node);
+                next.push(...(lists ? node : []));
                 continue;
             }
             const record = node as Record<string, unknown>;

@@ -7,8 +7,8 @@ import type { Bindings } from './bindings.ts';
 import type { Box } from './box.ts';
 import type { Catalog } from './catalog.ts';
 import { ACCOUNTS, OWNER_TYPE, type Binding, type HandlerRequest, type Use } from './runtime.ts';
-import { tokenOf, type Paging } from './paging.ts';
-import { echoIssues, nextPage, probesFor, walkStart } from './probe.ts';
+import { itemsIn, moreOf, tokenOf, type Paging } from './paging.ts';
+import { echoIssues, nextPage, probesFor, unfiltered, walkStart } from './probe.ts';
 import { brief, repairBrief, retryNudge, SYSTEM, type Repair } from './prompt.ts';
 import { properties } from './schema.ts';
 import { called, type Operation } from './spec.ts';
@@ -29,7 +29,7 @@ import { describeIssues, issues, type Checks } from './validate.ts';
 // everything wrong with the answers, and the first test that passes ends the
 // run. The judgement is deliberately harsher than the schema — a body can
 // validate and still be about somebody else (the echo rule), or validate and
-// page forever (the walk).
+// page forever, or hand out the same page twice (the walk).
 // ---------------------------------------------------------------------------
 
 /** Failed tests per build before giving up. */
@@ -318,7 +318,8 @@ function tools(
         description:
             'Saves the handler module and judges it: runs it against probe requests in a ' +
             'copy of the world, checks every answer against the response schema, the echo ' +
-            'rule and, for paged operations, that the pages advance and end. Returns ok, or ' +
+            'rule and, for paged operations, that the pages advance, end, and hold every record ' +
+            'once. Returns ok, or ' +
             'every problem found.',
         parameters: {
             type: 'object',
@@ -545,6 +546,17 @@ function placement(
 /** How many pages a judged handler may offer before it is not terminating. */
 const MAX_PAGES = 8;
 
+/** Small, so a handful of records needs more than one page and the token is exercised. */
+const WALK_SIZE = 2;
+
+/** One page asked for before the walk, wide enough to show what the walk must hand out. */
+const WIDE_SIZE = 8;
+
+/**
+ * Pages are judged on what they hold as well as on their tokens. A handler can
+ * advance its token faultlessly and still answer every request with page one,
+ * and a client that trusts it reads the same records twice and never sees the rest.
+ */
 async function walk(
     operation: Operation,
     paging: Paging,
@@ -552,48 +564,184 @@ async function walk(
     db: string,
     used: Use[],
 ): Promise<string[]> {
-    let input = walkStart(operation, paging);
-    const seen = new Set<string>();
-    let sent: string | undefined;
-    // Enough content to need more than one page, so the token is exercised.
-    if (paging.size) {
-        input = setSize(input, paging, 2);
+    const start = walkStart(operation, paging);
+    const first = await walkFrom(start, operation, paging, opts, db, used);
+    if (first.problems.length > 0 || first.pages > 1) {
+        return first.problems;
     }
+    // Made-up filter values match nothing, and a list of nothing has no second
+    // page to be wrong about. Without them there is something to turn.
+    const plain = unfiltered(start, operation, paging);
+    if (!plain) {
+        return [];
+    }
+    const second = await walkFrom(plain, operation, paging, opts, db, used);
+    // The whole world may simply be longer than a walk; that is not a fault here.
+    return second.endless ? [] : second.problems;
+}
 
-    for (let page = 1; page <= MAX_PAGES; page++) {
+interface Walked {
+    pages: number;
+    problems: string[];
+    /** the pages were still coming when the walk gave up */
+    endless?: boolean;
+}
+
+async function walkFrom(
+    start: HandlerRequest,
+    operation: Operation,
+    paging: Paging,
+    opts: BuildOptions,
+    db: string,
+    used: Use[],
+): Promise<Walked> {
+    const name = `${operation.method.toUpperCase()} ${called(operation)}`;
+    const sizes = (size: number): boolean => takesSize(start, operation, paging, opts, size);
+
+    /** Runs one request; `problem` is set when its answer cannot be read as a page. */
+    const ask = async (
+        input: HandlerRequest,
+        what: string,
+    ): Promise<{ value?: unknown; problem?: string }> => {
         const outcome = await opts.box.run(operation.key, input, { db, probe: true });
         used.push(...(outcome.used ?? []));
-        const what = `page ${page} of ${operation.method.toUpperCase()} ${called(operation)}`;
         if (!outcome.ok) {
-            return [`- ${what}: the handler ${outcome.fault}.`];
+            return { problem: `- ${what}: the handler ${outcome.fault}.` };
         }
         const response = opts.checks.for(operation).response;
         if (response && !response(outcome.value)) {
-            return [
-                `- ${what}: the answer does not match the response schema — ${describeIssues(issues('', response.errors))}.`,
-            ];
+            return {
+                problem: `- ${what}: the answer does not match the response schema — ${describeIssues(issues('', response.errors))}.`,
+            };
         }
-        const token = tokenOf(outcome.value, paging);
-        if (token === undefined) {
-            return [];
+        return { value: outcome.value };
+    };
+
+    // Asked for before the walk, not after: a handler may make records to fill
+    // the page it was asked for, and those must exist when the walk begins.
+    let wide: string[] = [];
+    if (sizes(WIDE_SIZE)) {
+        const what = `a page of ${WIDE_SIZE} of ${name}`;
+        const { value, problem } = await ask(setSize(start, paging, WIDE_SIZE), what);
+        if (problem) {
+            return { pages: 0, problems: [problem] };
         }
-        if (token === sent) {
-            return [
+        wide = idsOf(value, operation, paging, opts, used);
+    }
+
+    let input = setSize(start, paging, WALK_SIZE);
+    const seen = new Set<string>();
+    const given = new Map<string, number>();
+    /** whether every page said which list its records are in */
+    let readable = true;
+    let sent: string | undefined;
+
+    for (let page = 1; page <= MAX_PAGES; page++) {
+        const what = `page ${page} of ${name}`;
+        const { value, problem } = await ask(input, what);
+        const fail = (text: string): Walked => ({ pages: page, problems: [text] });
+        if (problem) {
+            return fail(problem);
+        }
+        const token = tokenOf(value, paging);
+        if (token !== undefined && token === sent) {
+            return fail(
                 `- ${what}: \`${paging.next}\` came back as ${JSON.stringify(token)}, the token the request sent in \`${paging.param}\`. Pass the client's token to ctx.page and answer with its nextToken.`,
-            ];
+            );
         }
-        if (seen.has(token)) {
-            return [
+        if (token !== undefined && seen.has(token)) {
+            return fail(
                 `- ${what}: the page tokens cycle — ${JSON.stringify(token)} was handed out before.`,
-            ];
+            );
+        }
+        const items = itemsIn(value, paging);
+        const count = items?.length ?? 0;
+        readable &&= items !== undefined;
+        if (count > WALK_SIZE && sizes(WALK_SIZE)) {
+            return fail(
+                `- ${what}: \`${paging.size}\` asked for ${WALK_SIZE} and \`${paging.items}\` holds ${count}. Pass the client's size to ctx.page and answer with its items.`,
+            );
+        }
+        const more = moreOf(value, paging);
+        if (more !== undefined && more !== (token !== undefined)) {
+            return fail(
+                `- ${what}: \`${paging.more}\` is ${more} and \`${paging.next}\` is ${token === undefined ? 'absent' : 'set'}, so a client cannot tell whether to go on. Take both from one ctx.page answer: hasMore and nextToken.`,
+            );
+        }
+        for (const id of idsOf(value, operation, paging, opts, used)) {
+            const before = given.get(id);
+            if (before !== undefined && before !== page) {
+                return fail(
+                    `- ${what}: record ${JSON.stringify(id)} was already on page ${before}. Each page must begin where the last one ended: pass the client's token to ctx.page.`,
+                );
+            }
+            given.set(id, page);
+        }
+        if (token === undefined) {
+            const lost = wide.filter((id) => !given.has(id));
+            return readable && lost.length > 0
+                ? fail(
+                      `- ${name}: the pages ended without ${lost.length === 1 ? 'record' : 'records'} ${lost.map((id) => JSON.stringify(id)).join(', ')}, which one page of ${WIDE_SIZE} does hold. Page the whole list with ctx.page and leave its nextToken out only when it is null.`,
+                  )
+                : { pages: page, problems: [] };
         }
         seen.add(token);
         sent = token;
         input = nextPage(input, paging, token);
     }
-    return [
-        `- ${operation.method.toUpperCase()} ${operation.path}: the pages never run out — after ${MAX_PAGES} of them \`${paging.next}\` is still set. Page with ctx.page so the list ends.`,
-    ];
+    return {
+        pages: MAX_PAGES,
+        endless: true,
+        problems: [
+            `- ${operation.method.toUpperCase()} ${operation.path}: the pages never run out — after ${MAX_PAGES} of them \`${paging.next}\` is still set. Page with ctx.page so the list ends.`,
+        ],
+    };
+}
+
+/** Whether the document lets a client ask for pages of this size. */
+function takesSize(
+    start: HandlerRequest,
+    operation: Operation,
+    paging: Paging,
+    opts: BuildOptions,
+    size: number,
+): boolean {
+    if (!paging.size) {
+        return false;
+    }
+    const checks = opts.checks.for(operation);
+    const input = setSize(start, paging, size);
+    const [check, value] =
+        paging.paramIn === 'body' ? [checks.body, input.body] : [checks.query, { ...input.query }];
+    // Only what is said about the size counts: a made-up filter may be invalid too.
+    return (
+        !check ||
+        check(value) ||
+        !(check.errors ?? []).some((e) => e.instancePath === `/${paging.size}`)
+    );
+}
+
+/** The ids of the records on a page. Items without one cannot be told apart, and give none. */
+function idsOf(
+    value: unknown,
+    operation: Operation,
+    paging: Paging,
+    opts: BuildOptions,
+    used: readonly Use[],
+): string[] {
+    const type = paging.items ? opts.catalog.listedType(operation, paging.items) : undefined;
+    const field =
+        used.find((u) => type && u.type === type && u.idField)?.idField ??
+        (type ? opts.bindings.of(type)?.idField : undefined) ??
+        'id';
+    return (itemsIn(value, paging) ?? [])
+        .map((item) =>
+            typeof item === 'object' && item !== null
+                ? (item as Record<string, unknown>)[field]
+                : undefined,
+        )
+        .filter((id) => typeof id === 'string' || typeof id === 'number')
+        .map(String);
 }
 
 function setSize(input: HandlerRequest, paging: Paging, size: number): HandlerRequest {

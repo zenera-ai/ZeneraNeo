@@ -1,0 +1,106 @@
+openapi: 3.0.3
+info:
+    title: Ledger
+    version: 1.0.0
+paths:
+    /orders:
+        get:
+            operationId: listOrders
+            summary: No page is smaller than ten.
+            parameters:
+                - { name: limit, in: query, schema: { type: integer, minimum: 10, maximum: 100 } }
+                - { name: cursor, in: query, schema: { type: string } }
+            responses:
+                '200':
+                    description: one page
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                required: [orders]
+                                properties:
+                                    orders:
+                                        type: array
+                                        items: { $ref: '#/components/schemas/Order' }
+                                    next_cursor: { type: string, nullable: true }
+    /threads:
+        get:
+            operationId: listThreads
+            summary: The people in the threads come with every page.
+            parameters:
+                - { name: q, in: query, schema: { type: string } }
+                - { name: limit, in: query, schema: { type: integer } }
+                - { name: cursor, in: query, schema: { type: string } }
+            responses:
+                '200':
+                    description: one page
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                required: [people, threads]
+                                properties:
+                                    people:
+                                        type: array
+                                        items: { $ref: '#/components/schemas/Order' }
+                                    threads:
+                                        type: array
+                                        items: { $ref: '#/components/schemas/Order' }
+                                    next_cursor: { type: string, nullable: true }
+    /accounts:
+        get:
+            operationId: listAccounts
+            summary: Records keyed by something other than id, each with a list of its own.
+            parameters:
+                - { name: q, in: query, schema: { type: string } }
+                - { name: limit, in: query, schema: { type: integer } }
+                - { name: cursor, in: query, schema: { type: string } }
+            responses:
+                '200':
+                    description: one page
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                required: [accounts]
+                                properties:
+                                    accounts:
+                                        type: array
+                                        items: { $ref: '#/components/schemas/Account' }
+                                    next_cursor: { type: string, nullable: true }
+                                    has_more: { type: boolean }
+    /archive:
+        get:
+            operationId: listArchive
+            summary: The flag says whether this is the last page.
+            parameters:
+                - { name: limit, in: query, schema: { type: integer } }
+                - { name: cursor, in: query, schema: { type: string } }
+            responses:
+                '200':
+                    description: one page
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                required: [orders, is_last]
+                                properties:
+                                    orders:
+                                        type: array
+                                        items: { $ref: '#/components/schemas/Order' }
+                                    next_cursor: { type: string, nullable: true }
+                                    is_last: { type: boolean }
+components:
+    schemas:
+        Order:
+            type: object
+            required: [id]
+            properties:
+                id: { type: string }
+                note: { type: string }
+        Account:
+            type: object
+            required: [account_no]
+            properties:
+                account_no: { type: string, pattern: '^[0-9]{8}$' }
+                has_more: { type: boolean }
