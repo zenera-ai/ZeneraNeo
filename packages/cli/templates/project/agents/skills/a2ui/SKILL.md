@@ -2,7 +2,7 @@
 name: a2ui
 description: How to answer with an A2UI v1.0 surface (forms, cards, tables, layouts, images) - message format, components, data binding and actions. Load before writing any A2UI.
 tags: [ui, a2ui]
-version: 1.4.0
+version: 1.5.1
 ---
 
 # A2UI surfaces
@@ -112,6 +112,74 @@ Rules that catch most mistakes:
 - A `Button` shows its `child` (usually a `Text`), never a `label`.
 - Media URLs are `https:` or `data:` ones you actually have. Never invent one;
   omit the component instead.
+
+## Cards with pictures
+
+For several items that each have a picture and only a short text (hotels,
+places, products), use a `List` with `"direction": "horizontal"` whose children
+are `Card`s. The chat lays the cards out side by side and crops their pictures
+to one shape.
+
+- Each card holds one `Column`: the `Image` (`mediumFeature`, with a
+  `description`), the name in bold, then one short `caption`.
+- Give every card the same parts in the same order, and keep the texts short.
+- Leave `fit` unset. Use `"fit": "contain"` only for a logo or a diagram that
+  must not be cropped.
+
+The URLs below only show the shape; use ones you actually have.
+
+```a2ui
+[
+  {
+    "version": "1.0",
+    "createSurface": {
+      "surfaceId": "hotels_1",
+      "catalogId": "https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json",
+      "components": [
+        { "id": "root", "component": "List", "direction": "horizontal", "children": ["plaza", "chelsea"] },
+        { "id": "plaza", "component": "Card", "child": "plaza_col" },
+        { "id": "plaza_col", "component": "Column", "children": ["plaza_img", "plaza_name", "plaza_info"] },
+        { "id": "plaza_img", "component": "Image", "variant": "mediumFeature", "url": "https://example.com/plaza.jpg", "description": "The Plaza, seen from the street" },
+        { "id": "plaza_name", "component": "Text", "text": "**The Plaza**" },
+        { "id": "plaza_info", "component": "Text", "variant": "caption", "text": "Fifth Avenue · by Central Park" },
+        { "id": "chelsea", "component": "Card", "child": "chelsea_col" },
+        { "id": "chelsea_col", "component": "Column", "children": ["chelsea_img", "chelsea_name", "chelsea_info"] },
+        { "id": "chelsea_img", "component": "Image", "variant": "mediumFeature", "url": "https://example.com/chelsea.jpg", "description": "Hotel Chelsea, seen from the street" },
+        { "id": "chelsea_name", "component": "Text", "text": "**Hotel Chelsea**" },
+        { "id": "chelsea_info", "component": "Text", "variant": "caption", "text": "West 23rd Street · Chelsea" }
+      ]
+    }
+  }
+]
+```
+
+### Picture on the left, text on the right
+
+When an item has more than a couple of short lines, or a button (a person, an
+offer), do not put its picture above the text. Use a vertical `List` (the
+default direction) of `Card`s, each holding one `Row` with `"align": "start"`:
+
+- first the `Image`, with `"variant": "smallFeature"` so it stays small;
+- then one `Column` with the name in bold, the details and the `Button`.
+
+The components of a list with one such card (add its `name`, `details` and
+`book` components the usual way):
+
+```json
+[
+    { "id": "root", "component": "List", "children": ["lee"] },
+    { "id": "lee", "component": "Card", "child": "lee_row" },
+    { "id": "lee_row", "component": "Row", "align": "start", "children": ["lee_img", "lee_col"] },
+    {
+        "id": "lee_img",
+        "component": "Image",
+        "variant": "smallFeature",
+        "url": "https://example.com/lee.jpg",
+        "description": "Dr Anna Lee"
+    },
+    { "id": "lee_col", "component": "Column", "children": ["name", "details", "book"] }
+]
+```
 
 ## Forms
 
