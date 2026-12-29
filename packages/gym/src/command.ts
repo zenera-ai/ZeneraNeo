@@ -30,6 +30,7 @@ import { HANDLERS } from './box.ts';
 import { GYM_KIND, type HandlerMeta } from './cache.ts';
 import { reason } from './generate.ts';
 import { formatDumpPath } from './logger.ts';
+import { parsePageFlags, resolveOperationPages } from './pages.ts';
 import { listen } from './server.ts';
 import {
     configuredEmbedding,
@@ -78,6 +79,7 @@ interface Flags {
     'max-body'?: string;
     'regen-limit'?: string;
     'requests-dir'?: string;
+    pages?: string[];
     rebuild?: boolean;
     reset?: boolean;
     'no-cache'?: boolean;
@@ -104,6 +106,7 @@ const OPTIONS = {
     'max-body': { type: 'string' },
     'regen-limit': { type: 'string' },
     'requests-dir': { type: 'string' },
+    pages: { type: 'string', multiple: true },
     rebuild: { type: 'boolean' },
     reset: { type: 'boolean' },
     'no-cache': { type: 'boolean' },
@@ -155,6 +158,12 @@ export const command: Command = {
             ['  --max-body <n>', dim('Largest request body accepted, in bytes.')],
             ['  --regen-limit <n>', dim('Maximum regenerations per URL on error. Default 3.')],
             ['  --requests-dir <dir>', dim('Where to save request/response .md files.')],
+            [
+                '  --pages <op>=<n>',
+                dim(
+                    'Serve n pages offline for one paged operation (e.g. listMachines=200). Repeatable.',
+                ),
+            ],
             ['  --rebuild', dim('Ignore what is cached and write it again.')],
             ['  --no-cache', dim('Do not record what is written.')],
             [
@@ -202,27 +211,35 @@ export const command: Command = {
 
 async function serve(args: readonly string[], ctx: Context): Promise<void> {
     const { values, positionals } = parse<Flags>(args, OPTIONS, SERVE_USAGE);
+    const pages = parsePageFlags(values.pages);
     const setup = await start(values, positionals, ctx, 'serve');
 
     const host = values.host ?? '127.0.0.1';
     const requestsDir = values['requests-dir']
         ? resolve(ctx.cwd, values['requests-dir'])
         : undefined;
-    const listener = await listen(
-        {
-            router: setup.router,
-            cache: setup.cache,
-            checks: setup.checks,
-            box: setup.box,
-            seed: number(values.seed, 'seed'),
-            maxBody: number(values['max-body'], 'max-body'),
-            requestsDir,
-            regenLimit: number(values['regen-limit'], 'regen-limit'),
-            onRequest: values.quiet ? undefined : (line) => note(line),
-        },
-        host,
-        number(values.port, 'port') ?? 8787,
-    );
+    let listener;
+    try {
+        listener = await listen(
+            {
+                router: setup.router,
+                cache: setup.cache,
+                checks: setup.checks,
+                box: setup.box,
+                seed: number(values.seed, 'seed'),
+                maxBody: number(values['max-body'], 'max-body'),
+                requestsDir,
+                regenLimit: number(values['regen-limit'], 'regen-limit'),
+                pages,
+                onRequest: values.quiet ? undefined : (line) => note(line),
+            },
+            host,
+            number(values.port, 'port') ?? 8787,
+        );
+    } catch (err) {
+        await setup.close();
+        throw err;
+    }
 
     if (!values.quiet) {
         note(
@@ -272,13 +289,24 @@ async function warm(args: readonly string[], ctx: Context): Promise<void> {
         OPTIONS,
         SERVE_USAGE.replace('serve', 'build'),
     );
+    const pages = parsePageFlags(values.pages);
     const loud = !values.quiet && !ctx.json;
     const setup = await start(values, positionals, ctx, 'build');
 
     const results: { operation: string; status: string; detail?: string }[] = [];
     try {
+        const resolvedPages = resolveOperationPages(setup.router.operations, pages);
         for (const operation of setup.router.operations) {
             const id = `${operation.method.toUpperCase()} ${called(operation)}`;
+            const offlinePages = resolvedPages.get(operation.key);
+            if (offlinePages !== undefined) {
+                results.push({
+                    operation: id,
+                    status: 'skipped',
+                    detail: `offline (${offlinePages} pages)`,
+                });
+                continue;
+            }
             try {
                 const handler = await setup.cache.ensure(operation);
                 results.push({ operation: id, status: handler.cached ? 'cached' : 'built' });

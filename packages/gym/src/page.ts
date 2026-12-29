@@ -20,7 +20,10 @@ import { called, type Operation, type ParamSpec } from './spec.ts';
 
 const BRAND = { head: 'Zenera', accent: 'Gym', subtitle: 'Agent Environments' };
 
-export function indexPage(operations: readonly Operation[]): string {
+export function indexPage(
+    operations: readonly Operation[],
+    resolvedPages?: ReadonlyMap<string, number>,
+): string {
     const documents = group(operations);
     const title = `${BRAND.head} ${BRAND.accent}`;
     const at = new Map(operations.map((operation, i) => [operation, i]));
@@ -41,7 +44,7 @@ ${banner()}
 <p class="meta">${operations.length} operation${operations.length === 1 ? '' : 's'} &middot; ${documents.length} document${documents.length === 1 ? '' : 's'} &middot; <a href="/__gym/routes">routes</a> &middot; <a href="/__gym/health">health</a></p>
 </header>
 <main>
-${documents.map((d) => document(d, at)).join('\n') || '<p class="empty">No operations are being served.</p>'}
+${documents.map((d) => document(d, at, resolvedPages)).join('\n') || '<p class="empty">No operations are being served.</p>'}
 </main>
 ${DIALOG}
 <script type="application/json" id="gym-ops">${descriptors}</script>
@@ -62,14 +65,22 @@ function group(operations: readonly Operation[]): [string, Operation[]][] {
     return [...out];
 }
 
-function document([source, operations]: [string, Operation[]], at: Map<Operation, number>): string {
+function document(
+    [source, operations]: [string, Operation[]],
+    at: Map<Operation, number>,
+    resolvedPages?: ReadonlyMap<string, number>,
+): string {
     return `<section>
 <h2>${esc(basename(source))} <span class="source">${esc(source)}</span></h2>
-${operations.map((operation) => entry(operation, at.get(operation) ?? 0)).join('\n')}
+${operations.map((operation) => entry(operation, at.get(operation) ?? 0, resolvedPages)).join('\n')}
 </section>`;
 }
 
-function entry(operation: Operation, index: number): string {
+function entry(
+    operation: Operation,
+    index: number,
+    resolvedPages?: ReadonlyMap<string, number>,
+): string {
     const parts = [
         `<div class="op">`,
         `<div class="sig"><span class="verb ${operation.method}">${operation.method.toUpperCase()}</span><code class="path">${esc(called(operation))}</code><span class="id">${esc(operation.operationId)}</span><button type="button" class="try" data-op="${index}">Run</button></div>`,
@@ -80,7 +91,7 @@ function entry(operation: Operation, index: number): string {
     if (operation.description && operation.description !== operation.summary) {
         parts.push(`<p class="about">${esc(operation.description)}</p>`);
     }
-    parts.push(`<p class="answer">${esc(answer(operation))}</p>`);
+    parts.push(`<p class="answer">${esc(answer(operation, resolvedPages))}</p>`);
     if (operation.params.length > 0 || operation.requestBody) {
         parts.push(
             `<div class="rows"><table class="params">${rows(operation).join('')}</table></div>`,
@@ -91,10 +102,12 @@ function entry(operation: Operation, index: number): string {
 }
 
 /** The one line that says what a call gets back. */
-function answer(operation: Operation): string {
+function answer(operation: Operation, resolvedPages?: ReadonlyMap<string, number>): string {
     const body = operation.success.schema ? typeOf(operation.success.schema) : 'no body';
+    const pages = resolvedPages?.get(operation.key) ?? operation.pages;
+    const count = pages ? ` (${pages} pages)` : '';
     const paged = operation.paging
-        ? ` · pages by ${operation.paging.param}${operation.paging.next ? ` → ${operation.paging.next}` : ''}`
+        ? ` · pages by ${operation.paging.param}${operation.paging.next ? ` → ${operation.paging.next}` : ''}${count}`
         : '';
     return `→ ${operation.success.status} ${body}${paged}`;
 }

@@ -49,7 +49,7 @@ export interface RequestDumpData {
     stderr?: string;
     /** the build report, when the answer was "there is no handler" */
     buildDump?: string;
-    cacheStatus?: 'hit' | 'miss' | 'regenerated';
+    cacheStatus?: 'hit' | 'miss' | 'regenerated' | 'synthetic';
     regenerated?: boolean;
     regenAttempts?: number;
     regenLimitHit?: boolean;
