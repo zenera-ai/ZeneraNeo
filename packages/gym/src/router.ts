@@ -43,11 +43,14 @@ export class Router {
             const fixed = Object.entries(operation.fixed ?? {}).sort(([a], [b]) =>
                 a.localeCompare(b),
             );
-            const id = `${operation.method} ${operation.path}${query(fixed)}`;
+            const segments = compile(operation.path);
+            // Capture names affect pathParams, but never which requests match.
+            const shape = segments.map((segment) => segment.literal ?? null);
+            const id = JSON.stringify([operation.method, shape, fixed]);
             const clash = seen.get(id);
             if (clash) {
                 throw new SpecError(
-                    `${id} is declared twice`,
+                    `${operation.method} ${operation.path}${query(fixed)} is declared twice`,
                     clash.source === operation.source
                         ? `${operation.source} defines it twice`
                         : `${clash.source} and ${operation.source} both define it — two versions ` +
@@ -57,7 +60,6 @@ export class Router {
             }
             seen.set(id, operation);
 
-            const segments = compile(operation.path);
             const list = this.#routes.get(operation.method) ?? [];
             list.push({
                 operation,
