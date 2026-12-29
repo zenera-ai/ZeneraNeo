@@ -208,6 +208,13 @@ advances and is absent on the last page; it is walked before it is kept; and at
 request time a repeated or cycling token is cut, and streams are capped to a
 random 1-10 pages. `GET /__gym/routes` reports the shape recognised.
 
+To test a client over a long paged list (for example 200 or 1,000 pages) without
+LLM calls or state between requests, configure a page count for one operation via
+`--pages <operationId>=<n>` (repeatable) or `x-gym-pages: <n>` on the OpenAPI
+operation. Configured operations answer offline (`x-gym-cache: synthetic`) with
+strictly advancing, non-repeating tokens and still pass through the server's
+response validator and looping-token backstop; other operations are unaffected.
+
 A path key with a query string on it — `/x/{id}?action=retry` — is read for what
 it means: the path is the part before the `?`, and each pair after it becomes a
 required query value that tells those operations apart.
@@ -224,7 +231,7 @@ zen gym model [ref]        Show or set the chat and embedding models.
 
 Useful options: `--schema`, `--story`, `--docs`, `--world`, `--reset`,
 `--embedding`, `--port`, `--host` (reachable only from this machine by default),
-`--model`, `--seed`, `--rebuild`, `--attempts`, `--concurrency`, `--timeout`,
+`--model`, `--seed`, `--pages`, `--rebuild`, `--attempts`, `--concurrency`, `--timeout`,
 `--cache <dir>`, `--quiet`. `zen help gym` prints the full table.
 
 The model is looked for in this order: `--model`, `ZENERA_GYM_MODEL`, what

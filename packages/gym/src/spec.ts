@@ -1,7 +1,7 @@
 import SwaggerParser from '@apidevtools/swagger-parser';
 import { CliError, EXIT } from '@zenera/cli/lib';
 import { createHash } from 'node:crypto';
-import { pagingOf, type Paging } from './paging.ts';
+import { MAX_CONFIGURED_PAGES, pagingOf, type Paging } from './paging.ts';
 import { normalize, type Dialect, type Schema } from './schema.ts';
 
 /**
@@ -58,6 +58,8 @@ export interface Operation {
     success: { status: number; schema?: Schema };
     /** how the operation turns pages, when it turns pages at all */
     paging?: Paging;
+    /** configured offline page count from `x-gym-pages` in the document, when declared */
+    pages?: number;
 }
 
 interface Doc {
@@ -209,6 +211,8 @@ function build(b: Built): Operation {
         typeof b.op.operationId === 'string' && b.op.operationId
             ? b.op.operationId
             : synthesizeId(b.method, b.path, b.fixed);
+    const paging = pagingOf(b.params, success.schema, b.body?.schema);
+    const pages = declaredPages(b.op, operationId, paging);
 
     const operation: Operation = {
         key: '',
@@ -222,9 +226,38 @@ function build(b: Built): Operation {
         fixed: b.fixed,
         requestBody: b.body,
         success,
-        paging: pagingOf(b.params, success.schema, b.body?.schema),
+        paging,
+        ...(pages !== undefined ? { pages } : {}),
     };
     return { ...operation, key: keyOf(operation) };
+}
+
+function declaredPages(
+    op: Record<string, unknown>,
+    operationId: string,
+    paging: Paging | undefined,
+): number | undefined {
+    const raw = op['x-gym-pages'];
+    if (raw === undefined) {
+        return undefined;
+    }
+    if (
+        typeof raw !== 'number' ||
+        !Number.isSafeInteger(raw) ||
+        raw < 1 ||
+        raw > MAX_CONFIGURED_PAGES
+    ) {
+        throw new SpecError(
+            `${operationId}: x-gym-pages must be an integer between 1 and ${MAX_CONFIGURED_PAGES}, got ${JSON.stringify(raw)}`,
+        );
+    }
+    if (!paging) {
+        throw new SpecError(
+            `${operationId}: x-gym-pages is set, but the operation has no recognized pagination`,
+            'declare a pagination parameter (cursor/offset) and response envelope (next/has_more)',
+        );
+    }
+    return raw;
 }
 
 /**

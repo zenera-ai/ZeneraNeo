@@ -58,26 +58,27 @@ still made lazily, on first read.
 
 ## Options
 
-| Flag                    | Default             | Meaning                                                  |
-| ----------------------- | ------------------- | -------------------------------------------------------- |
-| `--schema <path>`       | -                   | API documents, in addition to bare arguments             |
-| `--story <path>`        | -                   | The state of the world                                   |
-| `--docs <path>`         | -                   | Reference material                                       |
-| `--world <name\|file>`  | one per story       | Which world; a name is under `<cache>/worlds/`           |
-| `--reset`               | -                   | Start from an empty world                                |
-| `--model <ref>`         | recommended         | Which model writes handlers and content                  |
-| `--embedding <on\|ref>` | off (wording)       | Also search `--docs` by meaning; `on` = configured model |
-| `--port <n>`            | `8787`              | Port to listen on                                        |
-| `--host <h>`            | `127.0.0.1`         | Anything else is reachable off-machine                   |
-| `--cache <dir>`         | `~/.zenera/neo/gym` | Handlers, worlds, indexes, reports                       |
-| `--seed <n>`            | -                   | Same request, same randomness                            |
-| `--attempts <n>`        | `5`                 | Failed tests per handler before giving up                |
-| `--concurrency <n>`     | `4`                 | Handlers written at once                                 |
-| `--timeout <s>`         | `30`                | Seconds a handler may run, agent time aside              |
-| `--max-body <n>`        | 1 MB                | Largest request body accepted, in bytes                  |
-| `--rebuild`             | -                   | Ignore what is cached and write it again                 |
-| `--no-cache`            | -                   | Do not record what is written                            |
-| `--quiet`               | -                   | No narration                                             |
+| Flag                    | Default             | Meaning                                                      |
+| ----------------------- | ------------------- | ------------------------------------------------------------ |
+| `--schema <path>`       | -                   | API documents, in addition to bare arguments                 |
+| `--story <path>`        | -                   | The state of the world                                       |
+| `--docs <path>`         | -                   | Reference material                                           |
+| `--world <name\|file>`  | one per story       | Which world; a name is under `<cache>/worlds/`               |
+| `--reset`               | -                   | Start from an empty world                                    |
+| `--model <ref>`         | recommended         | Which model writes handlers and content                      |
+| `--embedding <on\|ref>` | off (wording)       | Also search `--docs` by meaning; `on` = configured model     |
+| `--port <n>`            | `8787`              | Port to listen on                                            |
+| `--host <h>`            | `127.0.0.1`         | Anything else is reachable off-machine                       |
+| `--cache <dir>`         | `~/.zenera/neo/gym` | Handlers, worlds, indexes, reports                           |
+| `--seed <n>`            | -                   | Same request, same randomness                                |
+| `--attempts <n>`        | `5`                 | Failed tests per handler before giving up                    |
+| `--concurrency <n>`     | `4`                 | Handlers written at once                                     |
+| `--timeout <s>`         | `30`                | Seconds a handler may run, agent time aside                  |
+| `--max-body <n>`        | 1 MB                | Largest request body accepted, in bytes                      |
+| `--pages <op>=<n>`      | -                   | Serve `n` pages offline for one paged operation (repeatable) |
+| `--rebuild`             | -                   | Ignore what is cached and write it again                     |
+| `--no-cache`            | -                   | Do not record what is written                                |
+| `--quiet`               | -                   | No narration                                                 |
 
 Credentials come from the `zen` keyring - see [keys.md](keys.md).
 Chat model: `--model`, `ZENERA_GYM_MODEL`, `zen gym model <ref>`, then the best
@@ -101,10 +102,10 @@ then the model, story, docs (and how they are searched) and the world file.
 
 Response headers:
 
-| Header            | Meaning                                               |
-| ----------------- | ----------------------------------------------------- |
-| `x-gym-operation` | The `operationId` that answered                       |
-| `x-gym-cache`     | `hit`, `miss` or `regenerated` - the handler's origin |
+| Header            | Meaning                                                           |
+| ----------------- | ----------------------------------------------------------------- |
+| `x-gym-operation` | The `operationId` that answered                                   |
+| `x-gym-cache`     | `hit`, `miss`, `regenerated` or `synthetic` - the answer's origin |
 
 Gym provides simulation, not task scoring, rewards, or a training loop.
 

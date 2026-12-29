@@ -20,6 +20,13 @@ import {
 } from './logger.ts';
 import { indexPage } from './page.ts';
 import {
+    compilePagePlans,
+    generatePage,
+    limiterCapsFor,
+    resolveOperationPages,
+    type PagePlan,
+} from './pages.ts';
+import {
     cutLoop,
     getSentToken,
     PaginationLimiter,
@@ -65,7 +72,18 @@ export interface ServerOptions {
     history?: RequestHistory;
     limiter?: RegenerationLimiter;
     maxPages?: number | (() => number);
+    /** Per-operation page counts served offline without LLM/memory, keyed by operationId or "METHOD /path". */
+    pages?: Readonly<Record<string, number>>;
     paginationLimiter?: PaginationLimiter;
+}
+
+interface ResolvedServerOptions extends ServerOptions {
+    resolvedPages: Map<string, number>;
+    pagePlans: Map<string, PagePlan>;
+    /** True when the caller explicitly asked for request dumps (`--requests-dir`). */
+    explicitRequestsDir: boolean;
+    /** Trusted bound origin (updated by `listen()`), never derived from `req.headers.host`. */
+    origin: { value: string };
 }
 
 export interface Listening {
@@ -75,19 +93,41 @@ export interface Listening {
 }
 
 export function build(opts: ServerOptions): Server {
+    return buildWithOrigin(opts).server;
+}
+
+function buildWithOrigin(opts: ServerOptions): { server: Server; origin: { value: string } } {
+    const resolvedPages = resolveOperationPages(opts.router.operations, opts.pages);
+    const pagePlans = compilePagePlans(opts.router.operations, resolvedPages);
+    const limiterCaps = limiterCapsFor(opts.router.operations, resolvedPages);
     const history = opts.history ?? new RequestHistory();
     const limiter = opts.limiter ?? new RegenerationLimiter(opts.regenLimit ?? 3);
-    const paginationLimiter = opts.paginationLimiter ?? new PaginationLimiter(opts.maxPages);
+    let paginationLimiter: PaginationLimiter;
+    if (opts.paginationLimiter) {
+        opts.paginationLimiter.setOperationMaxPages(limiterCaps);
+        paginationLimiter = opts.paginationLimiter;
+    } else {
+        paginationLimiter = new PaginationLimiter({
+            maxPages: opts.maxPages,
+            operationMaxPages: limiterCaps,
+        });
+    }
+    const explicitRequestsDir = Boolean(opts.requestsDir);
     const requestsDir = opts.requestsDir ?? join(opts.box.root, 'requests');
-    const enriched: ServerOptions = {
+    const origin = { value: 'http://127.0.0.1' };
+    const enriched: ResolvedServerOptions = {
         ...opts,
         history,
         limiter,
         paginationLimiter,
         requestsDir,
+        explicitRequestsDir,
+        resolvedPages,
+        pagePlans,
+        origin,
     };
 
-    return createServer((req, res) => {
+    const server = createServer((req, res) => {
         handle(req, res, enriched).catch((err: unknown) => {
             const message = reason(err);
             send(res, 500, { error: message });
@@ -96,10 +136,11 @@ export function build(opts: ServerOptions): Server {
             );
         });
     });
+    return { server, origin };
 }
 
 export async function listen(opts: ServerOptions, host: string, port: number): Promise<Listening> {
-    const server = build(opts);
+    const { server, origin } = buildWithOrigin(opts);
     await new Promise<void>((settle, fail) => {
         server.once('error', fail);
         server.listen(port, host, () => {
@@ -107,9 +148,12 @@ export async function listen(opts: ServerOptions, host: string, port: number): P
             settle();
         });
     });
+    const addr = server.address() as AddressInfo;
+    const displayHost = host.includes(':') ? `[${host}]` : host;
+    origin.value = `http://${displayHost}:${addr.port}`;
     return {
         server,
-        port: (server.address() as AddressInfo).port,
+        port: addr.port,
         close: () =>
             new Promise<void>((settle) => {
                 server.close(() => settle());
@@ -125,7 +169,7 @@ export async function listen(opts: ServerOptions, host: string, port: number): P
 async function handle(
     req: IncomingMessage,
     res: ServerResponse,
-    opts: ServerOptions,
+    opts: ResolvedServerOptions,
 ): Promise<void> {
     const started = Date.now();
     const timestamp = new Date(started);
@@ -149,7 +193,7 @@ async function handle(
             query?: Record<string, string>;
             requestBody?: unknown;
             responseBody?: unknown;
-            cacheStatus?: 'hit' | 'miss' | 'regenerated';
+            cacheStatus?: 'hit' | 'miss' | 'regenerated' | 'synthetic';
             regenerated?: boolean;
             regenAttempts?: number;
             regenLimitHit?: boolean;
@@ -191,7 +235,9 @@ async function handle(
         };
 
         let dumpPath = '';
+        const allowDump = meta.cacheStatus !== 'synthetic' || opts.explicitRequestsDir;
         const shouldDump = Boolean(
+            allowDump &&
             opts.requestsDir &&
             url.pathname !== '/' &&
             !url.pathname.startsWith('/__gym/') &&
@@ -220,7 +266,7 @@ async function handle(
         // The document owns `/` only when it declares it. Otherwise the root is
         // the contents page, which is what a browser pointed here came for.
         if (url.pathname === '/' && (method === 'get' || method === 'head')) {
-            const end = prepareHtml(res, indexPage(opts.router.operations));
+            const end = prepareHtml(res, indexPage(opts.router.operations, opts.resolvedPages));
             await finish(200, { note: 'index' });
             end();
             return;
@@ -341,6 +387,12 @@ async function handle(
             note: desc,
         });
         end();
+        return;
+    }
+
+    const pagePlan = opts.pagePlans.get(operation.key);
+    if (pagePlan) {
+        await handleSyntheticPage(req, res, url, pathParams, body, pagePlan, opts, finish);
         return;
     }
 
@@ -610,7 +662,7 @@ async function handle(
     }
 
     const note = cacheStatus;
-    const streamKey = `${operation.key}:${req.socket.remoteAddress || 'local'}`;
+    const streamKey = streamKeyFor(operation, url, req);
     const cutResult = cut(
         operation,
         outcome.value,
@@ -645,6 +697,105 @@ async function handle(
         note: cutResult?.cut ? `${note} · ${cutResult.reason}` : note,
     });
     end();
+}
+
+/**
+ * Serves a precompiled offline multi-page operation, running both the request-time
+ * pagination backstop and strict Ajv response validation without touching the cache or LLM.
+ */
+async function handleSyntheticPage(
+    req: IncomingMessage,
+    res: ServerResponse,
+    url: URL,
+    pathParams: Record<string, string>,
+    body: unknown,
+    plan: PagePlan,
+    opts: ResolvedServerOptions,
+    finish: (
+        status: number,
+        meta: {
+            errorKind?: ErrorKind;
+            errorMessage?: string;
+            note?: string;
+            operationId?: string;
+            routePath?: string;
+            pathParams?: Record<string, string>;
+            requestBody?: unknown;
+            responseBody?: unknown;
+            cacheStatus?: 'hit' | 'miss' | 'regenerated' | 'synthetic';
+        },
+    ) => Promise<void>,
+): Promise<void> {
+    const { operation } = plan;
+    const stableQuery = queryWithoutPagingParam(url.searchParams, plan.paging.param);
+    const pageSeed = seedFor(opts.seed, operation, pathParams, stableQuery);
+    const generated = generatePage(plan, {
+        pathname: url.pathname,
+        origin: opts.origin.value,
+        query: url.searchParams,
+        body,
+        seed: pageSeed,
+    });
+    res.setHeader('x-gym-cache', 'synthetic');
+    const streamKey = streamKeyFor(operation, url, req);
+    const cutResult = cut(
+        operation,
+        generated.value,
+        url.searchParams,
+        body,
+        opts.paginationLimiter,
+        streamKey,
+    );
+    const responseValidator = opts.checks.for(operation).response;
+    if (responseValidator && !responseValidator(generated.value)) {
+        const desc = describeIssues(issues('', responseValidator.errors));
+        const bodyObj = {
+            error: `generated page for ${operation.operationId} does not match response schema — ${desc}`,
+        };
+        const end = prepareSend(res, 500, bodyObj);
+        await finish(500, {
+            operationId: operation.operationId,
+            routePath: operation.path,
+            pathParams,
+            requestBody: body,
+            errorKind: 'SERVER_INTERNAL_ERROR',
+            errorMessage: desc,
+            responseBody: bodyObj,
+            cacheStatus: 'synthetic',
+            note: `synthetic page schema mismatch: ${desc}`,
+        });
+        end();
+        return;
+    }
+    const pageLabel = generated.pastEnd
+        ? `pages end/${generated.totalPages}`
+        : `pages ${generated.page}/${generated.totalPages}`;
+    const end = prepareSend(res, operation.success.status, generated.value);
+    await finish(operation.success.status, {
+        operationId: operation.operationId,
+        routePath: operation.path,
+        pathParams,
+        requestBody: body,
+        responseBody: generated.value,
+        cacheStatus: 'synthetic',
+        note: cutResult?.cut ? `${pageLabel} · ${cutResult.reason}` : pageLabel,
+    });
+    end();
+}
+
+function queryWithoutPagingParam(query: URLSearchParams, param?: string): URLSearchParams {
+    const out = new URLSearchParams(query);
+    if (param) {
+        out.delete(param);
+    }
+    out.sort();
+    return out;
+}
+
+/** Isolates pagination streams by operation, resolved path, non-cursor query params, and client. */
+function streamKeyFor(operation: Operation, url: URL, req: IncomingMessage): string {
+    const stable = queryWithoutPagingParam(url.searchParams, operation.paging?.param).toString();
+    return `${operation.key}:${url.pathname}?${stable}:${req.socket.remoteAddress || 'local'}`;
 }
 
 /**
@@ -788,21 +939,25 @@ function seedFor(
     return createHash('sha256').update(shape).digest().readUInt32BE(0) % 2 ** 31;
 }
 
-function introspect(pathname: string, res: ServerResponse, opts: ServerOptions): void {
+function introspect(pathname: string, res: ServerResponse, opts: ResolvedServerOptions): void {
     if (pathname === '/__gym/routes') {
         send(
             res,
             200,
-            opts.router.operations.map((o) => ({
-                method: o.method.toUpperCase(),
-                path: o.path,
-                operationId: o.operationId,
-                status: o.success.status,
-                body: Boolean(o.success.schema),
-                paging: o.paging,
-                key: o.key,
-                source: o.source,
-            })),
+            opts.router.operations.map((o) => {
+                const pages = opts.resolvedPages.get(o.key);
+                return {
+                    method: o.method.toUpperCase(),
+                    path: o.path,
+                    operationId: o.operationId,
+                    status: o.success.status,
+                    body: Boolean(o.success.schema),
+                    paging: o.paging,
+                    ...(pages !== undefined ? { pages } : {}),
+                    key: o.key,
+                    source: o.source,
+                };
+            }),
         );
         return;
     }
