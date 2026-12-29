@@ -25,6 +25,7 @@ export function sample(
         return state / 4294967296;
     };
     const int = (min: number, max: number): number => min + Math.floor(random() * (max - min + 1));
+    const rootDefs = isObject(schema) ? defs(schema) : undefined;
     return value(schema, 0);
 
     function value(node: unknown, depth: number): unknown {
@@ -33,7 +34,11 @@ export function sample(
         }
         const ref = typeof node.$ref === 'string' ? refName(node.$ref) : undefined;
         if (ref !== undefined) {
-            const target = types[ref] ?? defs(node)?.[ref];
+            const nodeDefs = defs(node);
+            const target =
+                (Object.hasOwn(types, ref) ? types[ref] : undefined) ??
+                (nodeDefs && Object.hasOwn(nodeDefs, ref) ? nodeDefs[ref] : undefined) ??
+                (rootDefs && Object.hasOwn(rootDefs, ref) ? rootDefs[ref] : undefined);
             return target ? value(target, depth + 1) : null;
         }
         if ('const' in node) {

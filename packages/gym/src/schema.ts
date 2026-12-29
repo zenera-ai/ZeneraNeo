@@ -310,8 +310,136 @@ export function properties(root: Schema): Declared[] {
 export const propertyNames = (root: Schema): Set<string> =>
     new Set(properties(root).map((p) => p.name));
 
+export interface PropertyPath {
+    /** Property keys from the root object down to the target property. */
+    path: string[];
+    /** The target property's own schema, with `$defs` pointers resolved. */
+    schema: Schema;
+}
+
+/**
+ * Shallowest property path for `name` in `root`, following `#/$defs/...` pointers
+ * and `allOf`/`oneOf`/`anyOf` combinators.
+ */
+export function findPropertyPath(root: Schema, name: string): PropertyPath | undefined {
+    const queue: { node: unknown; path: string[] }[] = [{ node: root, path: [] }];
+    const seen = new Set<Schema>();
+
+    while (queue.length > 0) {
+        const current = queue.shift()!;
+        const target = resolve(current.node, root);
+        if (target === undefined || seen.has(target)) {
+            continue;
+        }
+        seen.add(target);
+
+        if (isObject(target.properties)) {
+            const props = target.properties as Record<string, unknown>;
+            if (Object.hasOwn(props, name)) {
+                const leaf = resolve(props[name], root);
+                if (leaf !== undefined) {
+                    return { path: [...current.path, name], schema: leaf };
+                }
+            }
+            for (const [key, sub] of Object.entries(props)) {
+                queue.push({ node: sub, path: [...current.path, key] });
+            }
+        }
+        for (const combinator of ['allOf', 'oneOf', 'anyOf'] as const) {
+            const list = target[combinator];
+            if (Array.isArray(list)) {
+                for (const branch of list) {
+                    queue.push({ node: branch, path: current.path });
+                }
+            }
+        }
+    }
+    return undefined;
+}
+
+/** Resolves the direct property `key` of `node`, descending into combinators safely. */
+export function propertySchemaAt(
+    node: Schema,
+    key: string,
+    root: Schema,
+    seen = new Set<Schema>(),
+): Schema | undefined {
+    const target = resolve(node, root);
+    if (target === undefined || seen.has(target)) {
+        return undefined;
+    }
+    seen.add(target);
+
+    if (isObject(target.properties) && Object.hasOwn(target.properties, key)) {
+        return resolve((target.properties as Record<string, unknown>)[key], root);
+    }
+    for (const combinator of ['allOf', 'oneOf', 'anyOf'] as const) {
+        const list = target[combinator];
+        if (Array.isArray(list)) {
+            for (const branch of list) {
+                if (isObject(branch)) {
+                    const found = propertySchemaAt(branch, key, root, seen);
+                    if (found) {
+                        return found;
+                    }
+                }
+            }
+        }
+    }
+    return undefined;
+}
+
+/** The `type` keywords declared directly on a schema node. */
+export function schemaTypes(schema: Schema): string[] {
+    if (typeof schema.type === 'string') {
+        return [schema.type];
+    }
+    return Array.isArray(schema.type) ? (schema.type as string[]) : [];
+}
+
+/** Unwraps OpenAPI 3.1 `anyOf`/`oneOf` nullable unions to the primary non-null branch. */
+export function unwrapNonNull(schema: Schema, root: Schema): Schema {
+    const target = resolve(schema, root) ?? schema;
+    for (const key of ['anyOf', 'oneOf'] as const) {
+        const list = target[key];
+        if (Array.isArray(list)) {
+            for (const branch of list) {
+                const resolved = resolve(branch, root);
+                if (!resolved) {
+                    continue;
+                }
+                const types = schemaTypes(resolved);
+                if (types.length === 0 || types.some((t) => t !== 'null')) {
+                    return resolved;
+                }
+            }
+        }
+    }
+    return target;
+}
+
+/** True when a schema accepts `null`, either via `type` array or `anyOf`/`oneOf`. */
+export function allowsNull(schema: Schema, root: Schema): boolean {
+    const target = resolve(schema, root) ?? schema;
+    if (schemaTypes(target).includes('null')) {
+        return true;
+    }
+    for (const key of ['anyOf', 'oneOf'] as const) {
+        const list = target[key];
+        if (Array.isArray(list)) {
+            for (const branch of list) {
+                const resolved = resolve(branch, root);
+                if (resolved && schemaTypes(resolved).includes('null')) {
+                    return true;
+                }
+            }
+        }
+    }
+    return false;
+}
+
 /** A schema, with a local `#/$defs/...` pointer followed as far as it goes. */
-function resolve(value: unknown, root: Schema): Schema | undefined {
+export function resolve(value: unknown, root: Schema): Schema | undefined {
     let at = value;
     for (let hop = 0; hop < MAX_HOPS; hop++) {
         if (!isObject(at)) {
@@ -325,7 +453,8 @@ function resolve(value: unknown, root: Schema): Schema | undefined {
         if (!isObject(defs)) {
             return at;
         }
-        at = defs[ref.slice(DEFS.length)];
+        const name = ref.slice(DEFS.length);
+        at = Object.hasOwn(defs, name) ? defs[name] : undefined;
     }
     return undefined;
 }

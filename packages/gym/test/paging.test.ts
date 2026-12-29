@@ -240,4 +240,134 @@ describe('PaginationLimiter', () => {
         expect(cut).toEqual({ cut: true, reason: 'cut pagination at max pages (5)' });
         expect(body.cursor).toBeNull();
     });
+
+    it('applies per-operation maxPages without raising the cap for other operations', () => {
+        const limiter = new PaginationLimiter({
+            maxPages: 2,
+            operationMaxPages: { opLong: 5 },
+        });
+
+        // opOther is still capped at 2
+        const other1 = { results: ['a'], cursor: 't2', has_more: true };
+        expect(limiter.process('opOther', 's1', undefined, other1, paging)).toBeUndefined();
+        const other2 = { results: ['b'], cursor: 't3', has_more: true };
+        expect(limiter.process('opOther', 's1', 't2', other2, paging)).toEqual({
+            cut: true,
+            reason: 'cut pagination at max pages (2)',
+        });
+
+        // opLong uses the same token 't2' without colliding with opOther and reaches page 5 cleanly
+        let sent: string | undefined;
+        for (let p = 1; p <= 5; p++) {
+            const isLast = p === 5;
+            const body = {
+                results: [`item-${p}`],
+                cursor: isLast ? null : `t${p + 1}`,
+                has_more: !isLast,
+            };
+            const res = limiter.process('opLong', 's2', sent, body, paging);
+            expect(res).toBeUndefined();
+            sent = body.cursor ?? undefined;
+        }
+    });
+
+    it('does not wipe items on a clean final page when next token is required non-nullable', () => {
+        const requiredOffset: Paging = {
+            style: 'offset',
+            param: 'offset',
+            next: 'next_offset',
+            nextNullable: false,
+            nextRequired: true,
+            more: 'hasMore',
+            items: 'data',
+        };
+        const limiter = new PaginationLimiter({
+            maxPages: 2,
+            operationMaxPages: { opEvents: 3 },
+        });
+
+        const p1 = { data: ['a'], next_offset: 10, hasMore: true };
+        expect(limiter.process('opEvents', 's1', undefined, p1, requiredOffset)).toBeUndefined();
+
+        const p2 = { data: ['b'], next_offset: 20, hasMore: true };
+        expect(limiter.process('opEvents', 's1', '10', p2, requiredOffset)).toBeUndefined();
+
+        // Page 3 ends cleanly with hasMore: false; its data must stay intact
+        const p3 = { data: ['c'], next_offset: 30, hasMore: false };
+        expect(limiter.process('opEvents', 's1', '20', p3, requiredOffset)).toBeUndefined();
+        expect(p3.data).toEqual(['c']);
+        expect(p3.hasMore).toBe(false);
+
+        // Ignoring hasMore: false and requesting page 4 gets cut and emptied
+        const p4 = { data: ['d'], next_offset: 40, hasMore: true };
+        expect(limiter.process('opEvents', 's1', '30', p4, requiredOffset)).toEqual({
+            cut: true,
+            reason: 'cut pagination at max pages (3)',
+        });
+        expect(p4.data).toEqual([]);
+        expect(p4.hasMore).toBe(false);
+    });
+
+    it('still catches looping tokens on an operation with a high per-operation cap', () => {
+        const limiter = new PaginationLimiter({
+            maxPages: 2,
+            operationMaxPages: { opLong: 200 },
+        });
+        const p1 = { results: ['a'], cursor: 't2', has_more: true };
+        expect(limiter.process('opLong', 's1', undefined, p1, paging)).toBeUndefined();
+        const echo = { results: ['b'], cursor: 't2', has_more: true };
+        expect(limiter.process('opLong', 's1', 't2', echo, paging)).toEqual({
+            cut: true,
+            reason: 'cut a looping page token',
+        });
+        expect(echo.cursor).toBeNull();
+    });
+
+    it('rejects negative and unsafe base64 page numbers and isolates streams on the same operation', () => {
+        const limiter = new PaginationLimiter(2);
+        const negToken = Buffer.from(JSON.stringify({ p: -1000000 })).toString('base64url');
+        const body1 = { results: ['a'], cursor: 't2', has_more: true };
+        expect(limiter.process('op1', 'client-a', negToken, body1, paging)).toBeUndefined();
+        const body2 = { results: ['b'], cursor: 't3', has_more: true };
+        expect(limiter.process('op1', 'client-a', 't2', body2, paging)).toEqual({
+            cut: true,
+            reason: 'cut pagination at max pages (2)',
+        });
+
+        // A second stream on the same operation using 't2' is isolated from client-a's terminated state
+        const streamB1 = { results: ['x'], cursor: 't2', has_more: true };
+        expect(limiter.process('op1', 'client-b', undefined, streamB1, paging)).toBeUndefined();
+        expect(streamB1.cursor).toBe('t2');
+    });
+
+    it('tracks URL-wrapped next tokens against bare sent query tokens', () => {
+        const urlPaging: Paging = {
+            style: 'cursor',
+            param: 'cursor',
+            next: 'next_url',
+            nextNullable: false,
+            nextRequired: false,
+            more: 'has_more',
+            items: 'results',
+        };
+        const limiter = new PaginationLimiter(2);
+        const p1 = {
+            results: ['a'],
+            next_url: 'https://example.com/orgs/42/items?cursor=tok2',
+            has_more: true,
+        };
+        expect(limiter.process('opUrl', 's1', undefined, p1, urlPaging)).toBeUndefined();
+
+        // Client sends bare 'tok2'; handler echoes the same cursor inside a URL -> caught as echo loop
+        const echo = {
+            results: ['b'],
+            next_url: 'https://example.com/orgs/42/items?cursor=tok2',
+            has_more: true,
+        };
+        expect(limiter.process('opUrl', 's1', 'tok2', echo, urlPaging)).toEqual({
+            cut: true,
+            reason: 'cut a looping page token',
+        });
+        expect('next_url' in echo).toBe(false);
+    });
 });

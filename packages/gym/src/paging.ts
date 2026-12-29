@@ -106,6 +106,14 @@ const MORE_PROPS = new Set([
     'truncated',
 ]);
 
+const INVERTED_MORE_PROPS = new Set(['islast', 'islastpage']);
+
+/** True for boolean flags where `true` means the list has ended (e.g. `is_last`). */
+export const isInvertedMore = (name: string): boolean => INVERTED_MORE_PROPS.has(squash(name));
+
+/** The boolean value that signals "no more pages" for a `more` property. */
+export const endedMoreValue = (name: string): boolean => isInvertedMore(name);
+
 const ITEMS_PROPS = new Set([
     'items',
     'results',
@@ -271,7 +279,7 @@ export function cutLoop(value: unknown, paging: Paging, sent: string): boolean {
     }
     const more = paging.more ? holderOf(value, paging.more) : undefined;
     if (more && paging.more) {
-        more[paging.more] = false;
+        more[paging.more] = endedMoreValue(paging.more);
     }
     return true;
 }
@@ -303,7 +311,7 @@ export function cutPaging(value: unknown, paging: Paging): boolean {
     if (paging.more) {
         const moreHolder = holderOf(value, paging.more);
         if (moreHolder) {
-            moreHolder[paging.more] = false;
+            moreHolder[paging.more] = endedMoreValue(paging.more);
             cut = true;
         }
     }
@@ -335,7 +343,7 @@ export function emptyItems(value: unknown, paging: Paging): boolean {
     if (paging.more) {
         const moreHolder = holderOf(value, paging.more);
         if (moreHolder) {
-            moreHolder[paging.more] = false;
+            moreHolder[paging.more] = endedMoreValue(paging.more);
             cut = true;
         }
     }
@@ -373,7 +381,15 @@ export function getSentToken(
     return undefined;
 }
 
-/** Decodes the 1-based page index from base64 JSON token `{"p": n}` if present. */
+/** Hard upper bound on a single operation's configured page count (prevents precision/memory DoS). */
+export const MAX_CONFIGURED_PAGES = 1_000_000;
+
+/** Encodes a 1-based page number as a stateless, URL-safe opaque cursor. */
+export function encodePageCursor(page: number): string {
+    return Buffer.from(JSON.stringify({ p: page }), 'utf8').toString('base64url');
+}
+
+/** Decodes the 1-based page index from base64/base64url JSON token `{"p": n}` if present. */
 export function parsePageFromToken(
     token: string,
     style: PagingStyle = 'cursor',
@@ -382,45 +398,148 @@ export function parsePageFromToken(
         return undefined;
     }
     try {
-        const decoded = Buffer.from(token, 'base64').toString('utf8');
+        const normalized = token.replace(/-/g, '+').replace(/_/g, '/');
+        const decoded = Buffer.from(normalized, 'base64').toString('utf8');
         const parsed = JSON.parse(decoded);
-        if (typeof parsed?.p === 'number') return parsed.p;
-        if (typeof parsed?.page === 'number') return parsed.page;
+        if (typeof parsed?.p === 'number' && Number.isSafeInteger(parsed.p) && parsed.p >= 1) {
+            return parsed.p;
+        }
+        if (
+            typeof parsed?.page === 'number' &&
+            Number.isSafeInteger(parsed.page) &&
+            parsed.page >= 1
+        ) {
+            return parsed.page;
+        }
     } catch {
         // Not base64 JSON
     }
     return undefined;
 }
 
+/** Extracts the bare pagination parameter value when a token is carried inside a full URL. */
+export function unwrapToken(token: string, param: string): string {
+    if (!/^https?:\/\//i.test(token)) {
+        return token;
+    }
+    try {
+        return new URL(token).searchParams.get(param) ?? token;
+    } catch {
+        return token;
+    }
+}
+
+const MAX_LIMITER_ENTRIES = 50_000;
+
 export interface PaginationCutResult {
     cut: boolean;
     reason: string;
+}
+
+export interface PaginationLimiterOptions {
+    /** Default page cap for operations without an explicit override. Default: random 1-10. */
+    maxPages?: number | (() => number);
+    /** Per-operation page limits, keyed by Operation.key. */
+    operationMaxPages?: ReadonlyMap<string, number> | Readonly<Record<string, number>>;
+    /** Maximum active token entries kept before pruning oldest. */
+    maxEntries?: number;
 }
 
 interface ActiveToken {
     operationKey: string;
     page: number;
     maxPages: number;
-    seenTokens: Set<string>;
+    /** Maps each token seen in this stream to the 1-based page number it leads to. */
+    seenOrder: Map<string, number>;
     streamKey: string;
     terminated?: boolean;
     createdAt: number;
 }
 
+interface TokenContext {
+    operationKey: string;
+    streamKey: string;
+    sent: string | undefined;
+    normalizedSent: string | undefined;
+    rawNext: string | undefined;
+    next: string | undefined;
+    ended: boolean;
+    value: unknown;
+    paging: Paging;
+}
+
+/**
+ * True when a response body has already ended pagination cleanly on its own:
+ * - no next token is offered, OR
+ * - the `more` flag signals the last page on a required non-nullable next field, OR
+ * - no `more` flag exists on a required non-nullable next field and `items` is empty.
+ */
+function alreadyEnded(value: unknown, paging: Paging, nextToken: string | undefined): boolean {
+    if (nextToken === undefined) {
+        return true;
+    }
+    if (paging.nextRequired && !paging.nextNullable) {
+        if (paging.more) {
+            const moreHolder = holderOf(value, paging.more);
+            if (moreHolder && moreHolder[paging.more] === endedMoreValue(paging.more)) {
+                return true;
+            }
+        } else if (paging.items) {
+            const itemsHolder = holderOf(value, paging.items);
+            if (
+                itemsHolder &&
+                Array.isArray(itemsHolder[paging.items]) &&
+                (itemsHolder[paging.items] as unknown[]).length === 0
+            ) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
 /**
  * Tracks active pagination streams to bound iterations and prevent infinite loops.
  *
- * Randomly bounds pagination to 1-10 pages by default, intercepts cycle loops and
- * echoed tokens, and empties responses when clients loop past the end.
+ * Randomly bounds pagination to 1-10 pages by default (or a per-operation cap when
+ * configured), intercepts cycle loops and echoed tokens, and empties responses when
+ * clients loop past the end.
  */
 export class PaginationLimiter {
     readonly #tokens = new Map<string, ActiveToken>();
     readonly #maxPagesFactory: () => number;
-    readonly #maxEntries: number;
+    readonly #operationMaxPages: Map<string, number>;
+    #maxEntries: number;
 
-    constructor(maxPages: number | (() => number) = () => randomInt(1, 11), maxEntries = 5000) {
-        this.#maxPagesFactory = typeof maxPages === 'function' ? maxPages : () => maxPages;
-        this.#maxEntries = maxEntries;
+    constructor(
+        maxPages: number | (() => number) | PaginationLimiterOptions = () => randomInt(1, 11),
+        maxEntries = 5000,
+    ) {
+        if (typeof maxPages === 'object' && maxPages !== null) {
+            const factory = maxPages.maxPages ?? (() => randomInt(1, 11));
+            this.#maxPagesFactory = typeof factory === 'function' ? factory : () => factory;
+            this.#operationMaxPages =
+                maxPages.operationMaxPages instanceof Map
+                    ? new Map(maxPages.operationMaxPages)
+                    : new Map(Object.entries(maxPages.operationMaxPages ?? {}));
+            const largest = Math.max(0, ...this.#operationMaxPages.values());
+            this.#maxEntries = Math.min(
+                MAX_LIMITER_ENTRIES,
+                Math.max(maxPages.maxEntries ?? maxEntries, largest * 2),
+            );
+        } else {
+            this.#maxPagesFactory = typeof maxPages === 'function' ? maxPages : () => maxPages;
+            this.#operationMaxPages = new Map();
+            this.#maxEntries = Math.min(MAX_LIMITER_ENTRIES, maxEntries);
+        }
+    }
+
+    /** Registers or updates per-operation page caps (used when a custom limiter is supplied). */
+    setOperationMaxPages(limits: ReadonlyMap<string, number>): void {
+        for (const [key, limit] of limits) {
+            this.#operationMaxPages.set(key, limit);
+            this.#maxEntries = Math.min(MAX_LIMITER_ENTRIES, Math.max(this.#maxEntries, limit * 2));
+        }
     }
 
     process(
@@ -431,135 +550,170 @@ export class PaginationLimiter {
         paging: Paging,
     ): PaginationCutResult | undefined {
         this.#prune();
-        const nextToken = tokenOf(value, paging);
+        const rawNext = tokenOf(value, paging);
+        const ctx: TokenContext = {
+            operationKey,
+            streamKey,
+            sent,
+            normalizedSent: sent !== undefined ? unwrapToken(sent, paging.param) : undefined,
+            rawNext,
+            next: rawNext !== undefined ? unwrapToken(rawNext, paging.param) : undefined,
+            ended: alreadyEnded(value, paging, rawNext),
+            value,
+            paging,
+        };
 
-        // Case 1: First page (no cursor sent)
-        if (sent === undefined) {
-            const maxPages = Math.max(1, this.#maxPagesFactory());
-            if (maxPages === 1) {
-                if (nextToken !== undefined) {
-                    cutPaging(value, paging);
-                    return { cut: true, reason: 'cut pagination at max pages (1)' };
+        const echo = this.#checkEcho(ctx);
+        if (echo !== undefined) {
+            return echo === null ? undefined : echo;
+        }
+
+        const initialOffset =
+            ctx.normalizedSent !== undefined &&
+            paging.style === 'offset' &&
+            ctx.normalizedSent === '0' &&
+            !this.#tokens.has(this.#tokenKey(operationKey, streamKey, ctx.normalizedSent));
+        if (ctx.normalizedSent === undefined || initialOffset) {
+            return this.#handleFirstPage(ctx);
+        }
+
+        const state = this.#tokens.get(this.#tokenKey(operationKey, streamKey, ctx.normalizedSent));
+        return state ? this.#handleTracked(ctx, state) : this.#handleUntracked(ctx);
+    }
+
+    #maxPagesFor(operationKey: string): number {
+        const override = this.#operationMaxPages.get(operationKey);
+        return Math.max(1, override ?? this.#maxPagesFactory());
+    }
+
+    #tokenKey(operationKey: string, streamKey: string, token: string): string {
+        return `${operationKey}\u0000${streamKey}\u0000${token}`;
+    }
+
+    #record(
+        ctx: TokenContext,
+        token: string,
+        page: number,
+        maxPages: number,
+        seenOrder: Map<string, number>,
+        terminated?: boolean,
+    ): void {
+        if (!seenOrder.has(token)) {
+            seenOrder.set(token, page);
+        }
+        this.#tokens.set(this.#tokenKey(ctx.operationKey, ctx.streamKey, token), {
+            operationKey: ctx.operationKey,
+            page,
+            maxPages,
+            seenOrder,
+            streamKey: ctx.streamKey,
+            ...(terminated ? { terminated: true } : {}),
+            createdAt: Date.now(),
+        });
+    }
+
+    /** Returns a cut result, `null` when an un-cuttable echo matched, or `undefined` if not an echo. */
+    #checkEcho(ctx: TokenContext): PaginationCutResult | null | undefined {
+        if (ctx.normalizedSent === undefined || ctx.next === undefined) {
+            return undefined;
+        }
+        if (ctx.next !== ctx.normalizedSent) {
+            return undefined;
+        }
+        const state = this.#tokens.get(
+            this.#tokenKey(ctx.operationKey, ctx.streamKey, ctx.normalizedSent),
+        );
+        const didCut =
+            ctx.rawNext === ctx.sent
+                ? cutLoop(ctx.value, ctx.paging, ctx.sent!)
+                : cutPaging(ctx.value, ctx.paging);
+        if (state) {
+            state.terminated = true;
+        }
+        return didCut ? { cut: true, reason: 'cut a looping page token' } : null;
+    }
+
+    #handleFirstPage(ctx: TokenContext): PaginationCutResult | undefined {
+        const maxPages = this.#maxPagesFor(ctx.operationKey);
+        if (maxPages === 1) {
+            if (!ctx.ended) {
+                cutPaging(ctx.value, ctx.paging);
+                if (ctx.next !== undefined && tokenOf(ctx.value, ctx.paging) !== undefined) {
+                    this.#record(ctx, ctx.next, 2, 1, new Map(), true);
                 }
+                return { cut: true, reason: 'cut pagination at max pages (1)' };
+            }
+            if (ctx.next !== undefined) {
+                this.#record(ctx, ctx.next, 2, 1, new Map(), true);
+            }
+            return undefined;
+        }
+        if (!ctx.ended && ctx.next !== undefined) {
+            const seenOrder = new Map<string, number>();
+            if (ctx.normalizedSent !== undefined) {
+                seenOrder.set(ctx.normalizedSent, 1);
+            }
+            this.#record(ctx, ctx.next, 2, maxPages, seenOrder);
+        }
+        return undefined;
+    }
+
+    #handleTracked(ctx: TokenContext, state: ActiveToken): PaginationCutResult | undefined {
+        if (state.terminated) {
+            emptyItems(ctx.value, ctx.paging);
+            return { cut: true, reason: `cut pagination at max pages (${state.maxPages})` };
+        }
+        if (ctx.next !== undefined) {
+            const seenPage = state.seenOrder.get(ctx.next);
+            if (seenPage !== undefined && seenPage <= state.page) {
+                cutPaging(ctx.value, ctx.paging);
+                state.terminated = true;
+                return { cut: true, reason: 'cut a cycling page token' };
+            }
+        }
+        if (state.page >= state.maxPages) {
+            if (ctx.next !== undefined) {
+                this.#record(ctx, ctx.next, state.page + 1, state.maxPages, state.seenOrder, true);
+            }
+            if (ctx.ended) {
                 return undefined;
             }
-            if (nextToken !== undefined) {
-                this.#tokens.set(nextToken, {
-                    operationKey,
-                    page: 2,
-                    maxPages,
-                    seenTokens: new Set([nextToken]),
-                    streamKey,
-                    createdAt: Date.now(),
-                });
-            }
-            return undefined;
-        }
-
-        // Case 2: Cursor was sent
-        const state = this.#tokens.get(sent);
-
-        // Subcase 2A: Re-requesting an already-terminated token
-        if (state?.terminated) {
-            emptyItems(value, paging);
-            return {
-                cut: true,
-                reason: `cut pagination at max pages (${state.maxPages})`,
-            };
-        }
-
-        // Subcase 2B: Echo loop (server returned the exact token that was sent)
-        if (nextToken !== undefined && nextToken === sent) {
-            const didCut = cutLoop(value, paging, sent);
-            if (state) {
-                state.terminated = true;
-            }
-            if (didCut) {
-                return { cut: true, reason: 'cut a looping page token' };
-            }
-            // Where the schema leaves no room to null or delete, leave alone
-            return undefined;
-        }
-
-        // Subcase 2C: Cycle loop (server returned a token seen earlier in this stream)
-        if (state && nextToken !== undefined && state.seenTokens.has(nextToken)) {
-            cutPaging(value, paging);
             state.terminated = true;
-            return { cut: true, reason: 'cut a cycling page token' };
+            cutPaging(ctx.value, ctx.paging);
+            return { cut: true, reason: `cut pagination at max pages (${state.maxPages})` };
         }
-
-        // Subcase 2D: Tracked stream reached maxPages
-        if (state) {
-            if (state.page >= state.maxPages) {
-                cutPaging(value, paging);
-                state.terminated = true;
-                if (nextToken !== undefined) {
-                    this.#tokens.set(nextToken, {
-                        operationKey,
-                        page: state.page + 1,
-                        maxPages: state.maxPages,
-                        seenTokens: state.seenTokens,
-                        streamKey,
-                        terminated: true,
-                        createdAt: Date.now(),
-                    });
-                }
-                return {
-                    cut: true,
-                    reason: `cut pagination at max pages (${state.maxPages})`,
-                };
-            }
-
-            // Not yet at maxPages: advance to next page
-            if (nextToken !== undefined) {
-                state.seenTokens.add(nextToken);
-                this.#tokens.set(nextToken, {
-                    operationKey,
-                    page: state.page + 1,
-                    maxPages: state.maxPages,
-                    seenTokens: state.seenTokens,
-                    streamKey,
-                    createdAt: Date.now(),
-                });
-            }
-            return undefined;
+        if (!ctx.ended && ctx.next !== undefined) {
+            this.#record(ctx, ctx.next, state.page + 1, state.maxPages, state.seenOrder);
         }
+        return undefined;
+    }
 
-        // Subcase 2E: Untracked token (first time seen)
-        const decodedPage = parsePageFromToken(sent, paging.style);
+    #handleUntracked(ctx: TokenContext): PaginationCutResult | undefined {
+        const sent = ctx.normalizedSent!;
+        const decodedPage = parsePageFromToken(sent, ctx.paging.style);
         if (decodedPage !== undefined) {
-            const maxPages = Math.max(decodedPage, this.#maxPagesFactory());
+            const maxPages = this.#maxPagesFor(ctx.operationKey);
+            const seenOrder = new Map<string, number>([[sent, decodedPage]]);
             if (decodedPage >= maxPages) {
-                cutPaging(value, paging);
-                return {
-                    cut: true,
-                    reason: `cut pagination at max pages (${maxPages})`,
-                };
+                if (ctx.ended) {
+                    if (ctx.next !== undefined) {
+                        this.#record(ctx, ctx.next, decodedPage + 1, maxPages, seenOrder, true);
+                    }
+                    return undefined;
+                }
+                cutPaging(ctx.value, ctx.paging);
+                return { cut: true, reason: `cut pagination at max pages (${maxPages})` };
             }
-            if (nextToken !== undefined) {
-                this.#tokens.set(nextToken, {
-                    operationKey,
-                    page: decodedPage + 1,
-                    maxPages,
-                    seenTokens: new Set([sent, nextToken]),
-                    streamKey,
-                    createdAt: Date.now(),
-                });
+            if (!ctx.ended && ctx.next !== undefined) {
+                this.#record(ctx, ctx.next, decodedPage + 1, maxPages, seenOrder);
             }
             return undefined;
         }
 
         // Untracked arbitrary string token (e.g. 'page-1' in server.test.ts)
-        const maxPages = Math.max(2, this.#maxPagesFactory());
-        if (nextToken !== undefined) {
-            this.#tokens.set(nextToken, {
-                operationKey,
-                page: 2,
-                maxPages,
-                seenTokens: new Set([sent, nextToken]),
-                streamKey,
-                createdAt: Date.now(),
-            });
+        const maxPages = Math.max(2, this.#maxPagesFor(ctx.operationKey));
+        if (!ctx.ended && ctx.next !== undefined) {
+            this.#record(ctx, ctx.next, 2, maxPages, new Map([[sent, 1]]));
         }
         return undefined;
     }
@@ -599,7 +753,7 @@ function holderOf(value: unknown, name: string): Record<string, unknown> | undef
                 continue;
             }
             const record = node as Record<string, unknown>;
-            if (name in record) {
+            if (Object.hasOwn(record, name)) {
                 return record;
             }
             next.push(...Object.values(record));
