@@ -211,7 +211,10 @@ async function handle(
 
     if (url.pathname.startsWith('/__gym/')) {
         introspect(url.pathname, res, opts);
-        await finish(200, { note: 'introspection' });
+        await finish(res.statusCode, {
+            note: 'introspection',
+            errorKind: res.statusCode === 404 ? 'CLIENT_ERROR: NOT_FOUND' : undefined,
+        });
         return;
     }
 
