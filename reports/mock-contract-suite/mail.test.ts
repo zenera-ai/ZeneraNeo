@@ -22,3 +22,16 @@ test('a broken response is rejected', () => {
     const broken = { resultSizeEstimate: 1, messages: [{ id: 'not-hex' }] };
     assert.equal(validate(broken), false);
 });
+
+test('after: keeps a message newer than the date', async () => {
+    const base = 'http://localhost:8787/users/me/messages';
+    const get = async (url: string) => (await fetch(url)).json();
+    const { id } = (await get(base)).messages[0];
+    const message = await get(`${base}/${id}`);
+    assert.ok(Number(message.internalDate) > Date.UTC(2000, 0, 1));
+    const found = await get(`${base}?q=after:2000/01/01`);
+    assert.ok(
+        found.messages?.some((m: { id: string }) => m.id === id),
+        `after: dropped ${id}`,
+    );
+});
