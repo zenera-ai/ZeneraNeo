@@ -234,6 +234,23 @@ export function walkStart(operation: Operation, paging: Paging): HandlerRequest 
     return { ...input, query };
 }
 
+/** The first page with the optional filters taken off too, or nothing if there were none. */
+export function unfiltered(
+    start: HandlerRequest,
+    operation: Operation,
+    paging: Paging,
+): HandlerRequest | undefined {
+    const required = new Set(
+        operation.params.filter((p) => p.in === 'query' && p.required).map((p) => p.name),
+    );
+    const query = Object.fromEntries(
+        Object.entries(start.query).filter(([name]) => required.has(name) || name === paging.size),
+    );
+    return Object.keys(query).length < Object.keys(start.query).length
+        ? { ...start, query }
+        : undefined;
+}
+
 /** The same request again, asking for whatever the last answer pointed at. */
 export function nextPage(previous: HandlerRequest, paging: Paging, token: string): HandlerRequest {
     if (paging.paramIn === 'body') {

@@ -211,6 +211,17 @@ export class Catalog {
         return preferred?.[1] ?? root;
     }
 
+    /** The type of the things in one list of an operation's answer, when it has a name. */
+    listedType(operation: Operation, list: string): string | undefined {
+        const schema = this.find(operation)?.responses[0]?.schema;
+        const root = rag.refName(schema);
+        const body = root ? this.types[root] : schema;
+        const properties = isObject(body) && isObject(body.properties) ? body.properties : {};
+        const items = properties[list];
+        const type = isObject(items) ? rag.refName(items.items) : undefined;
+        return type && this.types[type] ? type : undefined;
+    }
+
     /**
      * A type's own properties and the ones it inherits through `allOf`, which is
      * how most documents spell inheritance — a `Router` built on a base resource declares little of
