@@ -91,6 +91,17 @@ function seconds(v: string | undefined, fallback: number, what: string): number 
     return n;
 }
 
+/**
+ * Refuses what the session could not wait for. It would read `5s` as NaN, wait
+ * for nothing, and still answer that it had waited. Zero stays allowed.
+ */
+function waitSeconds(v: string | undefined, what: string): void {
+    if (v === undefined) return;
+    const n = Number(v);
+    if (v.trim() === '' || !Number.isFinite(n) || n < 0)
+        throw usageError(`${what} takes seconds`, `got "${v}"`);
+}
+
 /** A browser's failure as the CLI says it: one line, not Playwright's call log. */
 async function plainly<T>(work: Promise<T>): Promise<T> {
     try {
@@ -287,6 +298,10 @@ export const page: Command = {
         if (sub === 'open') return open(ctx, positionals, values);
         if (sub === 'install') return install();
         if (!SESSION.has(sub)) throw usageError(`unknown command: zen page ${sub}`, USAGE);
+        if (sub === 'wait') {
+            waitSeconds(values.time, '--time');
+            waitSeconds(values.timeout, '--timeout');
+        }
         const { askSession, sessionSocket } = await import('../page/daemon.ts');
         const flags: Record<string, string | boolean | undefined> = { ...values };
         if (values['no-snapshot']) flags.snapshot = false;
