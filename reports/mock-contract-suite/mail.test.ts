@@ -35,3 +35,16 @@ test('after: keeps a message newer than the date', async () => {
         `after: dropped ${id}`,
     );
 });
+
+test('getMessage matches the spec', async () => {
+    const base = 'http://localhost:8787/users/me/messages';
+    const list = await (await fetch(base)).json();
+    const res = await fetch(`${base}/${list.messages[0].id}`);
+    assert.equal(res.status, 200);
+    const body = spec.paths['/users/{userId}/messages/{id}'].get.responses['200'];
+    const check = ajv.compile({
+        ...body.content['application/json'].schema,
+        components: spec.components,
+    });
+    assert.ok(check(await res.json()), ajv.errorsText(check.errors));
+});
