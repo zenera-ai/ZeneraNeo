@@ -76,3 +76,11 @@ components:
             properties:
                 id: { type: string }
                 name: { type: string }
+        Token:
+            type: object
+            required: [token_id, label]
+            properties:
+                token_id:
+                    type: string
+                    format: uuid
+                label: { type: string }

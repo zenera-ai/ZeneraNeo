@@ -50,6 +50,13 @@ export interface SynthesisRequest {
     hint?: string;
     /** the first read of this collection (and `where`): fill it as the story has it */
     populate?: boolean;
+    /**
+     * Guaranteed minimum length for a populate fill. The agent authors a
+     * realistic head; the fill pads the rest from the schema so the collection
+     * is at least this long. Set from a declared page count (x-gym-pages);
+     * `count` stays the modest brief target. Default 0 (no floor).
+     */
+    floor?: number;
 }
 
 export type Synthesize = (request: SynthesisRequest) => Promise<Record<string, unknown>[]>;
@@ -227,13 +234,28 @@ export function resolve(
     return { collection: name, type, idField: options.idField ?? bound?.idField };
 }
 
+/**
+ * The page size the host assumes when it has to turn a declared page count into
+ * a number of records to seed. It matches `page`'s own default below, so a
+ * handler that pages with the default size gets the pages its spec asked for.
+ */
+export const LIST_PAGE_SIZE = 10;
+
 export function createContext(
     input: HandlerRequest,
     store: WorldStore,
     synthesize: Synthesize,
     bindings: Bindings = {},
     record: (use: Use) => void = () => {},
+    pages = 0,
 ): HandlerContext {
+    // A declared page count asks the world for a list long enough to walk. The
+    // host does not know which collection becomes the paged list, so it spends
+    // the floor on the first collection this operation populates and lets the
+    // rest be the handler's and the world's business. A list handler populates
+    // its list first, so the floor lands where it is paged and sibling lookups
+    // (a reference collection, the account owner) are left at their own size.
+    let floorLeft = pages > 0 ? pages * LIST_PAGE_SIZE : 0;
     const at = (name: string, options: { type?: string; idField?: string } = {}) => {
         const where = resolve(name, options, bindings);
         record(where);
@@ -273,6 +295,15 @@ export function createContext(
             const have = matching().length;
             const populate = !store.getMeta(populatedKey(collection, options.where));
             if (populate || have < min) {
+                // The floor is spent once, on the first populate, so a declared
+                // operation that also reads a small reference collection does
+                // not flood it to the same length. The brief stays modest and
+                // apart from the floor so the world agent is never asked to
+                // enumerate the whole list by hand.
+                const floor = populate ? floorLeft : 0;
+                if (populate) {
+                    floorLeft = 0;
+                }
                 await synthesize({
                     ...options,
                     collection,
@@ -281,6 +312,7 @@ export function createContext(
                     min,
                     populate,
                     count: options.count ?? (populate ? Math.max(min, 8) : Math.max(min - have, 5)),
+                    floor,
                 });
             }
             return matching() as never;
@@ -348,7 +380,7 @@ export function same(actual: unknown, wanted: unknown): boolean {
  * token that cannot be read is the end of the list, never the start of it.
  */
 export function page<T>(items: readonly T[], options: PageOptions): Page<T> {
-    const size = clampSize(options.size, options.defaultSize ?? 10);
+    const size = clampSize(options.size, options.defaultSize ?? LIST_PAGE_SIZE);
     let start = 0;
     if (options.token !== undefined && options.token !== null && options.token !== '') {
         const decoded = decodeToken(String(options.token));

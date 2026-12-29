@@ -1,0 +1,77 @@
+openapi: 3.0.3
+info:
+    title: Ledger
+    version: 1.0.0
+paths:
+    /entries:
+        get:
+            operationId: listEntries
+            summary: A long ledger, declared to run to a set number of pages.
+            x-gym-pages: 8
+            parameters:
+                - name: page_size
+                  in: query
+                  required: false
+                  schema:
+                      type: integer
+                - name: cursor
+                  in: query
+                  required: false
+                  schema:
+                      type: string
+            responses:
+                '200':
+                    description: one page
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                required: [results]
+                                properties:
+                                    results:
+                                        type: array
+                                        items:
+                                            $ref: '#/components/schemas/Entry'
+                                    cursor:
+                                        type: string
+                                        nullable: true
+                                    has_more:
+                                        type: boolean
+    /notes:
+        get:
+            operationId: listNotes
+            summary: The same page shape, with no declared length.
+            parameters:
+                - name: cursor
+                  in: query
+                  required: false
+                  schema:
+                      type: string
+            responses:
+                '200':
+                    description: one page
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                required: [results]
+                                properties:
+                                    results:
+                                        type: array
+                                        items:
+                                            $ref: '#/components/schemas/Entry'
+                                    cursor:
+                                        type: string
+                                        nullable: true
+                                    has_more:
+                                        type: boolean
+components:
+    schemas:
+        Entry:
+            type: object
+            required: [id]
+            properties:
+                id:
+                    type: string
+                label:
+                    type: string
