@@ -1,6 +1,7 @@
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { platform } from 'node:os';
 import { afterAll, describe, expect, it } from 'vitest';
 import {
     BwrapSandbox,
@@ -153,7 +154,7 @@ describe('launchArgs', () => {
         expect(launchArgs({ nice: 40 })[1]).toContain('nice -n 19');
     });
 
-    it('runs: the limits apply in a real shell', async () => {
+    it.skipIf(platform() === 'win32')('runs: the limits apply in a real shell', async () => {
         const { spawnSync } = await import('node:child_process');
         const out = spawnSync(
             '/bin/sh',

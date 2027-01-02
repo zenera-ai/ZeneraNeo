@@ -30,7 +30,7 @@ import type { Runner } from './process.ts';
  * The base's version, its tag. Bump it with every change to sandboxBaseDockerfile(): CI publishes
  * a tag once and never again, and projects move to the new one on `zen check --fix`.
  */
-export const SANDBOX_BASE_VERSION = 'base-3';
+export const SANDBOX_BASE_VERSION = 'base-14';
 
 export const SANDBOX_BASE_REPO = 'ghcr.io/zenera-ai/zenera-sandbox';
 
@@ -49,6 +49,14 @@ export const PLAYWRIGHT_VERSION = '1.65.1';
  * them in parallel (pip fetches one at a time, a few minutes for a data stack on a slow link).
  */
 export const UV_VERSION = '0.13.12';
+
+/** Immutable registry manifest digests, recorded in sandbox-base.lock.md. */
+export const SANDBOX_NODE_IMAGE =
+    'docker.io/library/node:24-bookworm-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202';
+export const SANDBOX_UV_IMAGE =
+    'ghcr.io/astral-sh/uv:0.13.12@sha256:9a080616fc96583cc7014041433121eec66b0e00d255a25b4d9ba81397716fbb';
+export const SANDBOX_PYTHON_IMAGE =
+    'docker.io/library/python:3.14-slim-bookworm@sha256:4d84f2ac464feeb211ba2fdc3e8766446938404b01ab71b16171404119d20b85';
 
 /** Where the base keeps that browser; an ENV of the image, so every command finds it. */
 export const PLAYWRIGHT_BROWSERS_PATH = '/opt/ms-playwright';
@@ -127,9 +135,18 @@ export function sandboxBaseDockerfile(): string {
 # Python and Node both, because an agent asked to look at a repository does not
 # get to choose which one it finds.
 
-FROM docker.io/library/node:24-bookworm-slim AS node
-FROM ghcr.io/astral-sh/uv:${UV_VERSION} AS uv
-FROM docker.io/library/python:3.14-slim-bookworm
+FROM ${SANDBOX_NODE_IMAGE} AS node
+FROM ${SANDBOX_UV_IMAGE} AS uv
+FROM ${SANDBOX_PYTHON_IMAGE}
+
+# Resolve Debian and Playwright's --with-deps packages against one dated snapshot.
+RUN sed -i \\
+        -e 's#deb.debian.org/debian-security#snapshot.debian.org/archive/debian-security/20261220T000000Z#g' \\
+        -e 's#deb.debian.org/debian#snapshot.debian.org/archive/debian/20261220T000000Z#g' \\
+        /etc/apt/sources.list.d/debian.sources \\
+    && printf '%s\\n' 'Acquire::Check-Valid-Until "false";' > /etc/apt/apt.conf.d/99snapshot \\
+    && touch -d '@0' /etc/apt/sources.list.d/debian.sources /etc/apt/sources.list.d \\
+        /etc/apt/apt.conf.d/99snapshot /etc/apt/apt.conf.d /etc/apt /etc
 
 # uv installs Python packages: \`uv pip install <pkg>\` into the system Python, or into ~/.local
 # for a user who cannot write it (and for \`--user\`), as pip would: \`uv\` on PATH is a script
@@ -139,7 +156,9 @@ COPY --from=uv /uv /uvx /usr/local/libexec/uv/
 RUN printf '%s\\n' \\
 ${printfLines(UV_SHIM)}        > /usr/local/bin/uv \\
     && chmod 755 /usr/local/bin/uv \\
-    && ln -s /usr/local/libexec/uv/uvx /usr/local/bin/uvx
+    && ln -s /usr/local/libexec/uv/uvx /usr/local/bin/uvx \\
+    && touch -d '@0' /usr/local /usr/local/bin /usr/local/libexec /usr/local/libexec/uv /usr/local/bin/uv \\
+    && touch -h -d '@0' /usr/local/bin/uvx
 ENV UV_SYSTEM_PYTHON=1 UV_PYTHON_DOWNLOADS=never UV_LINK_MODE=copy UV_NO_CACHE=1
 
 # Command-line tools agents reach for first: fetching, JSON, searching, archives (zip, xz, bzip2,
@@ -149,7 +168,8 @@ RUN apt-get update \\
     && apt-get install -y --no-install-recommends ca-certificates curl jq ripgrep \\
        unzip zip xz-utils bzip2 zstd 7zip file poppler-utils qpdf sqlite3 \\
     && ln -s /usr/bin/7zz /usr/local/bin/7z \\
-    && rm -rf /var/lib/apt/lists/*
+    && rm -rf /var/lib/apt/lists/* /var/log/apt/* /var/log/dpkg.log \\
+    && touch -d '@0' /usr/local /usr/local/bin /usr/local/libexec /usr/local/libexec/uv
 
 # Copy Node.js runtime and global modules from official Node image
 COPY --from=node /usr/local/bin/node /usr/local/bin/node
@@ -160,79 +180,30 @@ COPY --from=node /usr/local/lib/node_modules /usr/local/lib/node_modules
 RUN ln -s /usr/local/lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \\
     && ln -s /usr/local/lib/node_modules/npm/bin/npx-cli.js /usr/local/bin/npx
 
-# The third-party libraries of @zenera/{cli,engine,neo,rag,view}, from when zen itself was
-# installed here: agents' scripts may still require() them through NODE_PATH.
-RUN npm install -g \\
-    "@anthropic-ai/sdk@^0.120.0" \\
-    "@apidevtools/swagger-parser@^12.0.0" \\
-    "@google/genai@^2.30.0" \\
-    "@inkjs/ui@^2.0.0" \\
-    "@lancedb/lancedb@^0.38.0" \\
-    "@openrouter/sdk@^1.4.25" \\
-    "@types/hast@^3.0.5" \\
-    "google-auth-library@^10.0.0" \\
-    "graphology@^0.26.0" \\
-    "ink@^7.1.1" \\
-    "lowlight@^3.3.0" \\
-    "mermaid@^12.2.0" \\
-    "openai@^6.0.0" \\
-    "react@^19.2.8" \\
-    "rehype-sanitize@^6.0.0" \\
-    "rehype-slug@^6.0.0" \\
-    "remark-frontmatter@^5.0.0" \\
-    "remark-gfm@^4.0.1" \\
-    "remark-parse@^11.0.0" \\
-    "remark-rehype@^11.1.2" \\
-    "unified@^11.0.5" \\
-    "yaml@^2.9.1" \\
-    "yauzl@^3.4.0" \\
-    "yazl@^3.3.1" \\
-    "zod@^4.6.7"
-
-# The html-page skill's build (/skills/html-page/scripts/build.ts): it type-checks a page's
-# app.tsx, bundles it with React and the skill's kit, and writes the page as one index.html.
-RUN npm install -g \\
-    "esbuild@^0.28.2" \\
-    "typescript@^5.9.3" \\
-    "react@^19.2.8" \\
-    "react-dom@^19.2.8" \\
-    "@types/react@^19.2.18" \\
-    "@types/react-dom@^19.2.3"
+# The direct npm dependency manifest and lock include all transitive versions and integrity
+# hashes. Keep these in the build context so npm ci installs the same tree on every build.
+COPY sandbox-npm/package.json sandbox-npm/package-lock.json /opt/sandbox-npm/
+RUN npm ci --prefix /opt/sandbox-npm --omit=dev \\
+    && rm -rf /root/.npm
+ENV NODE_PATH=/opt/sandbox-npm/node_modules PATH=/opt/sandbox-npm/node_modules/.bin:$PATH
 
 # A browser for \`zen page\` (the html-page skill's check: a page's errors, screenshots, clicks):
 # Chromium's headless shell and the libraries it needs, for the Playwright @zenera/browser pins, and
 # fonts so text and emoji draw as on a desktop.
 ENV PLAYWRIGHT_BROWSERS_PATH=${PLAYWRIGHT_BROWSERS_PATH}
-RUN npx -y "playwright-core@${PLAYWRIGHT_VERSION}" install --with-deps --only-shell chromium \\
+RUN playwright-core install --with-deps --only-shell chromium \\
     && apt-get install -y --no-install-recommends \\
        fonts-liberation fonts-noto-core fonts-noto-color-emoji \\
-    && rm -rf /var/lib/apt/lists/* /root/.npm
+    && rm -rf /var/lib/apt/lists/* /var/log/apt/* /var/log/dpkg.log /root/.npm
 
 # Libraries agents' scripts commonly reach for: HTTP clients, JSON Schema validation, YAML,
 # dates, HTML. \`python\` and \`python3\` must be one interpreter, the one uv installs into.
 # Global npm packages resolve for require() through NODE_PATH; ESM import does not read it
 # (built-in fetch needs nothing).
-RUN uv pip install \\
-        "requests>=2.32,<3" \\
-        "jsonschema>=4,<5" \\
-        "pyyaml>=6,<7" \\
-        "python-dateutil>=2.9,<3" \\
-        "beautifulsoup4>=4.12,<5" \\
+COPY sandbox-python.lock /tmp/sandbox-python.lock
+RUN uv pip sync --require-hashes /tmp/sandbox-python.lock \\
     && ${SAME_PYTHON_CHECK} \\
-    && python -c "import bs4, dateutil, jsonschema, requests, yaml" \\
-    && npm install -g "axios@^1"
-ENV NODE_PATH=/usr/local/lib/node_modules
-
-# The data stack agents install most (analysis, charts, images, HTML/XML). Installed at run time
-# it lands in the container's own filesystem, which is thrown away, so every turn fetched it again.
-RUN uv pip install \\
-        "numpy>=2,<3" \\
-        "pandas>=3.1,<4" \\
-        "scipy>=1.14,<2" \\
-        "matplotlib>=3.9,<4" \\
-        "pillow>=11,<14" \\
-        "lxml>=5,<7" \\
-    && python -c "import numpy, pandas, scipy, matplotlib, PIL, lxml"
+    && python -c "import bs4, dateutil, jsonschema, requests, yaml, numpy, pandas, scipy, matplotlib, PIL, lxml"
 
 # Package caches go to /tmp, never HOME: a session's sandbox HOME is kept with the chat, and a
 # download cache there (hundreds of MB after one npm install) counts against the user's storage.
