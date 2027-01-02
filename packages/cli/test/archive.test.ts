@@ -1,9 +1,12 @@
 import {
+    chmodSync,
     createWriteStream,
     mkdirSync,
     mkdtempSync,
+    readdirSync,
     readFileSync,
     rmSync,
+    statSync,
     symlinkSync,
     writeFileSync,
 } from 'node:fs';
@@ -29,6 +32,7 @@ import {
 import { pack } from '../src/commands/export.ts';
 import { unpack } from '../src/commands/import.ts';
 import { CliError, EXIT } from '../src/term.ts';
+import { hostileCatalogue } from './hostile-archives.ts';
 
 // ---------------------------------------------------------------------------
 // Archives
@@ -479,5 +483,123 @@ describe('zen export and zen import', () => {
             CliError,
         );
         expect(readFileSync(join(root, 'landing/mine.txt'), 'utf8')).toBe('do not lose me');
+    });
+
+    it.each(
+        hostileCatalogue()
+            .filter((c) => c.category !== 'permissions')
+            .map((c) => [c.id, c] as const),
+    )(
+        'rejects hostile archive %s without writing partial files or registering',
+        async (_id, c) => {
+            const zip = join(root, `${c.id}.zip`);
+            const into = join(root, `landing-${c.id}`);
+            await c.build(zip);
+
+            await expect(
+                run(unpack, root, zip, into),
+                `${c.id} (${c.description}) should be rejected by zen import`,
+            ).rejects.toMatchObject({ code: EXIT.invalid });
+
+            // Preflight and streaming cleanup must leave nothing written in the target directory.
+            const landed = statSync(into, { throwIfNoEntry: false }) ? readdirSync(into) : [];
+            expect(landed, `${c.id} left files behind`).toEqual([]);
+            expect(
+                statSync(join(home, 'projects.json'), { throwIfNoEntry: false }),
+            ).toBeUndefined();
+        },
+        15_000,
+    );
+
+    it('neutralizes setuid, setgid, sticky, world-writable, zero, and executable modes on import', async () => {
+        const permCase = hostileCatalogue().find((c) => c.id === 'odd-permissions')!;
+        const zip = join(root, 'odd-permissions.zip');
+        const into = join(root, 'landing-perms');
+        await permCase.build(zip);
+
+        const imported = await run(unpack, root, zip, into, '--no-register');
+        expect(imported).toMatchObject({ dir: into, files: 8, registered: false });
+
+        const modeOf = (rel: string): number => statSync(join(into, rel)).mode & 0o7777;
+        for (const rel of ['setuid', 'setgid', 'sticky', 'world', 'zero', 'readonly', 'execbin']) {
+            expect(modeOf(rel), `${rel} should be normalized to 0644`).toBe(0o644);
+        }
+        expect(modeOf('scripts/run.sh')).toBe(0o755);
+    });
+
+    it('refuses --force unpack through a pre-existing symlink inside the destination', async () => {
+        const dir = fixture(join(root, 'proj'));
+        const zip = join(root, 'proj.zip');
+        await run(pack, dir, '--out', zip);
+
+        const outside = put(root, 'outside/victim.txt', 'untouched');
+        const landing = join(root, 'landing-symlink');
+        mkdirSync(landing, { recursive: true });
+        symlinkSync(outside, join(landing, 'agents.yaml'));
+
+        await expect(
+            run(unpack, root, zip, landing, '--force', '--no-register'),
+        ).rejects.toMatchObject({ code: EXIT.invalid });
+        expect(readFileSync(outside, 'utf8')).toBe('untouched');
+    });
+
+    it('enforces normalized file permissions even when --force overwrites a 0777 file', async () => {
+        const dir = fixture(join(root, 'proj'));
+        const zip = join(root, 'proj.zip');
+        await run(pack, dir, '--out', zip);
+
+        const landing = join(root, 'landing-force-mode');
+        const existing = put(landing, 'agents.yaml', 'old');
+        chmodSync(existing, 0o777);
+
+        await run(unpack, root, zip, landing, '--force', '--no-register');
+        expect(statSync(existing).mode & 0o7777).toBe(0o644);
+    });
+
+    it('refuses --force unpack when the destination directory itself is a symlink', async () => {
+        const dir = fixture(join(root, 'proj'));
+        const zip = join(root, 'proj.zip');
+        await run(pack, dir, '--out', zip);
+
+        const outsideDir = join(root, 'outside-dir');
+        mkdirSync(outsideDir, { recursive: true });
+        const linkDir = join(root, 'landing-link-root');
+        symlinkSync(outsideDir, linkDir);
+
+        await expect(
+            run(unpack, root, zip, linkDir, '--force', '--no-register'),
+        ).rejects.toMatchObject({ code: EXIT.invalid });
+        expect(readdirSync(outsideDir)).toEqual([]);
+    });
+
+    it('preserves a pre-existing read-only file instead of unlinking it on EACCES under --force', async () => {
+        const dir = fixture(join(root, 'proj'));
+        const zip = join(root, 'proj.zip');
+        await run(pack, dir, '--out', zip);
+
+        const landing = join(root, 'landing-readonly');
+        const existing = put(landing, 'agents.yaml', 'keep-me');
+        chmodSync(existing, 0o444);
+        try {
+            await expect(
+                run(unpack, root, zip, landing, '--force', '--no-register'),
+            ).rejects.toMatchObject({ code: 'EACCES' });
+            expect(readFileSync(existing, 'utf8')).toBe('keep-me');
+        } finally {
+            chmodSync(existing, 0o644);
+        }
+    });
+
+    it('rolls back earlier extracted files when a later entry fails mid-stream in an empty target dir', async () => {
+        const bombCase = hostileCatalogue().find((c) => c.id === 'bomb-lied-size-payload')!;
+        const zip = join(root, 'bomb-midstream.zip');
+        const landing = join(root, 'landing-empty');
+        mkdirSync(landing, { recursive: true });
+        await bombCase.build(zip);
+
+        await expect(run(unpack, root, zip, landing, '--no-register')).rejects.toMatchObject({
+            code: EXIT.invalid,
+        });
+        expect(readdirSync(landing)).toEqual([]);
     });
 });
