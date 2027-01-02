@@ -1,0 +1,4 @@
+npm error code E403
+npm error 403 403 Forbidden - PUT http://127.0.0.1:4873/-/package/@zenera%2fserver/dist-tags/latest - user evidence is not allowed to publish package @zenera/server
+npm error 403 In most cases, you or one of your dependencies are requesting a package version that is forbidden by your security policy, or on a server you do not have access to.
+npm error A complete log of this run can be found in: /home/runner/.npm/_logs/2026-12-05T20_19_45_690Z-debug-0.log
